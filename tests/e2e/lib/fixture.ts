@@ -8,6 +8,7 @@ import { Address, Networks, scValToNative } from "@stellar/stellar-sdk";
 import { Chain } from "../../../tools/deploy/src/stellar.ts";
 import { coins, problems, readBooks } from "./books.ts";
 import { DATA, regtest } from "./regtest.ts";
+import type { Networks as Others } from "./routes.ts";
 import { deployLab, guardians, postgres, server } from "./stack.ts";
 import * as user from "./user.ts";
 
@@ -52,18 +53,25 @@ export interface Sources {
   env?: Record<string, string>;
   /** One guardian process per identity. */
   separateGuardians?: boolean;
+  /** Nodes of the networks with vaults. The fixture stops them. */
+  others?: Others;
 }
 
 export async function fixture(sources: Sources = {}) {
   const bitcoin = await regtest();
   const database = await postgres();
+  const { others } = sources;
+  // Their nodes start empty, so there is nothing to keep.
   const keep =
-    process.env.E2E_KEEP === "1" && existsSync(join(DATA, "lab.json"));
-  const deployment = await deployLab(bitcoin.url, !keep);
+    !others &&
+    process.env.E2E_KEEP === "1" &&
+    existsSync(join(DATA, "lab.json"));
+  const deployment = await deployLab(bitcoin.url, !keep, others?.env);
   await fundFeeWallet(bitcoin, deployment.fee_wallet_public_key);
   const api = server(deployment, {
     bitcoinUrl: bitcoin.watchUrl,
     databaseUrl: database.url,
+    env: { ...others?.env, ...sources.env },
   });
   await api.start();
   const watch = guardians(deployment, {
@@ -72,6 +80,7 @@ export async function fixture(sources: Sources = {}) {
     // Another spelling of the same service: public ones refuse ten guardians at once.
     secondRpc: sources.secondRpc ?? `${deployment.stellar.rpc}/`,
     genesis: REGTEST_GENESIS,
+    nodes: others?.nodes,
   });
   watch.startAll();
   const holder = await user.account(chain, deployment);
@@ -191,6 +200,7 @@ export async function fixture(sources: Sources = {}) {
       await api.kill();
       await database.stop();
       await bitcoin.stop();
+      await others?.stop();
     },
   };
 }

@@ -1,10 +1,11 @@
 # Tests of the whole system
 
-The real programs run here: server, ten guardians, database and contracts, on a Bitcoin node with a chain of its own and a Stellar network of its own. After each test, the books of the bridge are compared with both chains. The tokens that exist have to be the ones the bridge issued, the reserve has to cover what was issued and is owed, and the coins of the reserve have to exist on Bitcoin.
+The real programs run here: server, ten guardians, database and contracts, on a Bitcoin node with a chain of its own and a Stellar network of its own. The vaults get a node each: anvil, solana-test-validator and starknet-devnet. After each test, the books are compared with both chains. The tokens that exist have to be the ones the bridge issued, the reserve has to cover what was issued and is owed, and the coins of the reserve have to exist on Bitcoin.
 
 | File | What happens to the bridge |
 | --- | --- |
 | [`e2e/good-paths`](e2e/good-paths.test.ts) | Nothing: a deposit and a withdrawal, while [`count-reserve.ts`](../examples/count-reserve.ts) counts the reserve from outside every few seconds. Then a server that lies about where the coins are. CI runs it for every change to the code |
+| [`e2e/routes`](e2e/routes.test.ts) | Nothing: for Ethereum, Solana and Starknet a deposit and a withdrawal, with the exact balances on both sides and each vault holding what exists on Stellar |
 | [`adversarial/money`](adversarial/money.test.ts) | Too few operators, a credit sent again or altered, a recipient without a trustline, a deposit that is too small, the server killed at every step, the database gone, a deposit that a reorganization erased, a cancellation right after the request |
 | [`adversarial/chains`](adversarial/chains.test.ts) | Guardians that restart in the middle of a payout, two deposits to one address, a source that lies or is down, a deposit that leaves the chain after it was attested |
 | [`adversarial/stops`](adversarial/stops.test.ts) | One watcher stops a direction: what the API says, what stays open, how the council resumes |
@@ -18,7 +19,7 @@ GitHub runs the adversarial files every Monday, and when a pull request changes 
 You need Docker, the PostgreSQL server programs and [rustup](https://rustup.rs). The other tools come from `ci/tools.lock`.
 
 ```sh
-ci/e2e.sh                                 # a deposit and a withdrawal
+ci/e2e.sh                                 # a deposit and a withdrawal of each asset
 ci/e2e.sh ./adversarial/money.test.ts     # one file of attacks and failures, up to 20 minutes
 ```
 

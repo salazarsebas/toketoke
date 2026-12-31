@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { configDir, writePrivate } from "../../../tools/deploy/src/keys.ts";
 import { build, load } from "../../../tools/deploy/src/wasm.ts";
 import { DATA } from "./regtest.ts";
+import type { Route } from "./routes.ts";
 
 export const REPOSITORY = resolve(import.meta.dir, "../../..");
 const PG_PORT = Number(process.env.E2E_PG_PORT ?? 55433);
@@ -64,7 +65,12 @@ export async function postgres() {
 }
 
 /** A new regtest chain needs a new light client, hence --fresh. */
-export async function deployLab(bitcoinUrl: string, fresh: boolean) {
+export async function deployLab(
+  bitcoinUrl: string,
+  fresh: boolean,
+  /** The nodes of the other networks. */
+  env: Record<string, string> = {},
+) {
   const output = join(DATA, "lab.json");
   // E2E_WASM_DIR pins the contracts under test, like E2E_BIN_DIR the programs.
   const wasm = process.env.E2E_WASM_DIR;
@@ -76,6 +82,7 @@ export async function deployLab(bitcoinUrl: string, fresh: boolean) {
     ["bun", "tools/deploy/src/cli.ts", "lab", "--output", output, ...options],
     {
       BITCOIN_RPC_URL: bitcoinUrl,
+      ...env,
     },
   );
   return JSON.parse(readFileSync(output, "utf8")) as Deployment;
@@ -94,6 +101,8 @@ export interface Deployment {
   asset: { code: string; issuer: string; contract: string };
   fee_wallet_public_key: string;
   vaults: string[];
+  /** The vaults on other networks, if their nodes were named. */
+  routes?: (Route & { network: string; vault: string; coin: string })[];
 }
 
 export function server(
@@ -111,6 +120,13 @@ export function server(
     JSON.parse(
       readFileSync(join(configDir("lab"), `${name}.json`), "utf8"),
     ) as Record<string, string>;
+  // The accounts that paid for the vaults. On Starknet an account has to be made first.
+  const accounts = Object.fromEntries(
+    (deployment.routes ?? []).map(({ asset }) => [
+      `${asset.toUpperCase()}_KEY`,
+      secret(`${asset}-relayer`).key!,
+    ]),
+  );
   let child: ReturnType<typeof Bun.spawn> | undefined;
   const start = async () => {
     child = Bun.spawn([binary("toketoke-server")], {
@@ -126,6 +142,7 @@ export function server(
         DEPLOYMENT_FILE: join(DATA, "lab.json"),
         RELAYER_SECRET: secret("relayer").stellar_secret,
         FEE_WALLET_SECRET: secret("fee-wallet").bitcoin_key,
+        ...accounts,
         WRITES_PER_MINUTE: "100000",
         READS_PER_MINUTE: "100000",
         ...options.env,
@@ -166,6 +183,8 @@ export function guardians(
     genesis: string;
     server?: string;
     separate?: boolean;
+    /** The node of each network that has a route. */
+    nodes?: Record<string, { url: string }>;
   },
 ) {
   const dir = join(DATA, "guardians");
@@ -190,6 +209,21 @@ export function guardians(
       vaults: deployment.vaults,
       state_dir: join(dir, name),
       interval_seconds: 2,
+      // Two spellings of one node, because the two sources have to differ.
+      ...(options.nodes && {
+        routes: deployment.routes!.map((route) => {
+          const { url } = options.nodes![route.kind]!;
+          return {
+            kind: route.kind,
+            gateway: route.contracts.gateway,
+            network: route.network,
+            vault: route.vault,
+            coin: route.coin,
+            start: route.start,
+            rpc: [url, url.replace("127.0.0.1", "localhost")],
+          };
+        }),
+      }),
     });
     const child = Bun.spawn(
       [
