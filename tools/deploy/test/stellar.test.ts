@@ -1,4 +1,4 @@
-import { afterEach, expect, setSystemTime, test } from "bun:test";
+import { afterEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 
 import { Account, Keypair, Operation, rpc } from "@stellar/stellar-sdk";
 
@@ -6,12 +6,18 @@ import { Chain } from "../src/stellar.ts";
 
 const { SUCCESS, FAILED, NOT_FOUND } = rpc.Api.GetTransactionStatus;
 
-afterEach(() => void setSystemTime());
+afterEach(() => {
+  setSystemTime();
+  mock.restore();
+});
 
-/** A node that says about a transaction what `answer` makes of how often it was sent and asked for. */
+/**
+ * A node that says about a transaction what `answer` makes of how often it was sent and asked for. Each send is told
+ * the next of `replies`, and the last one again and again. An `Error` is an answer that got lost.
+ */
 function node(
   answer: (sent: number, asked: number) => { status: string; late?: boolean },
-  reply = "PENDING",
+  ...replies: (string | Error)[]
 ) {
   const seen = { made: 0, sent: [] as string[], asked: 0 };
   const chain = new Chain(
@@ -26,7 +32,9 @@ function node(
       Promise.resolve(new Account(key.publicKey(), String(++seen.made))),
     sendTransaction: (tx: { hash(): Uint8Array }) => {
       const hash = Buffer.from(tx.hash()).toString("hex");
+      const reply = replies[seen.sent.length] ?? replies.at(-1) ?? "PENDING";
       seen.sent.push(hash);
+      if (reply instanceof Error) return Promise.reject(reply);
       return Promise.resolve({
         status: reply,
         hash,
@@ -88,24 +96,51 @@ test("our clock alone does not say that a transaction is dead", async () => {
   expect([seen.made, seen.sent.length]).toEqual([1, 1]);
 });
 
-test("an error for a transaction that was applied is a success", async () => {
+test("an error for the only copy of a transaction is thrown at once", async () => {
+  const { seen, send } = node(() => ({ status: NOT_FOUND }), "ERROR");
+  expect(await send().catch(String)).toContain("a step: txBadSeq");
+  expect([seen.made, seen.sent.length, seen.asked]).toEqual([1, 1, 0]);
+});
+
+/** Nobody waits in a test for the pauses that a busy server gets. */
+const hurry = () => spyOn(Bun, "sleep").mockResolvedValue(undefined);
+
+test("after a lost answer an error may stand for a success", async () => {
+  hurry();
   const { seen, send } = node(
-    (_, asked) => ({ status: asked < 3 ? NOT_FOUND : SUCCESS }),
+    (_, asked) => ({ status: asked < 30 ? NOT_FOUND : SUCCESS }),
+    new Error("socket hang up"),
     "ERROR",
   );
   const hash = await send();
-  expect(seen.sent).toEqual([hash]);
+  expect(new Set(seen.sent)).toEqual(new Set([hash]));
   expect(seen.made).toBe(1);
 });
 
-test("an error for a transaction that failed in a ledger says so", async () => {
-  const { seen, send } = node(() => ({ status: FAILED }), "ERROR");
+test("after a lost answer an error may stand for a failure in a ledger", async () => {
+  hurry();
+  const lost = new Error("socket hang up");
+  const { seen, send } = node(() => ({ status: FAILED }), lost, "ERROR");
   expect(await send().catch(String)).toContain("a step: FAILED");
-  expect([seen.made, seen.sent.length]).toEqual([1, 1]);
+  expect([seen.made, seen.sent.length]).toEqual([1, 2]);
 });
 
-test("an error for a transaction that nobody knows is thrown", async () => {
-  const { seen, send } = node(() => ({ status: NOT_FOUND }), "ERROR");
+test("after a lost answer an error counts when the ledger's time is past", async () => {
+  hurry();
+  const { seen, send } = node(
+    (_, asked) => ({ status: NOT_FOUND, late: asked === 30 }),
+    new Error("socket hang up"),
+    "ERROR",
+  );
   expect(await send().catch(String)).toContain("a step: txBadSeq");
-  expect([seen.made, seen.sent.length]).toEqual([1, 1]);
+  expect([seen.made, seen.asked]).toEqual([1, 30]);
+});
+
+test("a send that breaks off does not end the wait", async () => {
+  const { seen, send } = node(
+    (_, asked) => ({ status: asked < 3 ? NOT_FOUND : SUCCESS }),
+    new Error("the connection was reset"),
+  );
+  const hash = await send();
+  expect(seen.sent).toEqual([hash]);
 });
