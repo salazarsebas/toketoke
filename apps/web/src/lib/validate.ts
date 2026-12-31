@@ -39,9 +39,15 @@ export function readAmount(
   if (units > limits.maximum.units)
     return `The largest transfer is ${coins(limits.maximum)} ${unit}.`;
   if (limits.status === "open" && units > limits.available.units)
-    return `Only ${coins(limits.available)} ${unit} can move right now. Send less, or wait.`;
+    return nothingMoves(limits)
+      ? `No ${unit} can move right now. Try again later.`
+      : `Only ${coins(limits.available)} ${unit} can move right now. Send less, or wait.`;
   return amount;
 }
+
+/** Less can move than the smallest transfer. */
+export const nothingMoves = (l: Limits): boolean =>
+  l.available.units < l.minimum.units;
 
 /** A Stellar secret, a private key or a recovery phrase. Never to be kept or sent. */
 export const looksSecret = (v: string): boolean =>

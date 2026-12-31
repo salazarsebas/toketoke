@@ -55,6 +55,14 @@ describe("amounts and times", () => {
       "2",
     ])
       expect(typeof readAmount(bad, 8, "BTC", limits)).toBe("string");
+    expect(readAmount("2", 8, "BTC", limits)).toBe(
+      "Only 1.00000000 BTC can move right now. Send less, or wait.",
+    );
+    // Less than one transfer: to send less would not help.
+    const dry = { ...limits, available: amount(4999n) };
+    expect(readAmount("0.001", 8, "BTC", dry)).toBe(
+      "No BTC can move right now. Try again later.",
+    );
   });
 });
 
