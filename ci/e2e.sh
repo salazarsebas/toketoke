@@ -1,8 +1,11 @@
 #!/bin/bash
-# The end-to-end tests of tests/: a regtest Bitcoin node, a Stellar network of
-# our own, the database, the server and the guardians. It needs Docker, the
-# PostgreSQL server programs (initdb, pg_ctl) and, outside CI, the tools of
-# ci/tools.lock.
+# The tests of tests/ against the real programs: a regtest Bitcoin node, a
+# Stellar network of our own, the database, the server and the guardians. It
+# needs Docker, the PostgreSQL server programs (initdb, pg_ctl) and, outside CI,
+# the tools of ci/tools.lock.
+#
+#   ci/e2e.sh                                 a deposit and a withdrawal
+#   ci/e2e.sh ./adversarial/money.test.ts     one file of attacks and failures
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -49,4 +52,5 @@ done
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$PWD/target}
 bun ci
 cargo build --locked -p toketoke-server -p toketoke-guardian
-bun --cwd=tests run e2e
+cd tests
+bun test "${@:-./e2e}" --timeout 900000
