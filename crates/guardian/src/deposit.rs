@@ -9,7 +9,7 @@ use toketoke_chains::{
     bridge::{SATS_PER_UNIT, Terms, Vault},
     btc::{
         self,
-        bitcoin::{OutPoint, ScriptBuf, hashes::Hash},
+        bitcoin::{OutPoint, ScriptBuf, constants::COINBASE_MATURITY, hashes::Hash},
     },
     scval,
     stellar::{
@@ -204,11 +204,13 @@ pub async fn facts<L: Ledger, B: btc::Chain>(
         });
     }
     let have = depth(bitcoin, &at.txid).await?;
-    if have < policy.confirmations {
-        return Err(Refusal::Unconfirmed {
-            have,
-            need: policy.confirmations,
-        });
+    // Bitcoin lets nobody spend a block reward earlier, and a payout that needs the coin would wait for it.
+    let need = match tx.is_coinbase() {
+        true => policy.confirmations.max(COINBASE_MATURITY),
+        false => policy.confirmations,
+    };
+    if have < need {
+        return Err(Refusal::Unconfirmed { have, need });
     }
     if have > policy.fresh {
         return Err(Refusal::TooOld {

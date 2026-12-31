@@ -19,7 +19,7 @@ used, and it has to be within 10 minutes of this machine's clock.
 5. The guardian reads the Bitcoin transaction itself and builds the deposit address from the terms. The output pays
    exactly that address.
 6. The amount is between 5,000 satoshis and 3 BTC.
-7. The deposit has 3 confirmations and is at most 1,008 blocks old.
+7. The deposit has 3 confirmations, or 100 if it is a block reward, and is at most 1,008 blocks old.
 8. The bridge has not credited or refused it, and it is unspent.
 9. This key is in the current guardian set and in that vault.
 10. The key never attested the same output with another recipient, amount or destination, and never signed a refund or a

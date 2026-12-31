@@ -516,6 +516,25 @@ async fn deposits_that_are_refused() {
 }
 
 #[tokio::test]
+async fn a_block_reward_waits_for_a_hundred_blocks() {
+    let need = 100;
+    for (height, expected) in [
+        (TIP - 98, Err(Refusal::Unconfirmed { have: 99, need })),
+        (TIP - 99, Ok(())),
+    ] {
+        let (mut w, at) = with_deposit(100_000, height);
+        let (mut tx, _) = w.txs[&at.txid].clone();
+        tx.input[0].previous_output = OutPoint::null();
+        let reward = OutPoint {
+            txid: tx.compute_txid(),
+            vout: at.vout,
+        };
+        w.txs.insert(reward.txid, (tx, Some(height)));
+        assert_eq!(look(&w, &w, reward).await.map(|_| ()), expected);
+    }
+}
+
+#[tokio::test]
 async fn a_key_signs_one_story_about_a_deposit_also_after_a_restart() {
     let (w, at) = with_deposit(100_000, TIP - 2);
     let facts = look(&w, &w, at).await.unwrap();
