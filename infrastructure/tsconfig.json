@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    // setup.ts runs next to tools/deploy and uses its types.
+    "typeRoots": ["../tools/deploy/node_modules/@types"],
+    "types": ["bun"],
+    "strict": true,
+    "noEmit": true
+  },
+  "include": ["setup.ts"]
+}

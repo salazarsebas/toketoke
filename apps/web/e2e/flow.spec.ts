@@ -259,10 +259,18 @@ test("a withdrawal, signed, followed to done", async ({ page, request }) => {
     [
       {
         status: "settling",
+        step: "broadcast",
+        destination_transaction: transaction(BTC, 0),
+      },
+      "Bitcoin payment sent, not in a block yet",
+    ],
+    [
+      {
+        status: "settling",
         step: "confirming",
         destination_transaction: transaction(BTC, 1),
       },
-      "Bitcoin payment sent, not final yet",
+      "Bitcoin payment in a block, not final yet",
     ],
     [
       { status: "completed", destination_transaction: transaction(BTC, 3) },

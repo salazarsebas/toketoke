@@ -133,6 +133,15 @@ async fn finish(t: &Test, ids: &(String, String)) {
             (1..=transfer["version"].as_u64().expect("a version")).collect::<Vec<_>>()
         );
     }
+    // The payout was sent and then mined. Each has a sentence of its own.
+    let said: Vec<&Value> = last.1["history"]
+        .as_array()
+        .expect("history")
+        .iter()
+        .filter(|e| e["status"] == "settling")
+        .map(|e| &e["detail"])
+        .collect();
+    assert!(said.windows(2).all(|two| two[0] != two[1]), "{said:?}");
 }
 
 #[tokio::test]

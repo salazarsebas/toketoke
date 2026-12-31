@@ -1,0 +1,5 @@
+{
+  "extends": "../tools/deploy/tsconfig.json",
+  "compilerOptions": { "types": ["bun"] },
+  "include": ["e2e", "adversarial", "unit"]
+}
