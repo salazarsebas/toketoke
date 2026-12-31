@@ -1,0 +1,217 @@
+{
+  "spec": "toketoke attestation v1",
+  "engine": "viem 2.58.14 hashTypedData",
+  "domain": {
+    "name": "toketoke",
+    "version": "1"
+  },
+  "domainSeparator": "0x3d5732ae00845f5901fa0961a5e4c2c4f88e594f4ed0d5d5800c89e2790e0f05",
+  "typeStrings": {
+    "EIP712Domain": "EIP712Domain(string name,string version)",
+    "SourceEvent": "SourceEvent(bytes32 network,bytes32 emitter,bytes32 id,uint32 index)",
+    "TransferAttestation": "TransferAttestation(uint8 action,SourceEvent source,bytes32 destinationNetwork,bytes32 destinationContract,bytes32 asset,uint256 amount,bytes recipient,uint32 guardianSet,uint64 expiry)SourceEvent(bytes32 network,bytes32 emitter,bytes32 id,uint32 index)",
+    "GuardianRotation": "GuardianRotation(bytes32 destinationNetwork,bytes32 destinationContract,uint32 currentSet,bytes32[] keys,uint32 threshold,uint64 overlap,uint64 expiry)",
+    "GuardianResignation": "GuardianResignation(bytes32 destinationNetwork,bytes32 destinationContract,bytes32 key)",
+    "VaultRotation": "VaultRotation(bytes32 destinationNetwork,bytes32 destinationContract,uint32 guardianSet,uint32 currentVault,bytes[] keys,uint32 threshold,bytes[] cosignerKeys,uint32 cosignerThreshold,bytes[] recoveryKeys,uint32 recoveryThreshold,uint64 expiry)",
+    "Asset": "Asset(bytes32 network,bytes token)"
+  },
+  "typeHashes": {
+    "EIP712Domain": "0xb03948446334eb9b2196d5eb166f69b9d49403eb4a12f36de8d3f9f3cb8e15c3",
+    "SourceEvent": "0x7e495be2c81e72bb67a9f41b762c63c3af9e922f652e18a4a9064a4e1cc96b6f",
+    "TransferAttestation": "0x5af9eafe2a7bf5eb34fddc1dc7e2ba6d3437814d54986e2834aa0d8b0f025766",
+    "GuardianRotation": "0xcb5620af04ee13ca7d0fb055e9a11222311d2930b280cbf2973d58fa28a4ffa3",
+    "GuardianResignation": "0x27e5eed239277de738bdbe7a683e6a45cbb784394c9afa79bc1fa68e2b5f8618",
+    "VaultRotation": "0x2da5b3589516e4906d693e2c6aa0cc32c1ca67f44e48afad0d6eaadf2de32218",
+    "Asset": "0x55d235f40181648426de6f35eba278424a6399b7e3c78e3ab9c4a73da380313a"
+  },
+  "depositScript": "0x0020601e2f45491e08818847433d57eeb2dcb4dfed682cb2fea43367446c9d1a5d5b",
+  "networks": {
+    "stellar testnet": "0xcee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472",
+    "ethereum sepolia": "0x0000000000000000000000000000000000000000000000000000000000aa36a7",
+    "bitcoin signet": "0xf61eee3b63a380a477a063af32b2bbc97c9ff9f01f2c4225e973988108000000"
+  },
+  "assets": {
+    "signet btc": "0x5e2da4cde79c0bba271e61c458d9b8302e8a4e3f0c261999f7be8c241a2e3cad",
+    "sepolia usdc": "0xc2bee05b890d85e8e96e5b959a23ebb0c93dc667f09a671ce96ddfe9fee565a8"
+  },
+  "transfers": [
+    {
+      "name": "evm deposit minted to an account",
+      "input": {
+        "action": 1,
+        "source": {
+          "network": "0x0000000000000000000000000000000000000000000000000000000000aa36a7",
+          "emitter": "0x000000000000000000000000c0ffee254729296a45a3885639ac7e10f9d54979",
+          "id": "0x6d774e1f1eb5c6b06335cbda2e21c8c49337c8e37cd7b7fb51b48dea872b0273",
+          "index": 0
+        },
+        "destinationNetwork": "0xcee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472",
+        "destinationContract": "0xa687f8c4c65f12cb6fcc6a4bc6a62a640b77cbda8791b95543286052fa37f17a",
+        "asset": "0xc2bee05b890d85e8e96e5b959a23ebb0c93dc667f09a671ce96ddfe9fee565a8",
+        "amount": "25000000",
+        "recipient": "0x00000000000000003cb2d3a2b07ea651112113f866cf8b84da3136a36c967a4025fbe0d98b6888f6",
+        "guardianSet": 1,
+        "expiry": "1798700000"
+      },
+      "eventKey": "0x91cb723e76843a98f51a59b9aeb589a7648eab558b1b5c13e7d990e04c4373c2",
+      "digest": "0x65b73d81b8c642b07a1d1d8f76a0edf944d045d8c68e7537c2ccdb1389717335",
+      "ed25519Message": "0x754d1d9253c3a46c51e319d8825eda278150b42950f4c6bca9062f0b3d1bbe01",
+      "ed25519": {
+        "publicKey": "0x4cc8884a4c86c7c472f5f5fc42bb0ca6775fd5d8ad1c4d11057c3a50c5347b1f",
+        "signature": "0x2f1bf39f64b1de948620eb9e00335557f1da3fa4157410d777b767f4b71362e3822c4679962a161288661d7ccaa9e6146d0d826b63cad5d53917738d5c796c09"
+      },
+      "secp256k1": {
+        "address": "0xdcc772d37e1d38587908ad65212f95336e6ff9e7",
+        "signature": "0x2062e55b07b54057952029530c5aec48d7e394d9638afb53a8a898aa6be8152b587cfe5c278b8dbc35e7ab74741962cea889c0bc37e74a6726be07d7cd359ebe1b"
+      }
+    },
+    {
+      "name": "bitcoin deposit minted to a contract",
+      "input": {
+        "action": 1,
+        "source": {
+          "network": "0xf61eee3b63a380a477a063af32b2bbc97c9ff9f01f2c4225e973988108000000",
+          "emitter": "0xea47ef03d93b2772e877aeb1fda805f03420c1b6d357a3f40a1e45d425194eaf",
+          "id": "0x0c3dac14311572f4dda70ce7e4f0d5823ba725326a9aac5f4fbd77265fe3b931",
+          "index": 1
+        },
+        "destinationNetwork": "0xcee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472",
+        "destinationContract": "0xa687f8c4c65f12cb6fcc6a4bc6a62a640b77cbda8791b95543286052fa37f17a",
+        "asset": "0x5e2da4cde79c0bba271e61c458d9b8302e8a4e3f0c261999f7be8c241a2e3cad",
+        "amount": "150000",
+        "recipient": "0x00000001003c5d310fc538fae1dc60ec13312c133c7dd1df632bf27f2a360424155a92c7",
+        "guardianSet": 2,
+        "expiry": "1798700000"
+      },
+      "eventKey": "0xbabb95032202aef36d949f04b904c9e523d556e0470808b72e87f907b5b15faf",
+      "digest": "0xd34ce5b8bf7ed739b59fbcc0fd79e926d419bd8c85f0be43d75eb98d645af43c",
+      "ed25519Message": "0xc4c36d91e253681ae9e88204f9c0a6bf1cb2f78cf76bc9fc9869ad5c2536316b",
+      "ed25519": {
+        "publicKey": "0x4cc8884a4c86c7c472f5f5fc42bb0ca6775fd5d8ad1c4d11057c3a50c5347b1f",
+        "signature": "0x248ecea491637c6543d633d7f6610c829bafdb5f9b203a77b75a299616df7ca0c8ca6b7df0d30a79b49f2cfc47ef8f264c85d966a87909f481b06ed028fee40c"
+      },
+      "secp256k1": {
+        "address": "0xdcc772d37e1d38587908ad65212f95336e6ff9e7",
+        "signature": "0x3bbd1b09f308ed2014f5966b7882b24fc89632f7336b429bb27451f19949b5857490dbfea308a27955ce4a69160677199139285d49bb0c715f8cfab48c5314df1c"
+      }
+    },
+    {
+      "name": "release to an evm address",
+      "input": {
+        "action": 2,
+        "source": {
+          "network": "0xcee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472",
+          "emitter": "0xa687f8c4c65f12cb6fcc6a4bc6a62a640b77cbda8791b95543286052fa37f17a",
+          "id": "0x000000000000000000000000000000000000000000000000000000000000002a",
+          "index": 0
+        },
+        "destinationNetwork": "0x0000000000000000000000000000000000000000000000000000000000aa36a7",
+        "destinationContract": "0x000000000000000000000000c0ffee254729296a45a3885639ac7e10f9d54979",
+        "asset": "0xc2bee05b890d85e8e96e5b959a23ebb0c93dc667f09a671ce96ddfe9fee565a8",
+        "amount": "1",
+        "recipient": "0x52908400098527886e0f7030069857d2e4169ee7",
+        "guardianSet": 4294967295,
+        "expiry": "18446744073709551615"
+      },
+      "eventKey": "0xa68a24336b67758339b93892dc71a6b41e93fcded51f1b439e3982faec97bded",
+      "digest": "0xbfda9e50ec67b5a7634c1305e534c854b3bf9634b768884df1e52cd55a4e6eb1",
+      "ed25519Message": "0xa8c8e718c48a75430d0a760031b4be8a5604c91fcee3dff978770e882d63fd68",
+      "ed25519": {
+        "publicKey": "0x4cc8884a4c86c7c472f5f5fc42bb0ca6775fd5d8ad1c4d11057c3a50c5347b1f",
+        "signature": "0xc757742e4ed8895afeb4d1128d2e57ef190efd79710ebe6c9027cbbad0833d662d03c40bdc30827d9c92a7ae185ddc9fcfba1523b7b828ae260d190fa1b4730f"
+      },
+      "secp256k1": {
+        "address": "0xdcc772d37e1d38587908ad65212f95336e6ff9e7",
+        "signature": "0x3bbff2235e696186627a03521e5c2432377ce4fbbedfe80034881056a5697c065d09399a037b8a8bd191b63fa61e2f843598d6bc78af8182364e167e020ac4161c"
+      }
+    },
+    {
+      "name": "release to a bitcoin script",
+      "input": {
+        "action": 2,
+        "source": {
+          "network": "0xcee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472",
+          "emitter": "0xa687f8c4c65f12cb6fcc6a4bc6a62a640b77cbda8791b95543286052fa37f17a",
+          "id": "0x000000000000000000000000000000000000000000000000000000000000002b",
+          "index": 0
+        },
+        "destinationNetwork": "0xf61eee3b63a380a477a063af32b2bbc97c9ff9f01f2c4225e973988108000000",
+        "destinationContract": "0x53a0c2c5b57b0cb9158beaec6bb91b85f39f4360303e39f5d618b8a4383dfe0a",
+        "asset": "0x5e2da4cde79c0bba271e61c458d9b8302e8a4e3f0c261999f7be8c241a2e3cad",
+        "amount": "340282366920938463463374607431768211461",
+        "recipient": "0x51200194701b275b27bfc53f2f9cd7a90417c6239f14a91d7da3314b1628e8bbf36d",
+        "guardianSet": 0,
+        "expiry": "0"
+      },
+      "eventKey": "0x062dfc50aade87a61d9ee06826039370b668930812d62946c5b5411b9d90d6e3",
+      "digest": "0x559f961b6b7efef0b4adc9d76c9c11841656b60dc519af399041e5ede0739cc0",
+      "ed25519Message": "0xcdc04e4393acffb32eaf097565db65972610976fb23d908aa2d9f85173ddd23f",
+      "ed25519": {
+        "publicKey": "0x4cc8884a4c86c7c472f5f5fc42bb0ca6775fd5d8ad1c4d11057c3a50c5347b1f",
+        "signature": "0xe91ad835bf2713577f4174929dd5fe7bccc27dcf6b9c62887e76b1b4b2bdc7bd66d869fd5861126f798ccb7d87be1363c7d75dc9b54604fbb325c73c5b5d8907"
+      },
+      "secp256k1": {
+        "address": "0xdcc772d37e1d38587908ad65212f95336e6ff9e7",
+        "signature": "0x93fcbd41a3c15680fea83669381acc1519a394f94d88de530d76d6d87dd619b24d986801aaa21ec8996296d8e96a7d96f11498332b495eb920ef7c03bc55c1261b"
+      }
+    }
+  ],
+  "rotation": {
+    "input": {
+      "destinationNetwork": "0xcee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472",
+      "destinationContract": "0xa687f8c4c65f12cb6fcc6a4bc6a62a640b77cbda8791b95543286052fa37f17a",
+      "currentSet": 1,
+      "keys": [
+        "0x4cc8884a4c86c7c472f5f5fc42bb0ca6775fd5d8ad1c4d11057c3a50c5347b1f",
+        "0x72cdb0839056ef837506fa323ba5cbc6cdec2208b8aa0c5646d2ca8bed85a8a1",
+        "0xa89eaece10e355d382032b4b475303e2489d6b59b2a175c1e45dbd42b9eb9178",
+        "0xcad27f946833b4c29351557b2f6dcfc53ea547200e90c0074247f247346ce33d",
+        "0xfa9eb5eeb98088603e86be2f64b94ce68c01ce066f6ee9252100e2610bce0f5a"
+      ],
+      "threshold": 3,
+      "overlap": "86400",
+      "expiry": "1798700000"
+    },
+    "digest": "0x5e862fab11e3f05a3ffdb8ecab7309cd036eb538daa798e7f27924d0d42abddc"
+  },
+  "resignation": {
+    "input": {
+      "destinationNetwork": "0xcee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472",
+      "destinationContract": "0xa687f8c4c65f12cb6fcc6a4bc6a62a640b77cbda8791b95543286052fa37f17a",
+      "key": "0x4cc8884a4c86c7c472f5f5fc42bb0ca6775fd5d8ad1c4d11057c3a50c5347b1f"
+    },
+    "digest": "0x18a3c7c642b07df736fb5140dd2c76f310a19cf74ed4ae09b93ea7f2eb36e696"
+  },
+  "vaultRotation": {
+    "input": {
+      "destinationNetwork": "0xcee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472",
+      "destinationContract": "0xa687f8c4c65f12cb6fcc6a4bc6a62a640b77cbda8791b95543286052fa37f17a",
+      "guardianSet": 2,
+      "currentVault": 1,
+      "keys": [
+        "0x0209fe82e2feb8517e37a00946a3edccc7c6e01b4306a4a7ecaffbb46043092626",
+        "0x023b1b7989e7c837f39df9e82e6f6ab20f6b0f141e8fbcd696a8805e2d5fd19e1d",
+        "0x0245d7dffc5e76fe70039d6e076131decc7696b77ce24ca9fd2b7c295902910ffd",
+        "0x02866992680df2f56671ff83ef1c9ffd24a1d7f86bcf3b83a20ecb04c5e5fee419",
+        "0x034db8a07f7d4d56fb5761a2b59fa2801e72b8d8539c745cd9ffcfe7d946b1b179",
+        "0x0351b4a7e27dcd69d155750ee67b0a797833ff9a98f262400ff5c3112c3fbc4364",
+        "0x038fa6daaea01ab5757cc80de381945480826a54bf0b8a607b11fb5ea3eb1eb914"
+      ],
+      "threshold": 5,
+      "cosignerKeys": [
+        "0x024a47eafec8c8aeeb695e1e861c59cfa4d6b243618cd2adc0830f263e17fa8b7c",
+        "0x02a3cccd9b9204695a4097badaff547247bfa2bc8bd27a4288c42512ce6eb240d0",
+        "0x0359e3cfbfb926878bc3f3b8401da8191243f0077ecad55626e12297cb335c0e80"
+      ],
+      "cosignerThreshold": 2,
+      "recoveryKeys": [
+        "0x02016884b89ff4a70f4dfd59c66f6765874fd91bb68195492d82faa8c7a83ddd18",
+        "0x022bef86136b4df716881acf9dad31f34ddf0433284e4fdda615390a050e112b03",
+        "0x02df99f498dcf74b00fee1c3385a8aa41af7ff2b53f7e8bb5ebec673bba02aac7b"
+      ],
+      "recoveryThreshold": 2,
+      "expiry": "1798700000"
+    },
+    "digest": "0xaf36c9cac5d6f1b7db596a5045dc614a575c4ad31762a3a9f4fdc653a05defd3"
+  }
+}

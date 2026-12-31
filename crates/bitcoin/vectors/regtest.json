@@ -1,0 +1,229 @@
+{
+  "about": "Computed by the contracts. Keys are those of the secrets 1 to 13 and must never hold value. txid is in the order explorers show, everything else in the order it is hashed or serialized.",
+  "bridge": "CCY3DMNRWGY3DMNRWGY3DMNRWGY3DMNRWGY3DMNRWGY3DMNRWGY3DRTN",
+  "cosigners": [
+    "022f01e5e15cca351daff3843fb70f3c2f0a1bdd05e5af888a67784ef3e10a2a01",
+    "03acd484e2f0c7f65309ad178a9f559abde09796974c57e714c35f110dfc27ccbe",
+    "03a0434d9e47f3c86235477c7b1ae6ae5d3442d49b1943c2b752a68e2a47e247c7"
+  ],
+  "deposits": [
+    {
+      "address": "bcrt1q3yg32wax2hxuvwt4leclxypdn66xksn60jsrtsyjfh4x7zd5feeq63t6dy",
+      "name": "to an account",
+      "script_pubkey": "00208911153ba655cdc63975fe71f3102d9eb46b427a7ca035c0924dea6f09b44e72",
+      "terms": {
+        "refund": "726d44b7af8228257c030bafe764d3c5839d5c02",
+        "salt": 0,
+        "to": "GDI5DUOR2HI5DUOR2HI5DUOR2HI5DUOR2HI5DUOR2HI5DUOR2HI5C5RM",
+        "version": 0
+      },
+      "witness_script": "6355210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817982102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee52102f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f92102e493dbf1c10d80f3581e4904930b1404cc6c13900ee0758474fa94abe8c4cd1321022f8bde4d1a07209355b4a7250a5c5128e88b84bddc619ab7cba8d569b240efe42103fff97bd5755eeea420453a14355235d382f6472f8568a18b2f057a146029755621025cbdf0646e5db4eaa398f365f2ea7a0e3d419b7e0330e39ce92bddedcac4f9bc57af5221022f01e5e15cca351daff3843fb70f3c2f0a1bdd05e5af888a67784ef3e10a2a012103acd484e2f0c7f65309ad178a9f559abde09796974c57e714c35f110dfc27ccbe2103a0434d9e47f3c86235477c7b1ae6ae5d3442d49b1943c2b752a68e2a47e247c753ae6720dd0a790ea62717a5815fe8dcda71e591ca113dfe1f886f61f9e0c887ec4797807502e010b27576a914726d44b7af8228257c030bafe764d3c5839d5c0288ac68"
+    },
+    {
+      "address": "bcrt1qh46m782t4xkzuj558a29dmkx320gqjtwm6rhlydjau7eff6st7sq63h3fz",
+      "attestation": {
+        "asset": "02cc07ed856014c19af99227127217b26977494879cee2e9c2b519026877c11a",
+        "digest": "e1ce46a726f2feae496b10ee3395d1a4dc2147990e5e00f5c299ff2b256adeba",
+        "ed25519_message": "7391692d5b3fbdfd8aed79c05dde24576a6f6839ea18b52d58191a0cb3f2ec16",
+        "expiry": 1800057600,
+        "guardian_set": 1,
+        "registry": "CCQ2DINBUGQ2DINBUGQ2DINBUGQ2DINBUGQ2DINBUGQ2DINBUGQ2CNSG",
+        "sats": 12345678,
+        "source_emitter": "a806fbbe95c3864e21cccf171c79266cc50603fb9051e5b1aca4a27cb7b85689",
+        "source_id": "a83ad9863080f5ee8a7c854fedba769dfdb946cb3c26b3d3a50129756a5b156f",
+        "source_network": "06226e46111a0b59caaf126043eb5bbf28c34f3a5e332a1fc7b2b73cf188910f",
+        "txid": "6f155b6a752901a5d3b3263ccb46b9fd9d76baed4f857c8aeef5803086d93aa8",
+        "vout": 1
+      },
+      "name": "to a contract",
+      "script_pubkey": "0020bd75bf1d4ba9ac2e4a943f5456eec68a9e80496ede877f91b2ef3d94a7505fa0",
+      "terms": {
+        "refund": "726d44b7af8228257c030bafe764d3c5839d5c02",
+        "salt": 7,
+        "to": "CDA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4CFV6",
+        "version": 0
+      },
+      "witness_script": "6355210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817982102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee52102f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f92102e493dbf1c10d80f3581e4904930b1404cc6c13900ee0758474fa94abe8c4cd1321022f8bde4d1a07209355b4a7250a5c5128e88b84bddc619ab7cba8d569b240efe42103fff97bd5755eeea420453a14355235d382f6472f8568a18b2f057a146029755621025cbdf0646e5db4eaa398f365f2ea7a0e3d419b7e0330e39ce92bddedcac4f9bc57af5221022f01e5e15cca351daff3843fb70f3c2f0a1bdd05e5af888a67784ef3e10a2a012103acd484e2f0c7f65309ad178a9f559abde09796974c57e714c35f110dfc27ccbe2103a0434d9e47f3c86235477c7b1ae6ae5d3442d49b1943c2b752a68e2a47e247c753ae67208ba0cf28ffa9e4de32f4d8e1fa2c413ca493e8fd1524edbe2e9eb2b299588c937502e010b27576a914726d44b7af8228257c030bafe764d3c5839d5c0288ac68"
+    }
+  ],
+  "network": "regtest",
+  "operators": [
+    "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+    "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+    "02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
+    "02e493dbf1c10d80f3581e4904930b1404cc6c13900ee0758474fa94abe8c4cd13",
+    "022f8bde4d1a07209355b4a7250a5c5128e88b84bddc619ab7cba8d569b240efe4",
+    "03fff97bd5755eeea420453a14355235d382f6472f8568a18b2f057a1460297556",
+    "025cbdf0646e5db4eaa398f365f2ea7a0e3d419b7e0330e39ce92bddedcac4f9bc"
+  ],
+  "payouts": [
+    {
+      "inputs": [
+        {
+          "held_by": "deposit",
+          "sats": 12345678,
+          "txid": "6f155b6a752901a5d3b3263ccb46b9fd9d76baed4f857c8aeef5803086d93aa8",
+          "vout": 1
+        }
+      ],
+      "name": "one payee from a deposit, with change",
+      "outputs": [
+        {
+          "sats": 1998000,
+          "script_pubkey": "00140707070707070707070707070707070707070707"
+        },
+        {
+          "sats": 10347678,
+          "script_pubkey": "0020c816612d3bcfbabb5f827bfb169c34e785fb4fdedfe98a0f4eabbf434caf098d"
+        },
+        {
+          "sats": 0,
+          "script_pubkey": "51024e73"
+        }
+      ],
+      "payees": 1,
+      "raw": "0300000001a83ad9863080f5ee8a7c854fedba769dfdb946cb3c26b3d3a50129756a5b156f0100000000fdffffff03b07c1e000000000016001407070707070707070707070707070707070707079ee49d0000000000220020c816612d3bcfbabb5f827bfb169c34e785fb4fdedfe98a0f4eabbf434caf098d00000000000000000451024e7300000000",
+      "txid": "79a943a09564884ca6ccb145ca7aa88ff28830a3ae6f3cfc4804b7183e647f93",
+      "vault_outputs": 1
+    },
+    {
+      "inputs": [
+        {
+          "held_by": "vault",
+          "sats": 3000000,
+          "txid": "f3931da484e2369f6c8f701d7d0a7c75ee09dca7b5c4713da7cb91363f9f2587",
+          "vout": 0
+        },
+        {
+          "held_by": "vault",
+          "sats": 2000000,
+          "txid": "f3931da484e2369f6c8f701d7d0a7c75ee09dca7b5c4713da7cb91363f9f2587",
+          "vout": 1
+        }
+      ],
+      "name": "every script form, from two coins of the vault",
+      "outputs": [
+        {
+          "sats": 1498500,
+          "script_pubkey": "a914070707070707070707070707070707070707070787"
+        },
+        {
+          "sats": 1598400,
+          "script_pubkey": "76a914070707070707070707070707070707070707070788ac"
+        },
+        {
+          "sats": 199500,
+          "script_pubkey": "00200707070707070707070707070707070707070707070707070707070707070707"
+        },
+        {
+          "sats": 999000,
+          "script_pubkey": "51200707070707070707070707070707070707070707070707070707070707070707"
+        },
+        {
+          "sats": 704600,
+          "script_pubkey": "0020c816612d3bcfbabb5f827bfb169c34e785fb4fdedfe98a0f4eabbf434caf098d"
+        },
+        {
+          "sats": 0,
+          "script_pubkey": "51024e73"
+        }
+      ],
+      "payees": 4,
+      "raw": "030000000287259f3f3691cba73d71c4b5a7dc09ee757c0a7d1d708f6c9f36e284a41d93f30000000000fdffffff87259f3f3691cba73d71c4b5a7dc09ee757c0a7d1d708f6c9f36e284a41d93f30100000000fdffffff0684dd16000000000017a914070707070707070707070707070707070707070787c0631800000000001976a914070707070707070707070707070707070707070788ac4c0b0300000000002200200707070707070707070707070707070707070707070707070707070707070707583e0f0000000000225120070707070707070707070707070707070707070707070707070707070707070758c00a0000000000220020c816612d3bcfbabb5f827bfb169c34e785fb4fdedfe98a0f4eabbf434caf098d00000000000000000451024e7300000000",
+      "txid": "6f4c9c1fb4b84276e3eb2855f3d8a69fc986c3f0eea29935d88696957975d187",
+      "vault_outputs": 1
+    },
+    {
+      "inputs": [
+        {
+          "held_by": "vault",
+          "sats": 1998000,
+          "txid": "f3931da484e2369f6c8f701d7d0a7c75ee09dca7b5c4713da7cb91363f9f2587",
+          "vout": 2
+        }
+      ],
+      "name": "exact, without change",
+      "outputs": [
+        {
+          "sats": 1998000,
+          "script_pubkey": "00140707070707070707070707070707070707070707"
+        },
+        {
+          "sats": 0,
+          "script_pubkey": "51024e73"
+        }
+      ],
+      "payees": 1,
+      "raw": "030000000187259f3f3691cba73d71c4b5a7dc09ee757c0a7d1d708f6c9f36e284a41d93f30200000000fdffffff02b07c1e0000000000160014070707070707070707070707070707070707070700000000000000000451024e7300000000",
+      "txid": "3a3bb5968cf834a182b71ece2061bce1635928e26b18884fbb4294dc80e50fdc",
+      "vault_outputs": 0
+    },
+    {
+      "inputs": [
+        {
+          "held_by": "deposit",
+          "sats": 20000001,
+          "txid": "db6cd5ff1f8bf005c427302d17cd93be10d8145d4607d48ad5fa6fd0e9a478e5",
+          "vout": 1
+        }
+      ],
+      "name": "a deposit moved into the vault, in two parts",
+      "outputs": [
+        {
+          "sats": 10000000,
+          "script_pubkey": "0020c816612d3bcfbabb5f827bfb169c34e785fb4fdedfe98a0f4eabbf434caf098d"
+        },
+        {
+          "sats": 10000001,
+          "script_pubkey": "0020c816612d3bcfbabb5f827bfb169c34e785fb4fdedfe98a0f4eabbf434caf098d"
+        },
+        {
+          "sats": 0,
+          "script_pubkey": "51024e73"
+        }
+      ],
+      "payees": 0,
+      "raw": "0300000001e578a4e9d06ffad58ad407465d14d810be93cd172d3027c405f08b1fffd56cdb0100000000fdffffff038096980000000000220020c816612d3bcfbabb5f827bfb169c34e785fb4fdedfe98a0f4eabbf434caf098d8196980000000000220020c816612d3bcfbabb5f827bfb169c34e785fb4fdedfe98a0f4eabbf434caf098d00000000000000000451024e7300000000",
+      "txid": "5d7887c96bb7c51ffa532c45724b7100afe63cc0b80ab0a5b947c8021e2ae940",
+      "vault_outputs": 2
+    },
+    {
+      "inputs": [
+        {
+          "held_by": "deposit",
+          "sats": 4000,
+          "txid": "4a18affb60f328fd472867eaea8891394fe1ab2aae353b7b35d927511e10d735",
+          "vout": 1
+        }
+      ],
+      "name": "a refused deposit goes back",
+      "outputs": [
+        {
+          "sats": 4000,
+          "script_pubkey": "0014726d44b7af8228257c030bafe764d3c5839d5c02"
+        },
+        {
+          "sats": 0,
+          "script_pubkey": "51024e73"
+        }
+      ],
+      "payees": 1,
+      "raw": "030000000135d7101e5127d9357b3b35ae2aabe14f399188eaea672847fd28f360fbaf184a0100000000fdffffff02a00f000000000000160014726d44b7af8228257c030bafe764d3c5839d5c0200000000000000000451024e7300000000",
+      "txid": "fcdf02f2ffead245cd782a768bf27005dbf947aef3f920b32e94e80f0d553300",
+      "vault_outputs": 0
+    }
+  ],
+  "recover_after": 26280,
+  "recovery": [
+    "03774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb",
+    "03d01115d548e7561b15c38f004d734633687cf4419620095bc5b0f47070afe85a",
+    "03f28773c2d975288bc7d1d205c3748651b075fbc6610e58cddeeddf8f19405aa8"
+  ],
+  "refund_after": 4320,
+  "stellar_network": "Test SDF Network ; September 2015",
+  "vault": {
+    "address": "bcrt1qeqtxztfme7atkhuz00a3d8p5u7zlkn77ml5c5r6w4wl5xn90pxxsdca6e9",
+    "script_pubkey": "0020c816612d3bcfbabb5f827bfb169c34e785fb4fdedfe98a0f4eabbf434caf098d",
+    "witness_script": "6355210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817982102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee52102f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f92102e493dbf1c10d80f3581e4904930b1404cc6c13900ee0758474fa94abe8c4cd1321022f8bde4d1a07209355b4a7250a5c5128e88b84bddc619ab7cba8d569b240efe42103fff97bd5755eeea420453a14355235d382f6472f8568a18b2f057a146029755621025cbdf0646e5db4eaa398f365f2ea7a0e3d419b7e0330e39ce92bddedcac4f9bc57af5221022f01e5e15cca351daff3843fb70f3c2f0a1bdd05e5af888a67784ef3e10a2a012103acd484e2f0c7f65309ad178a9f559abde09796974c57e714c35f110dfc27ccbe2103a0434d9e47f3c86235477c7b1ae6ae5d3442d49b1943c2b752a68e2a47e247c753ae6702a866b269522103774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb2103d01115d548e7561b15c38f004d734633687cf4419620095bc5b0f47070afe85a2103f28773c2d975288bc7d1d205c3748651b075fbc6610e58cddeeddf8f19405aa853ae68"
+  }
+}
