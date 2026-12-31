@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
+import { NETWORKS } from "../src/config.ts";
 import type { RouteRecord } from "../src/routes.ts";
 
 const read = (name: string) =>
@@ -8,6 +9,15 @@ const read = (name: string) =>
     new URL(`../../../deployments/${name}`, import.meta.url),
     "utf8",
   );
+
+test("the routes are in the order in which the website shows them", () => {
+  const { routes } = JSON.parse(read("testnet.json")) as {
+    routes: Pick<RouteRecord, "asset">[];
+  };
+  const order = NETWORKS.map(({ asset }) => asset as string);
+  const assets = routes.map(({ asset }) => asset);
+  expect(assets).toEqual(order.filter((asset) => assets.includes(asset)));
+});
 
 test("the page for people names the addresses that the programs use", () => {
   const { contracts, asset, routes } = JSON.parse(read("testnet.json")) as {
