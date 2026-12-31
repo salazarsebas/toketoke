@@ -10,7 +10,7 @@ A bridge between Bitcoin signet and Stellar testnet. You send signet bitcoin to 
 
 | Part | State |
 | --- | --- |
-| [Contracts](contracts/README.md): signet light client, operator registry, bridge, token issuer | On Stellar testnet, [addresses](deployments/testnet.json). The code on chain has the [hashes](contracts/hashes.txt) that CI gets when it builds the source again |
+| [Contracts](contracts/README.md): signet light client, operator registry, bridge, token issuer | On Stellar testnet, [addresses and explorer links](deployments/README.md). The code on chain has the [hashes](contracts/hashes.txt) that CI gets when it builds the source again |
 | [Guardian](crates/guardian/README.md): the program of operators and co-signers | Works in both directions |
 | [Server](apps/server/README.md): API, relay, worker | Works in both directions. There is no public address yet, you run your own |
 | [Website](apps/web/README.md) and [TypeScript SDK](packages/sdk/README.md) | Deposit and withdrawal, for signet or a regtest chain of your own |
@@ -90,6 +90,6 @@ The [threat model](THREAT_MODEL.md) goes through the cases one by one.
 | [Decisions](docs/decisions/README.md) | Why it is built this way |
 | [Feasibility](docs/research/TECHNICAL_FEASIBILITY.md), [experiments](docs/experiments/README.md) | What we tested first, and what broke |
 | [Other systems](docs/research/COMPETITIVE_ANALYSIS.md) | How bridges work and how they have failed |
-| [Roadmap](ROADMAP.md) | What is missing |
+| [Changelog](CHANGELOG.md), [roadmap](ROADMAP.md) | What is there and what is missing |
 
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to propose a change, [SECURITY.md](SECURITY.md) how to report a vulnerability in private. Licensed under the [Apache License 2.0](LICENSE).

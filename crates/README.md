@@ -26,6 +26,7 @@ A change of the first kind also needs new contracts, because the deployed ones c
 ## Maintenance
 
 - Only the newest version gets fixes. There are no long lived branches.
+- What is going to be removed is marked `#[deprecated]` for one minor version first, with what to use instead. Something unsafe goes at once.
 - A vulnerability is reported as [SECURITY.md](../SECURITY.md) says, and its fix comes with a test that failed before.
 - Dependencies are checked against the advisory database on every pull request and once a day.
 
@@ -33,7 +34,7 @@ A change of the first kind also needs new contracts, because the deployed ones c
 
 None of these crates is on crates.io, and `publish = false` prevents it from happening by accident. A crate is published when its interface has stopped moving and somebody outside this repository has a use for it. `toketoke-bitcoin` and `toketoke-attestation` come first, because they stand alone. Then, from a clean `main`:
 
-1. set the version, remove `publish = false`, and write what changed into the pull request
+1. set the version, remove `publish = false`, and write what changed into a `CHANGELOG.md` next to the crate, in the form of [ours](../CHANGELOG.md)
 2. `cargo publish --dry-run -p <crate>` and read the list of files it would send
 3. an owner of the crate runs `cargo publish -p <crate>`; no key for it is stored in CI
 4. tag the commit `<crate>-v<version>`
