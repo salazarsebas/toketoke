@@ -144,6 +144,30 @@ describe("states", () => {
         expect(w.title.startsWith("Done")).toBe(status === "completed");
       }
   });
+  test("no two steps of a transfer have the same title", () => {
+    const steps = {
+      deposit: [
+        ["confirming", "seen"],
+        ["confirming", "confirming"],
+        ["authorizing", "attesting"],
+        ["settling", "issuing"],
+      ],
+      withdrawal: [
+        ["authorizing", "requested"],
+        ["authorizing", "approved"],
+        ["authorizing", "signing"],
+        ["settling", "broadcast"],
+        ["settling", "confirming"],
+      ],
+    } as const;
+    for (const direction of ["deposit", "withdrawal"] as const) {
+      const titles = steps[direction].map(
+        ([status, step]) =>
+          words({ direction, status, step, reason: null }).title,
+      );
+      expect(new Set(titles).size).toBe(titles.length);
+    }
+  });
   test("steps are numbered only while a transfer is on its way", () => {
     const at = (status: "confirming" | "authorizing" | "completed") =>
       stepOf({

@@ -715,7 +715,11 @@ async fn sent(app: &App, order: &Txid, height: Option<i64>) -> anyhow::Result<()
             } else {
                 "broadcast"
             }),
-            detail: "Sent on Bitcoin, waiting for confirmations.",
+            detail: if height.is_some() {
+                "In a Bitcoin block, waiting for more on top of it."
+            } else {
+                "Sent on Bitcoin, waiting for a block."
+            },
             dest_height: height.filter(|_| withdrawal),
             refund_height: height.filter(|_| !withdrawal),
             ..Change::default()

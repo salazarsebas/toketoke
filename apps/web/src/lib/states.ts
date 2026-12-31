@@ -131,17 +131,25 @@ export function describe({ direction, status, step, reason }: View): Words {
         "Nothing. It can no longer be cancelled.",
       );
     case "settling":
-      return incoming
+      if (incoming)
+        return w(
+          "",
+          "Issuing tkBTC",
+          vault,
+          "The Stellar transaction has to be final.",
+          close,
+        );
+      return step === "broadcast"
         ? w(
             "",
-            "Issuing tkBTC",
-            vault,
-            "The Stellar transaction has to be final.",
+            "Bitcoin payment sent, not in a block yet",
+            "In a Bitcoin transaction that miners have not included yet.",
+            "Once it is in a block, the confirmations are counted.",
             close,
           )
         : w(
             "",
-            "Bitcoin payment sent, not final yet",
+            "Bitcoin payment in a block, not final yet",
             "In a Bitcoin transaction to your address.",
             "It counts as delivered after enough confirmations.",
             close,
