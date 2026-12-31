@@ -587,6 +587,10 @@ code {
   font-size: 0.75rem;
   letter-spacing: 0;
 }
+/* As large to press as elsewhere, without moving the line it stands in. */
+.table .copy {
+  margin-block: -8px;
+}
 :is(p, h3, .note) + .table {
   margin-top: 16px;
 }
