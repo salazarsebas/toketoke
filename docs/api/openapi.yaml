@@ -618,7 +618,7 @@ components:
           required: [amount, height, observed_at, addresses]
           properties:
             amount: { $ref: '#/components/schemas/Amount' }
-            height: { type: integer }
+            height: { type: integer, description: Block of the external chain. }
             observed_at: { type: string, format: date-time }
             addresses: { type: array, items: { type: string } }
         issued:
@@ -626,7 +626,7 @@ components:
           required: [amount, height, observed_at, contract]
           properties:
             amount: { $ref: '#/components/schemas/Amount' }
-            height: { type: integer }
+            height: { type: integer, description: Ledger of Stellar. }
             observed_at: { type: string, format: date-time }
             contract: { type: string, description: Token contract on Stellar. }
         in_transit:

@@ -103,8 +103,12 @@ impl Rules {
 /// The last reading of a route, under `route:<asset>` in `snapshots`. Amounts are units.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Snapshot {
+    /// The block of the route's own network.
     pub height: u64,
     pub time: u64,
+    /// The ledger of Stellar in which `issued` was read.
+    #[serde(default)]
+    pub ledger: u64,
     pub held: u64,
     pub issued: u64,
     /// In the vault, and the tokens are still to come.

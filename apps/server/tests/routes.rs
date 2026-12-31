@@ -9,6 +9,7 @@ mod routes;
 use common::ACCOUNT;
 use routes::{MAXIMUM, address, burn, guardians, read, settle, start_routes};
 use serde_json::{Value, json};
+use toketoke_server::chain::fake::LEDGER;
 use toketoke_server::work;
 
 const UNITS: u64 = 500_000;
@@ -406,6 +407,9 @@ async fn between_two_readings_nothing_looks_short() {
     let books = reserve(&t).await;
     assert_eq!(books["locked"]["amount"], eth.external(UNITS), "{books}");
     assert_eq!(books["issued"]["amount"]["units"], UNITS.to_string());
+    // Each side with the block of its own network.
+    assert_eq!(books["locked"]["height"], 100);
+    assert_eq!(books["issued"]["height"], LEDGER);
 
     let withdrawal = eth.withdrawal(&t, "out", 200_000).await;
     burn(&t, eth, &withdrawal, 200_000).await;

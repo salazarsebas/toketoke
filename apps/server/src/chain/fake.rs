@@ -28,6 +28,8 @@ pub struct Order {
 
 /// The height of the first block.
 const BASE: u64 = 1_000;
+/// The ledger of Stellar in which everything is read.
+pub const LEDGER: u64 = 7_000;
 const FEE_ADDRESS: &str = "tb1qfees";
 
 #[derive(Default)]
@@ -461,6 +463,7 @@ impl Gateways for Fake {
         let gone: u64 = burned.map(|(_, b)| b.units).sum();
         let available = s.room.unwrap_or(u64::MAX);
         Ok(Issuer {
+            ledger: LEDGER,
             issued: made.sum::<u64>().saturating_sub(gone),
             available,
             remaining: available,
@@ -490,7 +493,7 @@ impl Chains for Fake {
     async fn bridge(&self) -> Result<Bridge> {
         let s = self.step();
         Ok(Bridge {
-            ledger: 100,
+            ledger: LEDGER,
             ledger_time: 1_700_000_000,
             bridge_contract: "C".to_owned() + &"A".repeat(55),
             bitcoin_client_contract: "CCLIENT".into(),

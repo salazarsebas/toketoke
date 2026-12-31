@@ -33,6 +33,7 @@ Described in [`docs/api/openapi.yaml`](docs/api/openapi.yaml). Read it before yo
 ### Fixed
 
 - `available` for withdrawals of bitcoin, on the website and in `/v1/status` and `/v1/routes`, is no more than the reserve can pay. Before, it named only what the limit of the bridge left, 3 BTC, even with an empty reserve.
+- `issued.height` in `/v1/reserves` is the ledger of Stellar for Ether, SOL and STRK too. It was the block of the other network, and the website called it a ledger.
 - A withdrawal of Ether to an address that nobody has used is now paid on Ethereum Sepolia. Since the last upgrade of that network a new account takes more gas than the server was ready to pay, so the withdrawal waited for ever. The account that pays for payouts should hold 0.03 ETH instead of 0.02.
 
 ## Testnet release, 31 December 2026

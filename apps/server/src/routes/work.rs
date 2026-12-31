@@ -113,6 +113,7 @@ async fn snapshot(app: &App, route: &Route) -> anyhow::Result<()> {
     let snapshot = Snapshot {
         height,
         time,
+        ledger: issuer.ledger,
         held,
         issued: issuer.issued,
         coming,

@@ -365,6 +365,8 @@ pub struct Stops {
 /// What the issuer of a route's token has created, may create now and may still ever create, in units.
 #[derive(Debug, Clone, Copy)]
 pub struct Issuer {
+    /// The ledger of Stellar it was read in.
+    pub ledger: u64,
     pub issued: u64,
     pub available: u64,
     pub remaining: u64,
