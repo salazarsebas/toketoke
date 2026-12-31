@@ -6,6 +6,19 @@
 [extend]
 useDefault = true
 
+# Digests and event ids next to a field called "key", in vectors for everybody.
+[[allowlists]]
+targetRules = ["generic-api-key"]
+paths = ['''^crates/attestation/vectors/''']
+
+# The public keys of the members of a deployment, two fields that say "key".
+[[allowlists]]
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "match"
+paths = ['''^deployments/[a-z]+\.json$''']
+regexes = ['''^(attestation|bitcoin)_key": "[0-9a-f]{64,66}"$''']
+
 [[rules]]
 id = "stellar-secret-seed"
 description = "Stellar secret seed"
@@ -20,3 +33,7 @@ regex = '''\b(?:[59][1-9A-HJ-NP-Za-km-z]{50}|[KLc][1-9A-HJ-NP-Za-km-z]{51})\b'''
 id = "bitcoin-extended-private-key"
 description = "Bitcoin extended private key"
 regex = '''\b[tuvxyz]prv[1-9A-HJ-NP-Za-km-z]{107}\b'''
+
+# The testnet key whose private key is the number one, which tests use.
+[[allowlists]]
+regexes = ['''cMahea7zqjxrtgAbB7LSGbcQUr1uX1ojuat9jZodMN87JcbXMTcA''']

@@ -4,6 +4,7 @@
 #   ci/build-contracts.sh                  record the hashes in contracts/hashes.txt
 #   ci/build-contracts.sh --check          fail if the hashes are not the recorded ones
 #   ci/build-contracts.sh --release <tag>  build what gets deployed into dist/<tag>
+#   ci/build-contracts.sh --out <dir>      only build, into <dir>
 #
 # The compiler, the Stellar CLI and the system libraries come from one container
 # image. Each contract carries what it takes to repeat its build, in the fields
@@ -23,7 +24,7 @@ options=(--locked "--manifest-path=$contracts/Cargo.toml")
 
 # Contracts are the crates that compile to a cdylib, wherever they are. If the
 # folder above gets another name, the build fails and is not skipped.
-if ! git grep -q cdylib -- ':!.*' '*Cargo.toml'; then
+if ! git grep --untracked -q cdylib -- ':!.*' '*Cargo.toml'; then
   echo "no contracts yet"
   exit
 fi
@@ -47,7 +48,7 @@ build() {
   shift 2
   fields+=("$@")
   docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
-    -e "RUSTUP_TOOLCHAIN=$toolchain" -e HOME=/tmp -e CARGO_TARGET_DIR=/tmp/target \
+    -e "RUSTUP_TOOLCHAIN=$toolchain" -e HOME=/tmp -e CARGO_HOME=/tmp/cargo -e CARGO_TARGET_DIR=/tmp/target \
     -v "$source:/source:ro" -v "$output:/output" \
     "$image" contract build "${options[@]}" --out-dir=/output "${fields[@]/#/--meta=}"
   (cd "$output" && shasum -a 256 -- *.wasm > hashes.txt && cat hashes.txt)
@@ -64,6 +65,10 @@ case "${1:-}" in
       echo "The contracts compile to other bytes. If that is intended, record the new hashes." >&2
       exit 1
     fi
+    ;;
+  --out)
+    mkdir -p "$2"
+    build "$PWD" "$(cd "$2" && pwd)"
     ;;
   --release)
     tag=$2 release=$PWD/dist/$2

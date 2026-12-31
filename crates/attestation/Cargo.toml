@@ -1,0 +1,20 @@
+[package]
+name = "toketoke-attestation"
+description = "The message a toketoke guardian signs"
+version = "0.0.0"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+sha2 = "0.10"
+sha3 = "0.10"
+
+[dev-dependencies]
+ed25519-dalek = "2.2"
+k256 = { version = "0.13.4", features = ["ecdsa"] }
+serde_json = "1"
+
+[lints]
+workspace = true

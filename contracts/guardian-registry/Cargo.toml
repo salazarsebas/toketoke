@@ -1,0 +1,23 @@
+[package]
+name = "guardian-registry"
+description = "Who the guardians are, and whether enough of them signed"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true, features = ["hazmat-address"] }
+
+[dev-dependencies]
+ed25519-dalek = "2.2"
+serde_json = "1"
+soroban-sdk = { workspace = true, features = ["testutils"] }
+
+[lints]
+workspace = true

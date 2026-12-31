@@ -9,7 +9,14 @@ yanked = "deny"
 unsound = "all"
 # An exception says why, and has an end:
 #   { id = "RUSTSEC-0000-0000", reason = "only used in tests", expiry = "2027-03-31" }
-ignore = []
+ignore = [
+  # Only the AVX-512 backend is affected, which needs a nightly compiler, and we
+  # build with a stable one. The fixed 4.1.4 is not a week old yet.
+  { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend not built", expiry = "2027-01-09" },
+  # Timing of operations on secrets. It reaches us through k256, which only the
+  # tests and the Soroban host use, and neither handles a secret of ours.
+  { id = "RUSTSEC-2026-0387", reason = "tests and Soroban host only", expiry = "2027-03-31" },
+]
 
 [licenses]
 # Permissive licenses that can be combined with Apache-2.0.
@@ -29,6 +36,8 @@ allow = [
   "Zlib",
 ]
 unused-allowed-license = "allow"
+# MIT with one more condition, about false attribution. A dependency of `bitcoin`.
+exceptions = [{ crate = "hex_lit", allow = ["MITNFA"] }]
 
 [bans]
 # Two versions of a crate are normal in a large tree. `*` as a version is not.
