@@ -46,14 +46,14 @@ export function signPanel(options: {
   );
   return h(
     "div",
-    { class: "panel confirm", role: "group", "aria-label": options.title },
-    h("p", { class: "tag" }, options.title),
+    { class: "sign", role: "group", "aria-label": options.title },
+    h("p", { class: "label" }, options.title),
     rows(options.what, "plain"),
     options.reported
       ? [
           h(
             "p",
-            { class: "cap soft mt-s" },
+            { class: "label soft mt-s" },
             "As the server reports it, not part of what you sign",
           ),
           rows(options.reported, "plain"),

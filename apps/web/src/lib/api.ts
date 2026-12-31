@@ -12,6 +12,7 @@ export function api(): Toketoke {
     bitcoinNetwork: NETWORK,
     ...(bridge && { bridge }),
     rpc,
+    routes: settings().routes,
   });
   return client;
 }

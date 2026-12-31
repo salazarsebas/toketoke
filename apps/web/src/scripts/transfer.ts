@@ -1,4 +1,4 @@
-// The form of both directions.
+// The form of both directions, for every asset.
 import {
   type Amount,
   ApiError,
@@ -12,7 +12,6 @@ import { type Account, readAccount } from "../lib/account.ts";
 import { api } from "../lib/api.ts";
 import { settings } from "../lib/config.ts";
 import {
-  amount as bigAmount,
   byId,
   copyButton,
   download,
@@ -24,53 +23,51 @@ import {
   say,
   task,
 } from "../lib/dom.ts";
-import {
-  btc,
-  clock,
-  count,
-  fixed,
-  percent,
-  short,
-  span,
-} from "../lib/format.ts";
+import { clock, count, percent, rescale, short, span } from "../lib/format.ts";
 import { look } from "../lib/landing.ts";
 import { txUrl } from "../lib/links.ts";
 import { live } from "../lib/live.ts";
-import { ADDRESS_PREFIX, BITCOIN, NETWORK } from "../lib/network.ts";
+import { mark } from "../lib/marks.ts";
+import { ADDRESS_PREFIX, NETWORK, NETWORK_LABEL } from "../lib/network.ts";
+import { coins as shown, type Net, net, NETWORKS } from "../lib/networks.ts";
 import { problemText } from "../lib/problem.ts";
 import { rescueFile, rescueKey } from "../lib/rescue.ts";
 import { signPanel } from "../lib/sign-panel.ts";
 import { reasonText } from "../lib/states.ts";
 import { keep, pending, save } from "../lib/store.ts";
-import { DISAGREES, disagrees, pinned } from "../lib/token.ts";
+import { disagrees, disagreesText, pinned } from "../lib/token.ts";
 import {
   bitcoinProblem,
   looksSecret,
   readAmount,
   stellarProblem,
+  vaultProblem,
 } from "../lib/validate.ts";
 import { connectWallet, walletAddress } from "../lib/wallet.ts";
 
 const form = byId<HTMLFormElement>("transfer");
 const out = form.dataset.direction === "withdrawal";
-const unit = out ? "tkBTC" : "BTC";
-const gotUnit = out ? "BTC" : "tkBTC";
-const decimals = out ? 7 : 8;
-const [source, destination] = out
-  ? [chains.stellarTestnet, BITCOIN]
-  : [BITCOIN, chains.stellarTestnet];
+let asset: Net =
+  net(new URLSearchParams(location.search).get("asset") ?? "") ?? NETWORKS[0]!;
+
+const unit = () => (out ? asset.token : asset.symbol);
+const gotUnit = () => (out ? asset.symbol : asset.token);
+/** What a person types: satoshis for BTC, the 7 decimals of Stellar for everything else. */
+const decimals = () => (!out && !asset.route ? 8 : 7);
+/** "Ethereum" of "Ethereum Sepolia". */
+const shortName = () => asset.chainName.split(" ")[0]!;
+const source = () => (out ? chains.stellarTestnet : asset.chain);
+const destination = () => (out ? asset.chain : chains.stellarTestnet);
 
 const amountInput = byId<HTMLInputElement>("amt");
 const toInput = byId<HTMLInputElement>("to");
 const backInput = out ? null : byId<HTMLInputElement>("back");
 const go = byId<HTMLButtonElement>("go");
 const goNote = byId("go-note");
-const goText = goNote.textContent;
 
-let route: Route | null = null;
+/** The routes of this direction. Null until they were read. */
+let routes: Route[] | null = null;
 let routeStaleSince: number | null = null;
-/** tkBTC as this site was built for it. */
-const token = pinned();
 const rules = settings().vault;
 let checking = 0;
 let lastChecked: string | null = null;
@@ -79,14 +76,263 @@ let quoting = 0;
 let rescueUnsaved = false;
 
 const wrong = (text: string) => note("bad", "stop", h("p", {}, text));
+const routeOf = (id: string) => routes?.find((r) => r.asset === id) ?? null;
+const current = () => routeOf(asset.id);
+
+/* the asset */
+
+const badge = (route: Route | null): HTMLElement => {
+  const [tone, text] = !routes
+    ? ["", "unknown"]
+    : !route
+      ? ["bad", "unavailable"]
+      : route.status === "paused"
+        ? ["warn", "closed"]
+        : ["ok", "open"];
+  return h("span", { class: `badge ${tone}` }, text);
+};
+
+const picker = byId("picker");
+const pick = byId<HTMLButtonElement>("asset");
+const options = byId("assets");
+
+function open(show: boolean): void {
+  options.hidden = !show;
+  pick.setAttribute("aria-expanded", String(show));
+}
+
+/** The list is built once, and only what changes is written again, so that focus stays. */
+function showOptions(): void {
+  if (!options.childElementCount)
+    fill(
+      options,
+      NETWORKS.map((c) => {
+        const button = h(
+          "button",
+          { type: "button", "data-asset": c.id },
+          mark(c.id, out ? "stellar" : undefined),
+          h("span", { class: `sym ${c.id}` }, out ? c.token : c.symbol),
+          h("span", { class: "option-on" }, c.chainName),
+          h("span", { class: "option-min" }),
+          h("span", { class: "option-state" }),
+        );
+        button.addEventListener("click", () => {
+          open(false);
+          choose(c);
+          pick.focus();
+        });
+        return h("li", {}, button);
+      }),
+    );
+  for (const c of NETWORKS) {
+    const button = options.querySelector(`[data-asset="${c.id}"]`)!;
+    const route = routeOf(c.id);
+    button.setAttribute("aria-current", String(c === asset));
+    fill(
+      button.querySelector(".option-min")!,
+      route
+        ? `Minimum ${shown(route.minimum)} ${out ? c.token : c.symbol}`
+        : "",
+    );
+    fill(button.querySelector(".option-state")!, badge(route));
+  }
+}
+
+pick.addEventListener("click", () => open(!!options.hidden));
+picker.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || options.hidden) return;
+  open(false);
+  pick.focus();
+});
+document.addEventListener("click", (event) => {
+  if (!picker.contains(event.target as Node)) open(false);
+});
+picker.addEventListener("focusout", (event) => {
+  if (event.relatedTarget && !picker.contains(event.relatedTarget as Node))
+    open(false);
+});
+
+/** Everything on the card that names the asset. */
+function showAsset(): void {
+  fill(byId("asset-mark"), mark(asset.id, out ? "stellar" : undefined));
+  byId("asset-sym").textContent = unit();
+  byId("asset-sym").className = `sym ${asset.id}`;
+  byId("asset-on").textContent =
+    `on ${out ? "Stellar testnet" : asset.route ? asset.chainName : `Bitcoin ${NETWORK_LABEL}`}`;
+  byId("amt-unit").textContent = unit();
+  byId("tab-out-to").textContent = `to ${shortName()}`;
+  const query = asset.id === "btc" ? "" : `?asset=${asset.id}`;
+  byId<HTMLAnchorElement>("tab-in").href = `/transfer/${query}`;
+  byId<HTMLAnchorElement>("tab-out").href = `/withdraw/${query}`;
+  if (out) {
+    byId("to-label").textContent = `Recipient on ${shortName()}`;
+    toInput.placeholder = !asset.route
+      ? `${ADDRESS_PREFIX}q…`
+      : asset.route.kind === "solana"
+        ? "Solana address"
+        : "0x…";
+  } else {
+    byId("back-field").hidden = !!asset.route;
+    backInput!.placeholder = `${ADDRESS_PREFIX}q…`;
+  }
+  showOptions();
+  showNext();
+  showWrong();
+}
+
+function choose(next: Net): void {
+  if (next === asset) return;
+  asset = next;
+  const url = new URL(location.href);
+  if (asset.id === "btc") url.searchParams.delete("asset");
+  else url.searchParams.set("asset", asset.id);
+  history.replaceState(null, "", url);
+  fill(byId("form-problem"));
+  fill(byId("server-warning"));
+  // An address of one network says nothing about another.
+  if (out) toInput.value = "";
+  lastChecked = null;
+  showAsset();
+  showRoute();
+  showAmount();
+  void checkTo();
+  void showSender();
+  compareAssets();
+}
+
+/* what the page says about the asset */
+
+function showNext(): void {
+  const { symbol, token, chainName: network, route } = asset;
+  const list = out
+    ? [
+        `You sign one call on Stellar. It ${route ? "burns" : "takes"} your ${token}.`,
+        "Operators and co-signers check it and sign the payment.",
+        `The ${symbol} arrives at your address on ${network}.`,
+      ]
+    : route
+      ? [
+          "You get a deposit address that belongs to this transfer.",
+          `Send ${symbol} to it from any wallet. There is nothing to connect.`,
+          `It moves into the vault. Once that is final, ${token} is issued to the recipient.`,
+        ]
+      : [
+          "You get a deposit address, computed again in your browser.",
+          "Send the bitcoin from your wallet. Confirmations are counted.",
+          "Operators check it, and tkBTC is issued to the recipient.",
+        ];
+  fill(
+    byId("next"),
+    list.map((text) => h("li", {}, text)),
+  );
+  goNote.textContent = closedNote();
+}
+
+const closedNote = () => {
+  const route = current();
+  if (routes && !route)
+    return "This direction is not available right now. Send nothing.";
+  if (route?.status === "paused")
+    return "This direction is closed right now. Send nothing.";
+  if (out)
+    return "Nothing moves yet. You see what you sign before you sign it.";
+  return asset.route
+    ? `Nothing moves until you send ${asset.symbol}. There is no automatic way back.`
+    : "Nothing moves until you send bitcoin to the address.";
+};
+
+/** How many of each group have to sign. */
+function groups() {
+  const g = asset.route?.guardians;
+  return g
+    ? {
+        operators: `${g.operator_quorum} of ${g.operators.length}`,
+        cosigners: `${g.cosigner_quorum} of ${g.cosigners.length}`,
+      }
+    : {
+        operators: `${rules.quorum} of ${rules.operators}`,
+        cosigners: `${rules.cosign} of ${rules.cosigners}`,
+      };
+}
+
+function showWrong(): void {
+  const { symbol, token, chainName: network, route } = asset;
+  const item = (title: string, text: string) =>
+    h("div", {}, h("h3", {}, title), h("p", { class: "small soft" }, text));
+  const days = Math.round(rules.refundAfter / 144);
+  const list = !route
+    ? out
+      ? [
+          item(
+            "Withdrawals are stopped",
+            "Someone who watches the bridge can stop payouts for 24 hours. Until a withdrawal is approved, you take your tkBTC back alone, whatever is stopped.",
+          ),
+          item(
+            "Signers are missing",
+            "Once approved, the bitcoin is owed to you. That stays written on Stellar, with the exact payment, until it is paid.",
+          ),
+          item(
+            "The address was not yours",
+            "We can tell that an address is valid, not whose it is. Once paid, nobody can call it back. Check it twice.",
+          ),
+        ]
+      : [
+          item(
+            "The recipient cannot receive tkBTC yet",
+            `Your bitcoin waits at the deposit address. It is credited once the owner adds tkBTC, while the deposit is under ${count(rules.fresh)} blocks old.`,
+          ),
+          item(
+            "Bitcoin is slow",
+            "The transfer waits, and its page shows each confirmation. You can close it and come back with the same link.",
+          ),
+          item(
+            "toketoke disappears",
+            `After ${count(rules.refundAfter)} blocks, about ${days} days, the key of your return address takes back a deposit that was never moved. That is written into the deposit address.`,
+          ),
+        ]
+    : out
+      ? [
+          item(
+            "It cannot be cancelled",
+            `Your ${token} is burned when you sign. From then on the ${symbol} is owed to you, and that stays written on Stellar.`,
+          ),
+          item(
+            "Signers are missing or the vault is at its daily limit",
+            "The payment waits and is made later. There is no other way to get it.",
+          ),
+          item(
+            "The address was not yours",
+            "We can tell that an address is valid, not whose it is. Once paid, nobody can call it back. Check it twice.",
+          ),
+        ]
+      : [
+          item(
+            "There is no automatic way back",
+            `What you send to a deposit address can only go into the vault and become ${token} for the recipient you named. There is no refund and no recovery file.`,
+          ),
+          item(
+            "You sent less than the minimum",
+            "It waits at the address until more arrives there.",
+          ),
+          item(
+            "Something else was sent",
+            `The vault takes only ${symbol} on ${network}. Other coins and other networks are lost.`,
+          ),
+        ];
+  fill(byId("wrong"), list);
+}
 
 /* amount and quote */
 
 function amountValue(): Amount | string | null {
   const text = amountInput.value;
   if (!text.trim()) return null;
-  return readAmount(text, decimals, unit, route ?? undefined);
+  return readAmount(text, decimals(), unit(), current() ?? undefined);
 }
+
+/** The amount in the decimals of the chain it is on, as the API wants it. */
+const onChain = (value: Amount): Amount =>
+  rescale(value, out ? 7 : asset.decimals);
 
 function showAmount(): void {
   const value = amountValue();
@@ -94,12 +340,6 @@ function showAmount(): void {
   amountInput.setAttribute("aria-invalid", String(!!problem));
   byId("amount-box").classList.toggle("bad", !!problem);
   byId("amt-note").textContent = problem;
-  amountInput
-    .closest<HTMLElement>(".amt")
-    ?.style.setProperty(
-      "--chars",
-      String(Math.max(10, amountInput.value.length)),
-    );
   void quote(value);
 }
 
@@ -109,23 +349,23 @@ async function quote(value: Amount | string | null): Promise<void> {
   const text = byId("gets-note");
   // Never leave an old quote next to an amount that changed.
   fill(gets);
-  text.textContent = "Enter an amount to see the fee and what arrives.";
-  showCosts(null);
+  text.textContent = "enter an amount";
+  showFee(null);
   if (!value || typeof value === "string") return;
-  text.textContent = "Asking what arrives…";
+  text.textContent = "asking…";
   await new Promise((r) => setTimeout(r, 250));
   if (mine !== quoting) return;
   try {
     const answer = await api().quote({
-      asset: "btc",
-      source_chain: source,
-      destination_chain: destination,
-      amount: value,
+      asset: asset.id,
+      source_chain: source(),
+      destination_chain: destination(),
+      amount: onChain(value),
     });
     if (mine !== quoting) return;
-    fill(gets, bigAmount(fixed(answer.receive), gotUnit, true));
-    text.textContent = `What you send, less a fee of ${fixed(answer.fee)} ${gotUnit}.`;
-    showCosts(answer.fee);
+    fill(gets, `${shown(answer.receive)} ${gotUnit()}`);
+    text.textContent = "";
+    showFee(answer.fee);
   } catch (error) {
     if (mine !== quoting) return;
     text.textContent =
@@ -135,54 +375,55 @@ async function quote(value: Amount | string | null): Promise<void> {
   }
 }
 
-function showCosts(fee: Amount | null): void {
-  const target = byId("costs");
-  if (!route) return;
-  const rate = `toketoke, ${percent(route.fee.basis_points)}, at least ${fixed(route.fee.minimum)}`;
+function showFee(fee: Amount | null): void {
+  const route = current();
+  if (!route) return void (byId("fee").textContent = "unknown");
+  const rate = `${percent(route.fee.basis_points)}, at least ${shown(route.fee.minimum)} ${gotUnit()}`;
+  const network = out
+    ? "Stellar takes a small fee in XLM"
+    : "Your wallet adds its own fee";
   fill(
-    target,
-    rows([
-      [rate, fee ? `${fixed(fee)} ${gotUnit}` : "enter an amount"],
-      ["Bitcoin miners", out ? "we pay them" : "your wallet adds its own fee"],
-      [
-        "Stellar network",
-        out ? "a small fee in XLM, from your account" : "we pay it",
-      ],
-      [
-        "Fee taken from the amount",
-        fee ? `${fixed(fee)} ${gotUnit}` : "enter an amount",
-        "sum",
-      ],
-    ]),
+    byId("fee"),
+    fee ? `${shown(fee)} ${gotUnit()}` : rate,
+    h("span", { class: "soft" }, fee ? `${rate}. ${network}.` : `${network}.`),
   );
 }
 
 function showRoute(): void {
+  const route = current();
   const limits = byId("amt-limits");
   const relies = byId("relies");
+  showOptions();
+  if (!amountInput.value.trim()) showFee(null);
+  go.disabled = !!routes && route?.status !== "open";
+  goNote.textContent = closedNote();
   if (!route) {
     const text = routeStaleSince
       ? `Limits and fees unavailable since ${clock(routeStaleSince)}.`
-      : "Reading the limits…";
+      : routes
+        ? `${unit()} is not available right now.`
+        : "Reading the limits…";
     limits.textContent = text;
+    byId("min").textContent = "unknown";
+    byId("time").textContent = "unknown";
     fill(relies, h("p", { class: "soft small" }, text));
-    fill(byId("costs"), h("p", { class: "soft small" }, text));
     return;
   }
   const paused = route.status === "paused";
   limits.textContent = [
-    `${fixed(route.minimum)} to ${fixed(route.maximum)} ${unit} per transfer.`,
-    paused ? "" : `${fixed(route.available)} can move right now.`,
+    `${shown(route.minimum)} to ${shown(route.maximum)} ${unit()} per transfer.`,
+    paused ? "" : `${shown(route.available)} can move right now.`,
     routeStaleSince
       ? `Read before ${clock(routeStaleSince)}, unavailable since.`
       : "",
   ]
     .filter(Boolean)
     .join(" ");
-  go.disabled = paused;
-  goNote.textContent = paused
-    ? "This direction is closed right now. Send nothing."
-    : goText;
+  byId("min").textContent = `${shown(route.minimum)} ${unit()}`;
+  byId("time").textContent = `about ${span(route.estimated_seconds)}`;
+  const vault = asset.route;
+  const { operators, cosigners } = groups();
+  const does = out ? "release" : "hold";
   fill(
     relies,
     paused
@@ -193,48 +434,48 @@ function showRoute(): void {
             "p",
             {},
             h("strong", {}, "This direction is closed right now. "),
-            `${reasonText(route.reason, "closed")} Send nothing. `,
-            h("a", { href: "/overview/" }, "See the state of everything"),
+            `${reasonText(route.reason, "closed", asset.id)} Send nothing. `,
+            h("a", { href: "/" }, "See the state of everything"),
           ),
         )
       : null,
+    h(
+      "p",
+      { class: "small" },
+      vault
+        ? `Stellar cannot check ${asset.chainName} itself. It believes what ${operators} operators and ${cosigners} co-signers sign, and so do you.`
+        : "The contract on Stellar checks the Bitcoin chain itself. Moving the bitcoin behind tkBTC takes two groups of keys.",
+    ),
     rows([
-      ["Usually takes", `about ${span(route.estimated_seconds)}`],
-      [
-        "Bitcoin confirmations waited for",
-        String(
-          out ? route.destination_confirmations : route.source_confirmations,
-        ),
-      ],
-      [
-        out ? "Releases the BTC" : "Holds the BTC",
-        `${rules.quorum} of ${rules.operators} operators with ${rules.cosign} of ${rules.cosigners} co-signers`,
-      ],
-      out
-        ? ["Until it is approved", "you can take it back alone", "sum"]
-        : ["If it cannot finish", "your return key takes it back", "sum"],
+      vault
+        ? ["Checked on Stellar by", "two groups of guardians"]
+        : [
+            "Bitcoin confirmations waited for",
+            String(
+              out
+                ? route.destination_confirmations
+                : route.source_confirmations,
+            ),
+          ],
+      [`Operators that ${does} the ${asset.symbol}`, operators],
+      [`Co-signers that ${does} it too`, cosigners],
+      vault
+        ? [
+            out ? "Once you signed" : "Way back",
+            out ? "no cancel" : "none automatic",
+            "sum",
+          ]
+        : out
+          ? ["Until it is approved", "you can take it back alone", "sum"]
+          : ["If it cannot finish", "your return key takes it back", "sum"],
     ]),
+    h(
+      "p",
+      { class: "small soft mt-s" },
+      "On this test network one party runs all of these keys.",
+    ),
   );
 }
-
-live(
-  () =>
-    api().listRoutes({
-      asset: "btc",
-      direction: out ? "withdrawal" : "deposit",
-    }),
-  ({ value, failingSince }) => {
-    const before = route;
-    route = value?.[0] ?? null;
-    routeStaleSince = failingSince;
-    showRoute();
-    // Only a change of limits or fees asks for a new quote.
-    const same =
-      JSON.stringify(before, (_, v: unknown) => String(v)) ===
-      JSON.stringify(route, (_, v: unknown) => String(v));
-    if (!same || !before) showAmount();
-  },
-);
 
 /* recipient */
 
@@ -261,8 +502,27 @@ async function checkTo(): Promise<void> {
       "That looked like a secret key or a recovery phrase, so we removed it. Never paste one anywhere.",
     );
   }
-  const problem = out ? bitcoinProblem(v) : stellarProblem(v);
+  const vault = out ? asset.route : null;
+  const problem = vault
+    ? await vaultProblem(vault, v)
+    : out
+      ? bitcoinProblem(v)
+      : stellarProblem(v);
+  if (mine !== checking) return;
   if (problem) return fail(problem);
+  if (vault)
+    return fill(
+      slot,
+      note(
+        "",
+        "check",
+        h(
+          "p",
+          {},
+          `A valid ${shortName()} address. Check that it is yours: the payment cannot be called back.`,
+        ),
+      ),
+    );
   if (out)
     return fill(
       slot,
@@ -285,7 +545,7 @@ async function checkTo(): Promise<void> {
         h(
           "p",
           {},
-          "A contract address. Contracts need nothing added to receive tkBTC.",
+          `A contract address. Contracts need nothing added to receive ${asset.token}.`,
         ),
       ),
     );
@@ -296,8 +556,9 @@ async function checkTo(): Promise<void> {
   );
   let found: Account;
   try {
-    if (!token) throw new Error("no token");
-    found = await readAccount(v, token.reference);
+    const ours = pinned(asset.id);
+    if (!ours) throw new Error("no token");
+    found = await readAccount(v, ours.reference);
   } catch {
     if (mine !== checking) return;
     lastChecked = null;
@@ -309,7 +570,7 @@ async function checkTo(): Promise<void> {
         h(
           "p",
           {},
-          "This account could not be checked right now. Make sure it exists and has added tkBTC.",
+          `This account could not be checked right now. Make sure it exists and has added ${asset.token}.`,
         ),
       ),
     );
@@ -318,7 +579,7 @@ async function checkTo(): Promise<void> {
   if (found.state === "ready")
     return fill(
       slot,
-      note("", "check", h("p", {}, "This account can receive tkBTC.")),
+      note("", "check", h("p", {}, `This account can receive ${asset.token}.`)),
     );
   if (found.state === "missing") {
     field.classList.add("bad");
@@ -336,7 +597,7 @@ async function checkTo(): Promise<void> {
 
 /** Waits until Stellar has the trustline, or never will. */
 async function awaitTrustline(address: string, slot: Element): Promise<void> {
-  const name = `trust:${address}`;
+  const name = `trust:${address}:${asset.id}`;
   const sent = pending(name);
   if (!sent) return;
   fill(
@@ -376,14 +637,15 @@ async function awaitTrustline(address: string, slot: Element): Promise<void> {
 /** The account has not added tkBTC. Offer to do it, and say what gets signed. */
 function trustlineStep(address: string): HTMLElement {
   const box = h("div", {});
-  if (pending(`trust:${address}`)) {
+  const name = `trust:${address}:${asset.id}`;
+  if (pending(name)) {
     void awaitTrustline(address, box);
     return box;
   }
   const offer = h(
     "button",
     { type: "button", class: "btn slim line mt-s" },
-    "Add tkBTC to my account",
+    `Add ${asset.token} to my account`,
   );
   offer.addEventListener(
     "click",
@@ -392,13 +654,13 @@ function trustlineStep(address: string): HTMLElement {
         const wallet = await connectWallet();
         if (wallet !== address)
           throw new Error(
-            `Your wallet is on ${short(wallet)}. Only the owner of ${short(address)} can add tkBTC to it.`,
+            `Your wallet is on ${short(wallet)}. Only the owner of ${short(address)} can add ${asset.token} to it.`,
           );
       } catch (error) {
         return fill(box, wrong((error as Error).message));
       }
       offer.hidden = true;
-      const { code, issuer, reference } = token!;
+      const { code, issuer, reference } = pinned(asset.id)!;
       fill(
         box,
         signPanel({
@@ -415,13 +677,12 @@ function trustlineStep(address: string): HTMLElement {
           button: "Sign in my wallet",
           sign: async () => {
             const { addTrustline } = await import("../lib/tx.ts");
-            const name = `trust:${address}`;
             const result = await addTrustline(address, reference, (sent) =>
               keep(name, sent),
             );
             if (result !== "landed") return awaitTrustline(address, box);
             keep(name, null);
-            say("tkBTC added");
+            say(`${code} added`);
             lastChecked = null;
             await checkTo();
             go.focus();
@@ -436,11 +697,17 @@ function trustlineStep(address: string): HTMLElement {
     note(
       "warn",
       "alert",
-      h("p", {}, h("strong", {}, "This account has not added tkBTC yet. ")),
       h(
         "p",
         {},
-        `You can still send: your bitcoin waits at the deposit address until the owner adds it, while the deposit is under ${count(rules.fresh)} blocks old.`,
+        h("strong", {}, `This account has not added ${asset.token} yet. `),
+      ),
+      h(
+        "p",
+        {},
+        asset.route
+          ? `You can still send: the transfer waits until the owner adds ${asset.token}.`
+          : `You can still send: your bitcoin waits at the deposit address until the owner adds it, while the deposit is under ${count(rules.fresh)} blocks old.`,
       ),
     ),
     offer,
@@ -452,7 +719,7 @@ function trustlineStep(address: string): HTMLElement {
 
 function checkBack(): void {
   if (!backInput) return;
-  const v = backInput.value.trim();
+  const v = asset.route ? "" : backInput.value.trim();
   const slot = byId("back-check");
   const field = byId("back-field");
   const problem = !v ? "" : looksSecret(v) ? "secret" : bitcoinProblem(v, true);
@@ -510,7 +777,7 @@ function makeRescueKey(): void {
     "button",
     {
       type: "button",
-      class: "copy small",
+      class: "copy",
       "aria-expanded": "false",
       "aria-controls": "rescue-key",
     },
@@ -524,7 +791,7 @@ function makeRescueKey(): void {
   });
   const drop = h(
     "button",
-    { type: "button", class: "copy small" },
+    { type: "button", class: "copy" },
     "Use my own address instead",
   );
   drop.addEventListener("click", () => {
@@ -539,8 +806,8 @@ function makeRescueKey(): void {
     byId("rescue"),
     h(
       "div",
-      { class: "panel warn mt-s", id: "rescue-panel" },
-      h("p", { class: "tag" }, "Save this key now"),
+      { class: "rescue-box mt-s", id: "rescue-panel" },
+      h("p", { class: "label" }, "Save this key now"),
       h(
         "p",
         { class: "small" },
@@ -575,16 +842,19 @@ async function showSender(): Promise<void> {
   const address = walletAddress();
   if (!out) return;
   if (!address) return;
+  const { id, token } = asset;
+  const stellar = pinned(id);
   const balance = h("p", { class: "hint soft" });
   fill(byId("sender"), h("p", { class: "from addr" }, address), balance);
   try {
-    if (!token) throw new Error("no token");
-    const found = await readAccount(address, token.reference);
+    if (!stellar) throw new Error("no token");
+    const found = await readAccount(address, stellar.reference);
+    if (id !== asset.id) return;
     if (found.state !== "ready")
-      return void (balance.textContent = "This account holds no tkBTC.");
+      return void (balance.textContent = `This account holds no ${token}.`);
     const all = h(
       "button",
-      { type: "button", class: "copy small" },
+      { type: "button", class: "copy" },
       "Send all of it",
     );
     all.addEventListener("click", () => {
@@ -592,7 +862,7 @@ async function showSender(): Promise<void> {
       showAmount();
       amountInput.focus();
     });
-    fill(balance, `You have ${found.balance} tkBTC. `, all);
+    fill(balance, `You have ${found.balance} ${token}. `, all);
   } catch {
     balance.textContent = "Your balance is unavailable right now.";
   }
@@ -624,7 +894,7 @@ async function submit(): Promise<void> {
     amountInput.setAttribute("aria-invalid", "true");
     return amountInput.focus();
   }
-  if (backInput) {
+  if (backInput && !asset.route) {
     checkBack();
     if (!backInput.value.trim()) {
       fill(
@@ -648,6 +918,10 @@ async function submit(): Promise<void> {
     fill(byId("to-check"), wrong("Enter the recipient."));
     return toInput.focus();
   }
+  if (out && asset.route) {
+    const wrongAddress = await vaultProblem(asset.route, recipient);
+    if (wrongAddress) return toInput.focus();
+  }
   if (toInput.getAttribute("aria-invalid") === "true") return toInput.focus();
   let sender = walletAddress();
   if (out) {
@@ -664,14 +938,16 @@ async function submit(): Promise<void> {
     }
   }
   const request: TransferRequest = {
-    asset: "btc",
-    source_chain: source,
-    destination_chain: destination,
-    amount: out ? value : btc(value.units),
+    asset: asset.id,
+    source_chain: source(),
+    destination_chain: destination(),
+    amount: onChain(value),
     recipient,
     ...(out
       ? { sender: sender! }
-      : { refund_address: backInput!.value.trim() }),
+      : asset.route
+        ? {}
+        : { refund_address: backInput!.value.trim() }),
   };
   go.disabled = true;
   const label = go.textContent;
@@ -717,15 +993,28 @@ async function submit(): Promise<void> {
   }
 }
 
+/** The server's asset list is only ever compared. */
+function compareAssets(): void {
+  const { id, token } = asset;
+  const ours = pinned(id);
+  if (!ours) return;
+  void api()
+    .listAssets()
+    .then((assets) => {
+      if (
+        id === asset.id &&
+        disagrees(assets, ours.reference, ours.contract, id)
+      )
+        fill(byId("server-warning"), wrong(disagreesText(token)));
+    })
+    .catch(() => {});
+}
+
 amountInput.addEventListener("input", showAmount);
 let typing: ReturnType<typeof setTimeout>;
 toInput.addEventListener("input", () => {
   clearTimeout(typing);
   typing = setTimeout(() => void checkTo(), 300);
-});
-toInput.addEventListener("change", () => {
-  clearTimeout(typing);
-  void checkTo();
 });
 backInput?.addEventListener("input", checkBack);
 document.getElementById("make-key")?.addEventListener("click", makeRescueKey);
@@ -745,13 +1034,19 @@ form.addEventListener("submit", (event) => {
   event.preventDefault();
   void submit();
 });
+showAsset();
+showRoute();
+live(
+  () => api().listRoutes({ direction: out ? "withdrawal" : "deposit" }),
+  ({ value, failingSince }) => {
+    const before = JSON.stringify(current(), (_, v: unknown) => String(v));
+    routes = value ?? null;
+    routeStaleSince = failingSince;
+    showRoute();
+    // Only a change of limits or fees asks for a new quote.
+    if (before !== JSON.stringify(current(), (_, v: unknown) => String(v)))
+      showAmount();
+  },
+);
 void showSender();
-// Said once, when the page opens: the server's asset list is only ever compared.
-if (token)
-  void api()
-    .listAssets()
-    .then((assets) => {
-      if (disagrees(assets, token.reference, token.contract))
-        fill(byId("server-warning"), wrong(DISAGREES));
-    })
-    .catch(() => {});
+compareAssets();

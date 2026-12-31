@@ -17,6 +17,10 @@ const VERIFY: Record<string, string> = {
     "The Stellar servers disagree about the bridge's keys. No address is shown until they agree.",
   bridge_not_found:
     "The bridge contract was not found on Stellar, so no address can be checked.",
+  wrong_route:
+    "The gateway on Stellar does not belong to the vault this site was built for, so no address is shown. Do not send anything.",
+  gateway_not_found:
+    "The gateway contract was not found on Stellar, so no address can be checked.",
   unsupported:
     "This page cannot check what the server sent, so it is not shown. Do not send anything.",
 };
@@ -28,6 +32,8 @@ const CODES: Record<string, string> = {
   amount_above_maximum: "The amount is above what can move right now.",
   amount_below_minimum: "The amount is below the smallest transfer.",
   decimals_mismatch: "The server could not read the amount. Nothing moved.",
+  recipient_cannot_receive:
+    "That address can never be paid, because it takes no coins. Use another one. Nothing moved.",
   route_not_found: "The server does not offer this direction. Send nothing.",
   route_paused:
     "This direction is closed right now, so send nothing. Try again later.",
@@ -56,6 +62,6 @@ export const problemText = (error: unknown): string => {
     return request ? `${text} (request ${error.requestId})` : text;
   }
   if (error instanceof RangeError)
-    return "This site is not set up to check transfers: it has no bridge contract.";
+    return "This site is not set up to check transfers: it has no contract for this asset.";
   return "The API or Stellar did not answer. Nothing moved. Try again.";
 };

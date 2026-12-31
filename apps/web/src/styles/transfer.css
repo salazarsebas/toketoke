@@ -1,0 +1,506 @@
+/* The app: the card that does the job, and what becomes of it. Colours, controls and
+   spacing are those of toketoke.css. */
+
+.xf-page {
+  padding-block: 8px 48px;
+}
+.xf {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 272px;
+  gap: 8px;
+  align-items: start;
+}
+.xf-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 8px 16px 16px;
+}
+.xf-main > :first-child {
+  margin-top: 0;
+}
+#transfer > .xf-main > .tabs {
+  margin: 0 -8px;
+}
+.tabs .tab {
+  min-height: 56px;
+}
+.xf-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.xf-side .note,
+.xf-side .hint {
+  margin-top: 0;
+}
+.xf-side .card {
+  padding: 16px;
+}
+
+/* the asset, one large row and its list */
+.picker {
+  position: relative;
+  margin: -8px -8px 0;
+}
+.asset-button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--sunk);
+  text-align: left;
+  cursor: pointer;
+}
+.asset-button:hover {
+  border-color: var(--edge);
+}
+.asset-button .mark {
+  width: 40px;
+  height: 40px;
+}
+.asset-button .sym {
+  font-size: 1.75rem;
+  line-height: 2rem;
+}
+.pick-on {
+  align-self: center;
+  min-width: 0;
+  padding-top: 4px;
+  color: var(--fg-2);
+  font: var(--type-small);
+}
+.asset-button .pick-arrow {
+  margin-left: auto;
+}
+.options {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto;
+  z-index: 5;
+  padding: 4px;
+  background: var(--card);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-card);
+  box-shadow: 0 8px 24px rgb(4 33 31 / 0.14);
+}
+.options button {
+  display: grid;
+  grid-template-columns: 32px 6ch minmax(0, 1fr) auto;
+  grid-template-areas:
+    "mark sym on state"
+    "mark sym min state";
+  align-items: center;
+  column-gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.options button:hover,
+.options button[aria-current="true"] {
+  background: var(--sunk);
+}
+.options .mark {
+  grid-area: mark;
+  width: 32px;
+  height: 32px;
+}
+.options .sym {
+  grid-area: sym;
+  font-size: 1.125rem;
+}
+.option-on {
+  grid-area: on;
+  font: var(--type-small);
+}
+.option-min {
+  grid-area: min;
+  color: var(--fg-2);
+  font: 400 0.8125rem/1.125rem var(--font-mono);
+  letter-spacing: 0.02em;
+}
+.option-state {
+  grid-area: state;
+}
+
+/* the form */
+.amount-field .box {
+  min-height: 64px;
+}
+.amount-field input {
+  height: 62px;
+  font: 500 1.75rem/2rem var(--font-mono);
+}
+.amount-field .unit {
+  color: var(--fg-2);
+  font: 600 0.875rem/1.25rem var(--font-mono);
+  letter-spacing: 0.02em;
+}
+.xf-main .hint {
+  margin-top: 6px;
+}
+.xf-main .hint:empty {
+  display: none;
+}
+.hint.problem {
+  color: var(--bad);
+}
+#amt-limits {
+  min-height: 1.25rem;
+}
+.field .box.mono input {
+  font-size: 0.875rem;
+}
+.field .box.mono {
+  font-size: 1rem;
+}
+.field a,
+.xf-more a {
+  color: var(--accent-text);
+}
+.field .copy {
+  font: inherit;
+  font-weight: 600;
+}
+#sender .from {
+  margin-top: 4px;
+  font-size: 0.875rem;
+}
+.terms {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.terms dd .soft {
+  font: var(--type-fine);
+}
+.terms dd .soft:empty {
+  display: none;
+}
+.next {
+  margin-top: 4px;
+  counter-reset: next;
+}
+.next li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 8px;
+  padding-top: 12px;
+  counter-increment: next;
+  font: var(--type-small);
+}
+.next li::before {
+  content: counter(next);
+  display: grid;
+  place-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  font: 600 0.75rem/1 var(--font-mono);
+}
+.rescue-box {
+  padding: 12px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+}
+.rescue-box .label {
+  color: var(--warn);
+}
+.check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 12px;
+  font: var(--type-small);
+}
+.check input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent-text);
+}
+
+/* what one relies on, under the card */
+.xf-more {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+  margin-top: 24px;
+}
+.xf-more > .card {
+  padding: 16px 16px 20px;
+}
+.xf-more h2 {
+  margin-bottom: 8px;
+}
+.wrong-list > div + div {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.wrong-list h3 {
+  font: 600 0.9375rem/1.375rem var(--font-sans);
+}
+
+/* a transfer */
+#stale:not(:empty) {
+  margin-bottom: 8px;
+}
+.xf-main > .card-head {
+  margin: 8px 0 0;
+}
+.legs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.leg {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  column-gap: 12px;
+  align-content: center;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--sunk);
+}
+.leg .mark {
+  grid-row: span 2;
+  align-self: center;
+  width: 40px;
+  height: 40px;
+}
+.figure {
+  font: 600 1.125rem/1.625rem var(--font-mono);
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.acting:empty {
+  display: none;
+}
+.acting > * + * {
+  margin-top: 16px;
+}
+.acting .note + .note {
+  margin-top: 8px;
+}
+.give {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 16px 20px;
+  align-items: start;
+  margin-top: 12px;
+}
+.qr {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff;
+  aspect-ratio: 1;
+}
+.qr canvas {
+  width: 100% !important;
+  height: auto !important;
+}
+.full-addr {
+  font: 400 1rem/1.625rem var(--font-mono);
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+.full-addr b {
+  color: var(--accent-text);
+  box-shadow: none;
+}
+.pay > .note {
+  margin-top: 12px;
+}
+.pay .note p + p {
+  margin-top: 4px;
+}
+.sign {
+  padding: 16px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+}
+.sign > .btn {
+  margin-top: 12px;
+}
+.sign .rows > dd {
+  text-align: right;
+}
+.blocks {
+  display: grid;
+  gap: 4px;
+}
+.blocks li {
+  padding: 8px;
+  border: 1px dashed var(--edge);
+  border-radius: var(--radius);
+  text-align: center;
+  font: var(--type-fine);
+}
+.blocks li b {
+  display: block;
+  font: 600 1rem/1.25rem var(--font-mono);
+}
+.blocks li.on {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.track {
+  margin-top: 8px;
+}
+.track li {
+  position: relative;
+  padding: 0 0 16px 32px;
+}
+.track li:last-child {
+  padding-bottom: 0;
+}
+/* the dot of a step, and the line to the next */
+.track li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 3px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--edge);
+  border-radius: 50%;
+}
+.track li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 23px;
+  bottom: 1px;
+  width: 2px;
+  background: var(--line);
+}
+.track li.done::before {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.track li.done::after {
+  background: var(--accent) !important;
+}
+.track li.now::before {
+  border-color: var(--accent-text);
+  box-shadow: inset 0 0 0 3px var(--card);
+  background: var(--accent-text);
+}
+.track li.held::before {
+  border-color: var(--warn);
+  background: var(--warn);
+}
+.track .label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+.track .label span {
+  color: var(--fg-2);
+  font-weight: 400;
+}
+.track li.now .label span {
+  color: var(--accent-text);
+}
+.track li.held .label span {
+  color: var(--warn);
+}
+.answers h2 + p {
+  margin-top: 4px;
+  font: var(--type-small);
+}
+.answers p + h2 {
+  margin-top: 16px;
+}
+.answers h2 {
+  color: var(--fg-2);
+}
+.links {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font: var(--type-small);
+}
+.xf-more .history li {
+  display: grid;
+  grid-template-columns: 11em minmax(0, 1fr);
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  font: var(--type-small);
+}
+.xf-more .history time {
+  color: var(--fg-2);
+  font: 400 0.75rem/1.25rem var(--font-mono);
+}
+.xf-more > .card > .mt h3 {
+  margin-top: 16px;
+}
+.xf-more .note + p {
+  margin-top: 8px;
+}
+/* one unbroken line above the last row */
+.xf-more .rows,
+.sign .rows {
+  column-gap: 0;
+}
+.xf-more .rows > dd,
+.sign .rows > dd {
+  padding-left: 16px;
+}
+
+@media (max-width: 899px) {
+  .xf {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .xf-more {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 559px) {
+  .xf-main {
+    padding: 8px 12px 12px;
+  }
+  #transfer > .xf-main > .tabs,
+  .picker {
+    margin-inline: -4px;
+  }
+  .asset-button .sym {
+    font-size: 1.5rem;
+  }
+  .legs,
+  .give,
+  .xf-more .history li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .give .qr {
+    width: min(100%, 240px);
+    justify-self: center;
+  }
+  .options button {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "mark sym state"
+      "mark on state"
+      "mark min state";
+  }
+}

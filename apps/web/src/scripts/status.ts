@@ -12,7 +12,6 @@ import {
 import { api } from "../lib/api.ts";
 import { settings } from "../lib/config.ts";
 import {
-  amount as bigAmount,
   byId,
   type Child,
   copyButton,
@@ -30,35 +29,46 @@ import { labCommands } from "../lib/lab.ts";
 import { type Landing, look } from "../lib/landing.ts";
 import { isHash, txUrl } from "../lib/links.ts";
 import { live, unavailable } from "../lib/live.ts";
-import { BITCOIN, LAB, NETWORK } from "../lib/network.ts";
+import { mark } from "../lib/marks.ts";
+import { BITCOIN, LAB } from "../lib/network.ts";
+import {
+  chainName,
+  coins as inFull,
+  isTxOn,
+  type Net,
+  net,
+} from "../lib/networks.ts";
 import {
   type Recovery,
   recoveryFile,
   serverRecovery,
 } from "../lib/recovery.ts";
 import { signPanel } from "../lib/sign-panel.ts";
-import { canCancel, describe, reasonText, stepOf } from "../lib/states.ts";
+import { canCancel, describe, reasonText, steps } from "../lib/states.ts";
 import { keep, load, pending, save } from "../lib/store.ts";
-import { DISAGREES, pinned } from "../lib/token.ts";
-import { chainLabel } from "../lib/views.ts";
+import { disagreesText, pinned } from "../lib/token.ts";
 import { connectWallet } from "../lib/wallet.ts";
 
 const id = new URLSearchParams(location.search).get("id") ?? "";
+// The card of the form becomes the transfer.
+byId("make").hidden = true;
+byId("follow").hidden = false;
 const view = byId("view");
 
-const chainName = chainLabel;
-const sideOf = (chain: string) =>
-  chain === chains.stellarTestnet ? "stellar" : "out";
-const mark = (chain: string) =>
-  h("img", {
-    src:
-      chain === chains.stellarTestnet
-        ? "/marks/stellar-white.svg"
-        : "/marks/bitcoin.svg",
-    alt: "",
-    width: 20,
-    height: 20,
-  });
+/** The asset of the transfer on the page, set before anything is drawn. */
+let asset: Net;
+
+const shortName = () => asset.chainName.split(" ")[0]!;
+
+/** A transaction id that can be shown and copied. */
+const readable = (chain: string, hash: string): string | null =>
+  (
+    asset.route && chain === asset.chain
+      ? isTxOn(asset.route, hash)
+      : isHash(hash)
+  )
+    ? hash
+    : null;
 
 let checked: Instructions | null = null;
 let checkFailed = "";
@@ -120,12 +130,13 @@ async function instructions(transfer: TransferDetail): Promise<void> {
   render(transfer);
 }
 
-async function qr(text: string, target: HTMLElement): Promise<void> {
+async function qr(
+  text: string,
+  label: string,
+  target: HTMLElement,
+): Promise<void> {
   const { toCanvas } = await import("qrcode");
-  const canvas = h("canvas", {
-    role: "img",
-    "aria-label": "QR code with the deposit address and amount",
-  });
+  const canvas = h("canvas", { role: "img", "aria-label": label });
   await toCanvas(canvas, text, {
     margin: 0,
     width: 320,
@@ -136,12 +147,13 @@ async function qr(text: string, target: HTMLElement): Promise<void> {
 
 /** Groups of four, with the first and last in bold, so that a person can compare them. */
 function spaced(address: string): HTMLElement {
-  const groups = address.match(/.{1,4}/g) ?? [];
+  const groups = address.match(/^0x|.{1,4}/g) ?? [];
+  const first = groups[0] === "0x" ? 1 : 0;
   return h(
     "p",
     { class: "full-addr mt-s", id: "address", "aria-label": address },
     groups.map((g, i) => [
-      i === 0 || i === groups.length - 1 ? h("b", {}, g) : g,
+      i === first || i === groups.length - 1 ? h("b", {}, g) : g,
       " ",
     ]),
   );
@@ -222,34 +234,96 @@ function inTheLab(address: string, btc: string): HTMLElement {
   );
 }
 
+/** The QR code, the amount and the address, each with a way to copy it. */
+function payment(
+  address: string,
+  value: string,
+  code: string,
+  label: string,
+): Child {
+  const picture = h("div", { class: "qr" });
+  void qr(code, label, picture);
+  return h(
+    "div",
+    { class: "give mt" },
+    picture,
+    h(
+      "div",
+      {},
+      h("p", { class: "label soft" }, "Amount"),
+      h("p", { class: "figure" }, `${value} ${asset.symbol}`),
+      h("p", {}, copyButton(value, "Copy amount")),
+      h(
+        "p",
+        { class: "label soft mt-s" },
+        `To this ${asset.chainName} address`,
+      ),
+      spaced(address),
+      h("p", {}, copyButton(address, "Copy address")),
+    ),
+  );
+}
+
+/** A vault: no key leads back, so this says so before anything is sent. */
+function vaultPanel(recipient: string): Child {
+  if (checked?.type !== "send_to_vault") return null;
+  const { symbol, token, chainName: network } = asset;
+  const value = inFull(checked.amount);
+  return h(
+    "div",
+    { class: "pay" },
+    h("h2", { class: "h3" }, `Send ${symbol} on ${network}`),
+    payment(
+      checked.address,
+      value,
+      checked.address,
+      "QR code with the deposit address",
+    ),
+    note(
+      "",
+      "check",
+      h(
+        "p",
+        {},
+        "Computed in your browser from the vault this site was built for and checked against the gateway on Stellar. It matches what the server sent.",
+      ),
+    ),
+    note(
+      "warn",
+      "alert",
+      h(
+        "p",
+        {},
+        h("strong", {}, "This address belongs to this transfer. "),
+        `What arrives there becomes ${token} for ${short(recipient)} and can go nowhere else.`,
+      ),
+      h(
+        "p",
+        {},
+        `Send at least ${inFull(checked.minimum)} ${symbol}. Less waits at the address until more arrives.`,
+      ),
+      h(
+        "p",
+        {},
+        h("strong", {}, "There is no automatic way back. "),
+        `Send only ${symbol}, and only on ${network}. These coins have no value.`,
+      ),
+    ),
+  );
+}
+
 function depositPanel(): Child {
   if (checked?.type !== "send_to_address") return null;
   const value = fixed(checked.amount);
-  const uri = `bitcoin:${checked.address}?amount=${value}`;
-  const code = h("div", { class: "qr" });
-  void qr(uri, code);
   return h(
     "div",
-    { class: "widget mt" },
+    { class: "pay" },
     h("h2", { class: "h3" }, "Send exactly this amount"),
-    h(
-      "div",
-      { class: "give mt" },
-      code,
-      h(
-        "div",
-        {},
-        h("p", { class: "cap soft" }, "Amount"),
-        h("p", { class: "h2" }, `${value} BTC`),
-        h("p", {}, copyButton(value, "Copy amount")),
-        h(
-          "p",
-          { class: "cap soft mt-s" },
-          `To this Bitcoin ${NETWORK} address`,
-        ),
-        spaced(checked.address),
-        h("p", {}, copyButton(checked.address, "Copy address")),
-      ),
+    payment(
+      checked.address,
+      value,
+      `bitcoin:${checked.address}?amount=${value}`,
+      "QR code with the deposit address and amount",
     ),
     note(
       "",
@@ -345,20 +419,23 @@ function signing(transfer: TransferDetail): Child {
     );
   const call = checked;
   const { sender = "", recipient, amount } = saved.request;
+  const { symbol, token, route } = asset;
+  const network = shortName();
+  const contract = route ? "gateway" : "bridge";
   return [
     lostNote(name),
     signPanel({
       title: "You are about to sign",
       what: [
-        ["Contract call", `bridge.${call.function}`],
-        ["Bridge contract", call.contract],
+        ["Contract call", `${contract}.${call.function}`],
+        [route ? "Gateway contract" : "Bridge contract", call.contract],
         ["From your account", sender],
-        ["Amount taken", `${fixed(amount)} tkBTC`],
-        ["Bitcoin paid to", recipient],
+        [route ? "Amount burned" : "Amount taken", `${fixed(amount)} ${token}`],
+        [route ? `Paid to on ${network}` : "Bitcoin paid to", recipient],
       ],
       reported: [
-        ["Fee, from that amount", `${fixed(transfer.amounts.fee)} BTC`],
-        ["You receive", `${fixed(transfer.amounts.expected)} BTC`],
+        ["Fee, from that amount", `${inFull(transfer.amounts.fee)} ${symbol}`],
+        ["You receive", `${inFull(transfer.amounts.expected)} ${symbol}`],
       ],
       button: "Sign in my wallet",
       sign: () =>
@@ -458,22 +535,22 @@ function cancelPanel(transfer: TransferDetail): Child {
   return h("div", { class: "acts mt" }, lostNote(name), open, box);
 }
 
-function trustPanel(account: string, asset: string): Child {
-  const ours = pinned();
-  if (!ours || asset !== ours.reference)
-    return note("bad", "stop", h("p", {}, DISAGREES));
-  const name = `trust:${account}`;
+function trustPanel(account: string, reference: string): Child {
+  const ours = pinned(asset.id);
+  if (!ours || reference !== ours.reference)
+    return note("bad", "stop", h("p", {}, disagreesText(asset.token)));
+  const name = `trust:${account}:${asset.id}`;
   if (pending(name)) return sentNote(name, "Stellar has your transaction. ");
   if (added)
     return note(
       "",
       "check",
-      h("p", {}, "tkBTC added. The bridge tries again on its own."),
+      h("p", {}, `${ours.code} added. The transfer goes on by itself.`),
     );
   return [
     lostNote(name),
     signPanel({
-      title: "Add tkBTC, then the bridge tries again",
+      title: `Add ${ours.code}, then it tries again`,
       what: [
         ["Operation", `Change trust: let the account hold ${ours.code}`],
         ["Account", account],
@@ -495,7 +572,7 @@ function trustPanel(account: string, asset: string): Child {
           if (result !== "landed") return;
           keep(name, null);
           added = true;
-          say("tkBTC added");
+          say(`${ours.code} added`);
         }),
     }),
   ];
@@ -505,7 +582,7 @@ function trustPanel(account: string, asset: string): Child {
 async function settle(transfer: TransferDetail): Promise<void> {
   const names = [`sent:${id}`, `cancelled:${id}`];
   if (transfer.next_action?.type === "add_trustline")
-    names.push(`trust:${transfer.next_action.account}`);
+    names.push(`trust:${transfer.next_action.account}:${asset.id}`);
   for (const name of names) {
     const sent = pending(name);
     if (!sent || sent.landed) continue;
@@ -527,7 +604,7 @@ function actions(transfer: TransferDetail): Child {
   // Only while nothing has moved: an address or a call to sign must not outlive that.
   const parts: Child[] =
     transfer.status === "awaiting_funds"
-      ? [depositPanel(), signing(transfer)]
+      ? [depositPanel(), vaultPanel(transfer.recipient), signing(transfer)]
       : [];
   if (checkFailed) parts.push(note("bad", "stop", h("p", {}, checkFailed)));
   if (transfer.status === "awaiting_funds") {
@@ -583,6 +660,7 @@ function actions(transfer: TransferDetail): Child {
     );
   }
   if (
+    !asset.route &&
     (transfer.direction === "deposit" || recoveryOf()) &&
     !["completed", "refunded"].includes(transfer.status)
   ) {
@@ -617,7 +695,7 @@ function confirmations(tx: ChainTransaction | null): Child {
   const list = h(
     "ol",
     {
-      class: "cells mt",
+      class: "blocks mt",
       "aria-label": `${done} of ${tx.required_confirmations} Bitcoin confirmations`,
     },
     Array.from({ length: tx.required_confirmations }, (_, i) =>
@@ -644,7 +722,7 @@ function transaction(
       { class: "small soft mt-s" },
       `${name}: nothing on ${chainName(chain)} yet.`,
     );
-  const hash = isHash(tx.hash) ? tx.hash : null;
+  const hash = readable(tx.chain, tx.hash);
   const url = txUrl(tx.chain, tx.hash);
   return h(
     "div",
@@ -676,266 +754,278 @@ const address = (value: string | null) =>
     /^[A-Za-z0-9]{14,90}$/.test(value ?? "") ? value : "not readable",
   );
 
+function historyList(transfer: TransferDetail): Child {
+  return h(
+    "ol",
+    { class: "history" },
+    transfer.history.map((entry) => {
+      const at = entry.transaction;
+      const url = at ? txUrl(at.chain, at.hash) : null;
+      const title = describe(
+        { direction: transfer.direction, asset: asset.id, ...entry },
+        names(),
+      ).title;
+      return h(
+        "li",
+        {},
+        h("time", { datetime: entry.at }, when(entry.at)),
+        h(
+          "div",
+          {},
+          h("p", {}, `${title}. ${reasonText(entry.reason, "held", asset.id)}`),
+          url ? h("p", { class: "small" }, link(url, "Transaction")) : null,
+        ),
+      );
+    }),
+  );
+}
+
+const names = () => ({
+  symbol: asset.symbol,
+  token: asset.token,
+  network: asset.chainName,
+});
+
+/** Bitcoin has an address for the way back. A vault has none, only who sent a withdrawal. */
+function wayOrSender(
+  transfer: TransferDetail,
+  asked: string | undefined,
+): [Child, Child][] {
+  if (!asset.route && transfer.refund_address)
+    return [
+      [
+        transfer.direction === "deposit"
+          ? "If it cannot finish"
+          : "Cancelled tkBTC goes to",
+        address(asked ?? transfer.refund_address),
+      ],
+    ];
+  return transfer.sender ? [["Sender", address(transfer.sender)]] : [];
+}
+
+/** The way of the transfer: the steps the API names, and which one it is at. */
+function way(transfer: TransferDetail): Child {
+  const held =
+    transfer.status === "on_hold" || transfer.status === "action_required";
+  const list = steps(transfer, names());
+  const now = list.findIndex((s) => s.at === "now");
+  return h(
+    "div",
+    { class: "way" },
+    now < 0
+      ? null
+      : h(
+          "p",
+          { class: "label soft", id: "status-tag" },
+          `Step ${now + 1} of ${list.length}`,
+        ),
+    h(
+      "ol",
+      { class: "track" },
+      list.map((s) => {
+        const state =
+          s.at === "done"
+            ? "done"
+            : s.at === "later"
+              ? "to come"
+              : held
+                ? "held here"
+                : "now";
+        return h(
+          "li",
+          {
+            class: held && s.at === "now" ? "now held" : s.at,
+            "aria-current": s.at === "now" ? "step" : null,
+          },
+          h("p", { class: "label" }, s.name, h("span", {}, state)),
+          h("p", { class: "small soft" }, s.text),
+        );
+      }),
+    ),
+  );
+}
+
 function render(transfer: TransferDetail): void {
   if (busy) return;
   const account =
     transfer.next_action?.type === "add_trustline"
       ? transfer.next_action.account
       : "";
-  const signed = [`sent:${id}`, `cancelled:${id}`, `trust:${account}`].map(
-    (name) => [pending(name), lost.has(name)],
-  );
+  const signed = [
+    `sent:${id}`,
+    `cancelled:${id}`,
+    `trust:${account}:${asset.id}`,
+  ].map((name) => [pending(name), lost.has(name)]);
   const key = `${transfer.version}|${transfer.source_transaction?.confirmations}|${transfer.destination_transaction?.confirmations}|${height}|${JSON.stringify(signed)}`;
   if (key === shown) return;
   const before = shown;
   shown = key;
-  const words = describe(transfer);
+  const words = describe(transfer, names());
   const incoming = transfer.direction === "deposit";
   const done = transfer.status === "completed";
-  const [a, b] = [
-    sideOf(transfer.source_chain),
-    sideOf(transfer.destination_chain),
-  ];
   const sent = transfer.amounts.sent;
   const got = transfer.amounts.received ?? transfer.amounts.expected;
-  const [fromUnit, toUnit] = incoming ? ["BTC", "tkBTC"] : ["tkBTC", "BTC"];
+  const [fromUnit, toUnit] = incoming
+    ? [asset.symbol, asset.token]
+    : [asset.token, asset.symbol];
   // What the person asked to send, when nothing has been seen yet and this browser made the request.
   const request = load(id)?.request;
-  const asked = request?.amount;
-  const leaving =
-    sent ?? (asked?.decimals === (incoming ? 8 : 7) ? asked : null);
+  const leaving = sent ?? request?.amount ?? null;
+  const badge: [string, string] = done
+    ? ["ok", "completed"]
+    : transfer.status === "expired" || transfer.status === "refunded"
+      ? ["", transfer.status]
+      : words.tone
+        ? ["warn", transfer.status.replace("_", " ")]
+        : ["", transfer.status.replace("_", " ")];
   document.title = `${words.title} | toketoke`;
-  // The three answers go in whichever half has room, so the first screen holds them.
-  const crowded =
-    transfer.status === "awaiting_funds" || transfer.next_action !== null;
-  const facts = h(
-    "div",
-    { class: "facts stacked" },
-    h("div", {}, h("h2", {}, "Where the money is"), h("p", {}, words.where)),
-    h("div", {}, h("h2", {}, "What happens next"), h("p", {}, words.next)),
+
+  const side = (chain: string, direction: string, value: Child) =>
     h(
       "div",
-      {},
-      h("h2", {}, "What you can do"),
-      h("p", {}, words.can),
-      h(
-        "p",
-        { class: "mt-s" },
-        h(
-          "button",
-          { type: "button", class: "copy small", id: "again" },
-          "Check again now",
-        ),
-      ),
-    ),
-  );
+      { class: "leg" },
+      mark(asset.id, chain === chains.stellarTestnet ? "stellar" : undefined),
+      h("p", { class: "soft small" }, `${direction} ${chainName(chain)}`),
+      h("p", { class: "figure" }, value),
+    );
 
   fill(
     view,
     h(
       "div",
-      { class: "split refs" },
+      { class: "xf" },
       h(
-        "section",
-        { class: `half ${a}` },
+        "div",
+        { class: "card xf-main" },
         h(
           "div",
-          { class: "col" },
-          h("span", {}, "Transfer ", h("b", { class: "mono break" }, id)),
-          h("a", { href: "/activity/" }, "All transfers"),
-        ),
-      ),
-      h(
-        "section",
-        { class: `half ${b}` },
-        h(
-          "div",
-          { class: "col" },
+          { class: "card-head" },
           h(
             "span",
-            { class: "soft" },
-            "Anyone with the link can follow this transfer",
+            {},
+            `${incoming ? "Deposit" : "Withdrawal"} of ${asset.symbol}`,
           ),
+          h("span", { class: `badge ${badge[0]}` }, badge[1]),
+        ),
+        h("h1", { class: "h2" }, words.title),
+        transfer.reason
+          ? h(
+              "p",
+              { class: "soft" },
+              reasonText(transfer.reason, "held", asset.id),
+            )
+          : null,
+        h(
+          "div",
+          { class: "legs" },
+          side(
+            transfer.source_chain,
+            "Leaves",
+            leaving ? `${inFull(leaving)} ${fromUnit}` : "nothing seen yet",
+          ),
+          side(
+            transfer.destination_chain,
+            done ? "Delivered to" : "Arrives on",
+            h(
+              "span",
+              { class: done ? null : "soft" },
+              `${inFull(got)} ${toUnit}`,
+            ),
+          ),
+        ),
+        confirmations(
+          incoming
+            ? transfer.source_transaction
+            : transfer.destination_transaction,
+        ),
+        h("div", { class: "acting" }, actions(transfer)),
+        way(transfer),
+      ),
+      h(
+        "div",
+        { class: "xf-side" },
+        h(
+          "section",
+          { class: "card answers" },
+          h("h2", { class: "label" }, "Where the money is"),
+          h("p", {}, words.where),
+          h("h2", { class: "label" }, "What happens next"),
+          h("p", {}, words.next),
+          h("h2", { class: "label" }, "What you can do"),
+          h("p", {}, words.can),
+        ),
+        h(
+          "button",
+          { type: "button", class: "btn line full", id: "again" },
+          "Check again now",
+        ),
+        h(
+          "p",
+          { class: "links" },
           copyButton(location.href, "Copy link"),
+          h("a", { href: "/activity/" }, "All transfers"),
+        ),
+        h(
+          "p",
+          { class: "hint soft" },
+          LAB
+            ? "This state comes from the toketoke server. Check transaction ids on your own chain or a public explorer."
+            : "This state comes from the toketoke server. The transaction links lead to public explorers, where you can check it.",
         ),
       ),
     ),
     h(
       "div",
-      { class: "split stack xfer" },
+      { class: "xf-more" },
       h(
         "section",
-        { class: `half ${a}` },
-        h(
-          "div",
-          { class: "col" },
-          h(
-            "p",
-            { class: "who" },
-            mark(transfer.source_chain),
-            chainName(transfer.source_chain),
-            h("span", { class: "soft" }, "Leaves"),
-          ),
-          h(
-            "div",
-            { class: "amount" },
-            leaving
-              ? bigAmount(fixed(leaving), fromUnit, !sent)
-              : h("p", { class: "soft mt-s" }, "Nothing seen yet."),
-          ),
-          stepOf(transfer)
-            ? h("p", { class: "tag", id: "status-tag" }, stepOf(transfer))
-            : null,
-          h("h1", {}, words.title),
-          transfer.reason
-            ? h("p", { class: "lead" }, reasonText(transfer.reason))
-            : null,
-          h(
-            "p",
-            { class: "small soft mt-s" },
-            LAB
-              ? "This state comes from the toketoke server. Check transaction ids on your own chain or a public explorer."
-              : "This state comes from the toketoke server. The transaction links lead to public explorers, where you can check it.",
-          ),
-          confirmations(
-            incoming
-              ? transfer.source_transaction
-              : transfer.destination_transaction,
-          ),
-          actions(transfer),
-          crowded ? null : facts,
-        ),
+        { class: "card" },
+        h("h2", { class: "h3" }, "Details"),
+        rows([
+          ["Transfer", h("span", { class: "break" }, id)],
+          ["Recipient", address(request?.recipient ?? transfer.recipient)],
+          ["Fee", `${inFull(transfer.amounts.fee)} ${toUnit}`],
+          ...wayOrSender(transfer, request?.refund_address),
+          [
+            "Estimated finish",
+            transfer.estimated_completion_at && !transfer.final
+              ? when(transfer.estimated_completion_at)
+              : "no estimate",
+          ],
+          ["Created", when(transfer.created_at)],
+          ["Last change", when(transfer.updated_at)],
+        ]),
+        h("h2", { class: "h3 mt" }, "History"),
+        historyList(transfer),
       ),
       h(
         "section",
-        { class: `half ${b}` },
-        h(
-          "div",
-          { class: "col" },
-          h(
-            "p",
-            { class: "who" },
-            mark(transfer.destination_chain),
-            chainName(transfer.destination_chain),
-            h("span", { class: "soft" }, "Arrives"),
-          ),
-          h("div", { class: "amount" }, bigAmount(fixed(got), toUnit, !done)),
-          h(
-            "p",
-            { class: "state mt-s" },
-            done
-              ? "Delivered and final"
-              : transfer.status === "refunded"
-                ? "Not delivered: returned"
-                : transfer.status === "expired"
-                  ? "Not delivered"
-                  : "Not delivered yet",
-          ),
-          h(
-            "div",
-            { class: "mt" },
-            rows([
-              ["Recipient", address(request?.recipient ?? transfer.recipient)],
-              ["Fee", `${fixed(transfer.amounts.fee)} ${toUnit}`],
-              transfer.refund_address
-                ? [
-                    incoming
-                      ? "If it cannot finish"
-                      : "Cancelled tkBTC goes to",
-                    address(request?.refund_address ?? transfer.refund_address),
-                  ]
-                : [
-                    "Sender",
-                    transfer.sender ? address(transfer.sender) : "not known",
-                  ],
-              [
-                "Estimated finish",
-                transfer.estimated_completion_at && !transfer.final
-                  ? when(transfer.estimated_completion_at)
-                  : "no estimate",
-              ],
-              ["Created", when(transfer.created_at)],
-              ["Last change", when(transfer.updated_at)],
-            ]),
-          ),
-          crowded ? facts : null,
+        { class: "card" },
+        h("h2", { class: "h3" }, "Transactions"),
+        transaction(
+          incoming ? `${shortName()} deposit` : "Stellar withdrawal call",
+          transfer.source_transaction,
+          transfer.source_chain,
         ),
-      ),
-    ),
-    h(
-      "section",
-      { class: "closed out" },
-      h(
-        "div",
-        { class: "wide two" },
-        h(
-          "div",
-          {},
-          h("h2", {}, "Transactions"),
-          transaction(
-            incoming ? "Bitcoin deposit" : "Stellar withdrawal call",
-            transfer.source_transaction,
-            transfer.source_chain,
-          ),
-          transaction(
-            incoming ? "Stellar delivery" : "Bitcoin payout",
-            transfer.destination_transaction,
-            transfer.destination_chain,
-          ),
-          transfer.refund_transaction
-            ? transaction(
-                "Return",
-                transfer.refund_transaction,
-                transfer.source_chain,
-              )
-            : null,
-          isHash(transfer.message_id)
-            ? h(
-                "p",
-                { class: "small soft mt break" },
-                `Id in the bridge contract: ${transfer.message_id}`,
-              )
-            : null,
+        transaction(
+          incoming ? "Stellar delivery" : `${shortName()} payout`,
+          transfer.destination_transaction,
+          transfer.destination_chain,
         ),
-        h(
-          "div",
-          {},
-          h("h2", {}, "History"),
-          h(
-            "ol",
-            { class: "history" },
-            transfer.history.map((entry) =>
-              h(
-                "li",
-                {},
-                h("time", { datetime: entry.at }, when(entry.at)),
-                h(
-                  "div",
-                  {},
-                  h(
-                    "p",
-                    {},
-                    `${describe({ direction: transfer.direction, ...entry }).title}. ${reasonText(entry.reason)}`,
-                  ),
-                  entry.transaction &&
-                    txUrl(entry.transaction.chain, entry.transaction.hash)
-                    ? h(
-                        "p",
-                        { class: "small" },
-                        link(
-                          txUrl(
-                            entry.transaction.chain,
-                            entry.transaction.hash,
-                          ),
-                          "Transaction",
-                        ),
-                      )
-                    : null,
-                ),
-              ),
-            ),
-          ),
-        ),
+        transfer.refund_transaction
+          ? transaction(
+              "Return",
+              transfer.refund_transaction,
+              transfer.source_chain,
+            )
+          : null,
+        isHash(transfer.message_id)
+          ? h(
+              "p",
+              { class: "small soft mt break" },
+              `Id in the ${asset.route ? "gateway" : "bridge"} contract: ${transfer.message_id}`,
+            )
+          : null,
       ),
     ),
   );
@@ -951,11 +1041,11 @@ function missing(title: string, text: string): void {
   fill(
     view,
     h(
-      "section",
-      { class: "closed out" },
+      "div",
+      { class: "card" },
       h(
         "div",
-        { class: "wide" },
+        {},
         h("h1", {}, title),
         h("p", { class: "mt-s prose" }, text),
         wayBack(null),
@@ -983,7 +1073,11 @@ if (!/^tr_[0-9a-z]{16,40}$/.test(id)) {
           (await api().getStatus()).chains.find((c) => c.chain === BITCOIN)
             ?.height ?? null;
       }
-      await settle(transfer);
+      const coin = net(transfer.asset);
+      if (coin) {
+        asset = coin;
+        await settle(transfer);
+      }
       return transfer;
     },
     (reading) => {
@@ -991,19 +1085,9 @@ if (!/^tr_[0-9a-z]{16,40}$/.test(id)) {
       const unknown = error instanceof ApiError && error.status === 404;
       fill(
         byId("stale"),
-        unknown
+        unknown || !reading.failingSince
           ? null
-          : reading.failingSince
-            ? h(
-                "div",
-                { class: "closed out" },
-                h(
-                  "div",
-                  { class: "wide" },
-                  unavailable(reading, "This transfer is"),
-                ),
-              )
-            : null,
+          : unavailable(reading, "This transfer is"),
       );
       if (unknown)
         return missing(
@@ -1018,6 +1102,13 @@ if (!/^tr_[0-9a-z]{16,40}$/.test(id)) {
           );
         return;
       }
+      const coin = net(value.asset);
+      if (!coin)
+        return missing(
+          "An asset this page does not know",
+          "This transfer is of an asset this site was not built for. Send nothing and sign nothing.",
+        );
+      asset = coin;
       render(value);
       void instructions(value);
     },

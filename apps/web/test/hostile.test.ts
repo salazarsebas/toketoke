@@ -155,7 +155,10 @@ test("keys that are not the vault's are noticed", () => {
 test("a server that names another token is noticed", () => {
   const assets = (reference: string) =>
     [
-      { deployments: [{ kind: "stellar_asset", reference, contract: null }] },
+      {
+        id: "btc",
+        deployments: [{ kind: "stellar_asset", reference, contract: null }],
+      },
     ] as never;
   expect(disagrees(assets(`tkBTC:${OTHER}`), `tkBTC:${OTHER}`)).toBe(false);
   expect(disagrees(assets(`tkBTC:${USER}`), `tkBTC:${OTHER}`)).toBe(true);

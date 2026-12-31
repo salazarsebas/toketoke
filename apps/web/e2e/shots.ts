@@ -31,11 +31,11 @@ for (const scheme of ["light", "dark"] as const) {
         fullPage: true,
       });
     };
-    await page.goto(`${base}/`);
+    await page.goto(`${base}/transfer/`);
     await page.getByLabel("You send").fill("0.25");
     await page.getByLabel("Your own Bitcoin address").fill(REFUND);
     await page.getByLabel("Recipient on Stellar").fill(USER);
-    await shot("index");
+    await shot("deposit");
     await page.getByRole("button", { name: "Get a deposit address" }).click();
     await page.locator("#address").waitFor();
     await shot("transfer-address");
@@ -53,10 +53,11 @@ for (const scheme of ["light", "dark"] as const) {
     await shot("transfer-confirming");
     for (const [name, path] of [
       ["withdraw", "/withdraw/"],
-      ["overview", "/overview/"],
+      ["home", "/"],
       ["transparency", "/transparency/"],
       ["assets", "/assets/"],
       ["tkbtc", "/assets/tkbtc/"],
+      ["tketh", "/assets/tketh/"],
       ["activity", "/activity/"],
       ["developers", "/developers/"],
       ["api", "/developers/api/"],

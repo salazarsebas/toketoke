@@ -1,20 +1,31 @@
 ---
-import { NETWORK } from "../lib/network.ts";
 import Shell from "../layouts/Shell.astro";
+import { NETWORKS } from "../lib/networks.ts";
+
+const names = new Intl.ListFormat("en-GB").format(NETWORKS.map((n) => n.chainName));
 ---
-<Shell title="Activity and search | toketoke" desc={`Recent transfers between Bitcoin ${NETWORK} and Stellar testnet, and search by transfer id, address or transaction hash.`} here="/activity/">
-  <section class="closed out page-head"><div class="wide">
+<Shell title="Activity and search | toketoke" desc={`Recent transfers between ${names} and Stellar testnet, and search by transfer id, address or transaction hash.`} here="/activity/">
+  <div class="wide page-head">
     <h1>Activity</h1>
     <p class="prose">Every transfer is public, like the chains it happens on.</p>
-  </div></section>
-  <section class="closed out"><div class="wide">
-    <form id="search" class="search" role="search">
-      <div class="field"><label for="q">Transfer id, address or transaction hash</label><div class="box mono"><input id="q" name="q" autocomplete="off" spellcheck="false"></div></div>
-      <button type="submit" class="btn">Search</button>
-    </form>
-    <div id="found" aria-live="polite"></div>
-  </div></section>
-  <section class="closed out"><div class="wide"><h2>Recent transfers</h2><div id="stale"></div><div id="list"><p class="soft">Reading transfers…</p></div><p class="mt" id="more" hidden><button type="button" class="btn slim line">Older transfers</button></p></div></section>
+  </div>
+  <section class="wide closed">
+    <div class="card">
+      <form id="search" class="search" role="search">
+        <div class="field"><label for="q">Transfer id, address or transaction hash</label><div class="box mono"><input id="q" name="q" autocomplete="off" spellcheck="false"></div></div>
+        <button type="submit" class="btn">Search</button>
+      </form>
+      <div id="found" aria-live="polite"></div>
+    </div>
+  </section>
+  <section class="wide closed">
+    <div class="card">
+      <h2 class="card-head">Recent transfers</h2>
+      <div id="stale"></div>
+      <div id="list"><p class="soft">Reading transfers…</p></div>
+      <p class="mt" id="more" hidden><button type="button" class="btn slim line">Older transfers</button></p>
+    </div>
+  </section>
   <script>
     import "../scripts/activity.ts";
   </script>

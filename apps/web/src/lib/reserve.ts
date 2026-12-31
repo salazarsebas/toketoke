@@ -1,16 +1,21 @@
 // Reserve, supply, what is owed and what is left over.
-import type { Reserve } from "toketoke";
+import type { Amount, Reserve } from "toketoke";
 
-import { amount, type Child, h, note, rows } from "./dom.ts";
-import { ago, btc, count, fixed, sats } from "./format.ts";
-import { BITCOIN_NAME } from "./network.ts";
+import { type Child, h, note, rows } from "./dom.ts";
+import { ago, count } from "./format.ts";
+import { coins, net } from "./networks.ts";
 
+/** Coin and token count different decimals. Sums are made in the finer of the two. */
 export function figures(r: Reserve) {
-  const locked = sats(r.locked.amount);
-  const issued = sats(r.issued.amount);
-  const owed = sats(r.in_transit.withdrawals);
-  const pending = sats(r.in_transit.deposits);
+  const scale = Math.max(r.locked.amount.decimals, r.issued.amount.decimals);
+  const at = ({ units, decimals }: Amount) =>
+    units * 10n ** BigInt(scale - decimals);
+  const locked = at(r.locked.amount);
+  const issued = at(r.issued.amount);
+  const owed = at(r.in_transit.withdrawals);
+  const pending = at(r.in_transit.deposits);
   return {
+    scale,
     locked,
     issued,
     owed,
@@ -28,8 +33,12 @@ export function verdict(r: Reserve): "covered" | "short" | "unknown" {
 }
 
 export function reserveView(r: Reserve): Child {
+  const n = net(r.asset);
+  if (!n) return null;
   const f = figures(r);
   const says = verdict(r);
+  const value = (units: bigint) =>
+    `${coins({ units, decimals: f.scale })} ${n.symbol}`;
   const box =
     says === "covered"
       ? note(
@@ -39,7 +48,7 @@ export function reserveView(r: Reserve): Child {
             "p",
             {},
             h("strong", {}, "Covered. "),
-            "At least as much bitcoin is held as is issued or on its way.",
+            `At least as much ${n.symbol} is held as is issued or on its way.`,
           ),
         )
       : says === "short"
@@ -50,7 +59,7 @@ export function reserveView(r: Reserve): Child {
               "p",
               {},
               h("strong", {}, "Short. "),
-              "Less bitcoin is held than is issued or on its way.",
+              `Less ${n.symbol} is held than is issued or on its way.`,
             ),
           )
         : note(
@@ -66,48 +75,21 @@ export function reserveView(r: Reserve): Child {
             ),
           );
   return [
-    h("h2", {}, "Reserve and supply"),
-    h(
-      "div",
-      { class: "two" },
-      h(
-        "div",
-        {},
-        h("p", { class: "cap soft" }, `Held on ${BITCOIN_NAME}`),
-        amount(fixed(r.locked.amount), "BTC"),
-        h(
-          "p",
-          { class: "small soft mt-s" },
-          `Counted at block ${count(r.locked.height)}, ${ago(r.locked.observed_at)}.`,
-        ),
-      ),
-      h(
-        "div",
-        {},
-        h("p", { class: "cap soft" }, "Issued on Stellar testnet"),
-        amount(fixed(r.issued.amount), "tkBTC"),
-        h(
-          "p",
-          { class: "small soft mt-s" },
-          `Read at ledger ${count(r.issued.height)}, ${ago(r.issued.observed_at)}.`,
-        ),
-      ),
-    ),
     box,
+    rows(
+      [
+        [`Held on ${n.chainName}`, value(f.locked)],
+        [`Issued as ${n.token} on Stellar testnet`, value(f.issued)],
+        ["Owed: taken on Stellar, not yet paid", value(f.owed)],
+        ["Received, not yet issued", value(f.pending)],
+        ["Surplus: held less all of the above", value(f.surplus), "sum"],
+      ],
+      "mt-s",
+    ),
     h(
-      "div",
-      { class: "mt" },
-      rows([
-        ["Held", `${fixed(btc(f.locked))} BTC`],
-        ["Issued as tkBTC", `${fixed(btc(f.issued))} BTC`],
-        ["Owed: taken on Stellar, not yet paid", `${fixed(btc(f.owed))} BTC`],
-        ["Received, not yet issued", `${fixed(btc(f.pending))} BTC`],
-        [
-          "Surplus: held less all of the above",
-          `${fixed(btc(f.surplus))} BTC`,
-          "sum",
-        ],
-      ]),
+      "p",
+      { class: "small soft mt-s" },
+      `Held was counted at block ${count(r.locked.height)}, ${ago(r.locked.observed_at)}. Issued was read at ledger ${count(r.issued.height)}, ${ago(r.issued.observed_at)}.`,
     ),
   ];
 }

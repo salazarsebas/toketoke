@@ -26,7 +26,7 @@ for (const width of [360, 1440]) {
   test(`a deposit in the lab, ${width}`, async ({ page, request }) => {
     const errors = watch(page);
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/");
+    await page.goto("/transfer/");
     await expect(page.locator(".lab-line")).toBeVisible();
     await expect(page.locator("#transfer")).toContainText(
       "Bitcoin regtest, a chain on this machine",
@@ -75,7 +75,7 @@ test("no page of the lab speaks of signet", async ({ page }) => {
   for (const path of [
     "/",
     "/withdraw/",
-    "/overview/",
+    "/transfer/",
     "/transparency/",
     "/assets/",
     "/assets/tkbtc/",

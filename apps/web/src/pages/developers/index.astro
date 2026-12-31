@@ -2,48 +2,73 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import Shell from "../../layouts/Shell.astro";
-import { BITCOIN, LAB, NETWORK_LABEL } from "../../lib/network.ts";
+import { LAB } from "../../lib/network.ts";
+import { NETWORKS } from "../../lib/networks.ts";
 
 // The examples that are tested in the repository, so that the page cannot drift from them.
 const example = (name: string) => readFileSync(join(process.cwd(), "../../examples", name), "utf8").trim();
 declare const __SETTINGS__: { rpc: string; contracts: Record<string, string | undefined> };
 const names = { bridge: "Bridge", bitcoin_client: "Bitcoin light client", guardian_registry: "Guardian registry", issuer: "Issuer", token: "tkBTC token" };
+const others = NETWORKS.filter((n) => n.route);
 const pinned = Object.entries(names).map(([key, name]) => ({ name, id: __SETTINGS__.contracts[key] }));
 const rpc = __SETTINGS__.rpc;
+const eth = others.find((n) => n.id === "eth") ?? others[0];
+const request = eth && `curl -X POST ${Astro.site!.origin}/v1/transfers \\
+  -H 'content-type: application/json' \\
+  -d '{"asset":"${eth.id}","source_chain":"${eth.chain}","destination_chain":"stellar:testnet",
+       "amount":{"units":"${10n ** BigInt(eth.decimals - 2)}","decimals":${eth.decimals}},"recipient":"G..."}'`;
+const link = (id: string) => `https://stellar.expert/explorer/testnet/contract/${id}`;
 ---
-<Shell title="Developers: quickstart and SDK | toketoke" desc="Move test bitcoin to Stellar testnet from your own code: quickstart, TypeScript SDK, API reference and testnet contract addresses." here="/developers/">
-  <section class="closed out page-head"><div class="wide">
+<Shell title="Developers: quickstart and SDK | toketoke" desc="Move test coins to Stellar testnet from your own code: quickstart, TypeScript SDK, API reference and testnet contract addresses." here="/developers/">
+  <div class="wide page-head">
     <h1>Developers</h1>
-    <p class="prose">An HTTP API and a small TypeScript package. Reading needs no key. The package computes each deposit address and each withdrawal call itself, so your code does not have to believe the server.</p>
-    <p class="mt-s"><a href="/developers/api/">API reference</a></p>
-  </div></section>
-  <section class="closed out"><div class="wide stack-gap">
-    <h2>Quickstart</h2>
-    <p class="prose">The package is named <code>toketoke</code> and lives in <code>packages/sdk</code> of the repository. It needs Node 22.18 or newer, bun, or a browser. Take the bridge contract id from this page or the documentation, never from the API, and use a Stellar RPC server you choose.</p>
-    {LAB && <p class="prose">The examples are written for signet. On this lab, set <code>bitcoinNetwork: "regtest"</code> and use <code>chains.bitcoinRegtest</code>.</p>}
-    <h3>Bitcoin to Stellar</h3>
-    <div class="code"><header><span>deposit.ts</span><button type="button" class="copy" data-copy={example("deposit.ts")}><span>Copy</span></button></header><pre tabindex="0" role="group" aria-label="deposit.ts">{example("deposit.ts")}</pre></div>
-    <h3>Stellar to Bitcoin</h3>
-    <div class="code"><header><span>withdraw.ts</span><button type="button" class="copy" data-copy={example("withdraw.ts")}><span>Copy</span></button></header><pre tabindex="0" role="group" aria-label="withdraw.ts">{example("withdraw.ts")}</pre></div>
-  </div></section>
-  <section class="closed out"><div class="wide">
-    <h2>Testnet details</h2>
-    <dl class="rows mt">
-      <dt>Bitcoin network</dt><dd>{NETWORK_LABEL}, <span class="mono break">{BITCOIN}</span></dd>
-      <dt>Stellar network</dt><dd><span class="mono">stellar:testnet</span></dd>
-      <dt>Stellar RPC used by this site</dt><dd class="mono break">{rpc}</dd>
-    </dl>
-    <h3 class="mt">Contracts, fixed when this site was built</h3>
-    <dl class="rows mt" id="pinned">
-      {pinned.map(({ name, id }) => (
+    <p class="prose">An HTTP API and a small TypeScript package. Reading needs no key. For Bitcoin the package computes each deposit address and each withdrawal call itself, so your code does not have to believe the server.</p>
+    <p class="acts mt"><a class="btn line" href="/developers/api/">API reference</a></p>
+  </div>
+  <section class="wide closed">
+    <div class="card stack-gap">
+      <h2>Quickstart</h2>
+      <p class="prose">The package is named <code>toketoke</code> and lives in <code>packages/sdk</code> of the repository. It needs Node 22.18 or newer, bun, or a browser. Take the bridge contract id from this page or the documentation, never from the API, and use a Stellar RPC server you choose.</p>
+      {LAB && <p class="prose">The examples are written for signet. On this lab, set <code>bitcoinNetwork: "regtest"</code> and use <code>chains.bitcoinRegtest</code>.</p>}
+      <h3>Bitcoin to Stellar</h3>
+      <div class="code"><header><span>deposit.ts</span><button type="button" class="copy" data-copy={example("deposit.ts")}><span>Copy</span></button></header><pre tabindex="0" role="group" aria-label="deposit.ts">{example("deposit.ts")}</pre></div>
+      <h3>Stellar to Bitcoin</h3>
+      <div class="code"><header><span>withdraw.ts</span><button type="button" class="copy" data-copy={example("withdraw.ts")}><span>Copy</span></button></header><pre tabindex="0" role="group" aria-label="withdraw.ts">{example("withdraw.ts")}</pre></div>
+      {eth && (
         <>
-          <dt>{name}</dt>
-          <dd>{id ? (<><a class="mono break" href={`https://stellar.expert/explorer/testnet/contract/${id}`} rel="noreferrer">{id}</a><br><button type="button" class="copy small" data-copy={id}><span>Copy</span></button></>) : "not set on this site"}</dd>
+          <h3>The other networks</h3>
+          <p class="prose">The same API takes {new Intl.ListFormat("en-GB").format(others.map((n) => n.symbol))}. A deposit is answered with an address on that network, and a withdrawal with a call of <code>withdraw</code> on its gateway contract. Amounts are in the decimals of the chain they are on.</p>
+          <div class="code"><header><span>A deposit from {eth.chainName}</span><button type="button" class="copy" data-copy={request}><span>Copy</span></button></header><pre tabindex="0" role="group" aria-label="A deposit request">{request}</pre></div>
         </>
-      ))}
-    </dl>
-    <div id="contracts"><p class="soft mt-s">Asking the server which ids it reports…</p></div>
-  </div></section>
+      )}
+    </div>
+  </section>
+  <section class="wide closed">
+    <div class="card">
+      <h2>Testnet details</h2>
+      <dl class="rows mt-s">
+        {NETWORKS.map((n) => (<><dt>{n.chainName}</dt><dd class="break">{n.chain}</dd></>))}
+        <dt>Stellar testnet</dt><dd>stellar:testnet</dd>
+        <dt>Stellar RPC used by this site</dt><dd class="break">{rpc}</dd>
+      </dl>
+      <h3 class="mt">Contracts, fixed when this site was built</h3>
+      <dl class="rows mt-s" id="pinned">
+        {pinned.map(({ name, id }) => (
+          <>
+            <dt>{name}</dt>
+            <dd>{id ? (<><a class="break" href={link(id)} rel="noreferrer">{id}</a><br><button type="button" class="copy small" data-copy={id}><span>Copy</span></button></>) : "not set on this site"}</dd>
+          </>
+        ))}
+        {others.map((n) => Object.entries(n.route!.contracts).map(([key, id]) => (
+          <>
+            <dt>{n.symbol} {key}</dt>
+            <dd><a class="break" href={link(id)} rel="noreferrer">{id}</a><br><button type="button" class="copy small" data-copy={id}><span>Copy</span></button></dd>
+          </>
+        )))}
+      </dl>
+      <div id="contracts"><p class="soft mt-s">Asking the server which ids it reports…</p></div>
+    </div>
+  </section>
   <script>
     import "../../scripts/developers.ts";
   </script>

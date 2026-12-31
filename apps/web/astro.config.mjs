@@ -20,6 +20,8 @@ const standIn = () => ({
     issuer: keys.attackerContract,
   },
   asset: { code: "tkBTC", issuer: keys.attacker, contract: keys.attackerContract },
+  // Invented, in the shape of `routes` in a deployment file.
+  routes: read("./mock/routes.json"),
 });
 const deployment = mock
   ? standIn()
@@ -34,7 +36,11 @@ if (!["signet", "regtest"].includes(bitcoinNetwork)) throw new Error(`unknown Bi
 
 const rules = deployment.rules?.bridge ?? {};
 const vault = deployment.vault ?? {};
+// The networks beside Bitcoin. A deployment without them shows Bitcoin alone.
+const routes = deployment.routes ?? [];
+
 const settings = {
+  routes,
   bitcoinNetwork,
   bridge: deployment.contracts?.bridge ?? "",
   rpc: mock ? "/rpc" : (process.env.PUBLIC_RPC ?? deployment.stellar?.rpc ?? "https://soroban-testnet.stellar.org"),
@@ -57,7 +63,8 @@ const settings = {
 export default defineConfig({
   site: process.env.SITE_URL ?? "http://localhost:8080",
   outDir: mock ? "./dist-mock" : "./dist",
-  integrations: [sitemap({ filter: (page) => !/\/(transfer|404)\/$/.test(page) })],
+  redirects: { "/overview": "/" },
+  integrations: [sitemap({ filter: (page) => !/\/(overview|404)\/$/.test(page) })],
   // A content security policy without 'unsafe-inline': nothing may be inlined.
   build: { inlineStylesheets: "never" },
   devToolbar: { enabled: false },

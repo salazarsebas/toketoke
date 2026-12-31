@@ -5,22 +5,22 @@ import { clock, short } from "../lib/format.ts";
 import { live } from "../lib/live.ts";
 import { connectWallet, walletAddress } from "../lib/wallet.ts";
 
-const saved = document.documentElement.dataset.theme ?? "";
-for (const input of document.querySelectorAll<HTMLInputElement>(
-  ".theme input",
-)) {
-  input.checked = input.value === saved;
-  input.addEventListener("change", () => {
-    if (input.value) document.documentElement.dataset.theme = input.value;
-    else delete document.documentElement.dataset.theme;
-    try {
-      if (input.value) localStorage.setItem("theme", input.value);
-      else localStorage.removeItem("theme");
-    } catch {
-      // Storage is blocked: the choice is just not kept.
-    }
-  });
-}
+byId("theme").addEventListener("click", () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme
+    ? root.dataset.theme === "dark"
+    : matchMedia("(prefers-color-scheme: dark)").matches;
+  const theme = dark ? "light" : "dark";
+  root.dataset.theme = theme;
+  try {
+    localStorage.setItem("theme", theme);
+  } catch {
+    // Storage is blocked: the choice is just not kept.
+  }
+});
+for (const a of document.querySelectorAll<HTMLAnchorElement>("[data-bar]"))
+  if (a.dataset.bar === location.pathname && !location.search)
+    a.setAttribute("aria-current", "page");
 
 document.addEventListener(
   "click",
@@ -46,12 +46,16 @@ document.addEventListener(
 const connect = byId<HTMLButtonElement>("connect");
 function showWallet(): void {
   const address = walletAddress();
-  connect.textContent = address ? short(address, 4) : "Connect";
-  connect.classList.toggle("mono", !!address);
-  connect.setAttribute(
-    "aria-label",
-    address ? `Connected wallet ${address}. Connect again` : "Connect a wallet",
-  );
+  if (address) fill(connect, short(address, 4));
+  else
+    fill(connect, "Connect", h("span", { class: "more-of" }, "\u00a0wallet"));
+  // Its name has to hold the words on it, so those are the name until there is an address.
+  if (address)
+    connect.setAttribute(
+      "aria-label",
+      `${short(address, 4)}, connected wallet ${address}. Connect again`,
+    );
+  else connect.removeAttribute("aria-label");
 }
 showWallet();
 window.addEventListener("wallet", showWallet);

@@ -15,6 +15,15 @@ export function fixed({ units, decimals }: Amount): string {
     : sign + digits;
 }
 
+/** The same amount counted with other decimals. Only for amounts that lose nothing by it. */
+export const rescale = ({ units, decimals }: Amount, to: number): Amount => ({
+  units:
+    to >= decimals
+      ? units * 10n ** BigInt(to - decimals)
+      : units / 10n ** BigInt(decimals - to),
+  decimals: to,
+});
+
 /** Bitcoin counts 8 decimals, tkBTC 7. Sums are made in satoshis. */
 export const sats = ({ units, decimals }: Amount): bigint =>
   units * 10n ** BigInt(8 - decimals);

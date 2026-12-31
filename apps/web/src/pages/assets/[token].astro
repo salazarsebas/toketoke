@@ -1,0 +1,23 @@
+---
+import Mark from "../../components/Mark.astro";
+import Shell from "../../layouts/Shell.astro";
+import { type Net, NETWORKS } from "../../lib/networks.ts";
+
+export const getStaticPaths = () => NETWORKS.map((n) => ({ params: { token: n.token.toLowerCase() }, props: { n } }));
+
+const { n } = Astro.props as { n: Net };
+const one = n.id === "btc" ? "test bitcoin" : `test ${n.symbol} on ${n.chainName}`;
+---
+<Shell title={`${n.token} on Stellar testnet | toketoke`} desc={`${n.token}: issuer, token contract, supply, limits and fee, read live.`} here="/assets/">
+  <div class="wide page-head">
+    <h1><span class="coin"><Mark name={n.id} on="stellar" /><span class={`sym ${n.id}`}>{n.token}</span></span></h1>
+    <p class="prose">A Stellar asset with 7 decimals. One {n.token} can be turned back into one {one}, less the fee. It has no value.</p>
+  </div>
+  <section class="wide closed two" data-token={n.id}>
+    <div class="card" id="token"><p class="soft">Reading the token…</p></div>
+    <div class="card" id="limits"><p class="soft">Reading the limits…</p></div>
+  </section>
+  <script>
+    import "../../scripts/asset.ts";
+  </script>
+</Shell>

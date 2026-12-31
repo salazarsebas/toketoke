@@ -2,19 +2,27 @@
 // Everything the mock says is invented, in the shapes of docs/api/openapi.yaml.
 import { createHash } from "node:crypto";
 
-import { Keypair } from "@stellar/stellar-sdk";
+import { keccak_256 } from "@noble/hashes/sha3";
+import { Address, Keypair, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 
 import { segwitAddress } from "../../../packages/sdk/src/address.ts";
 import {
   type BitcoinNetwork,
   chains,
 } from "../../../packages/sdk/src/chains.ts";
-import { depositAddress } from "../../../packages/sdk/src/deposit.ts";
+import { commit, depositAddress } from "../../../packages/sdk/src/deposit.ts";
+import {
+  parseAddress,
+  vaultAddress,
+} from "../../../packages/sdk/src/vaults.ts";
 import {
   transferSalt,
+  withdrawalId,
   withdrawalRequest,
 } from "../../../packages/sdk/src/withdrawal.ts";
 import keys from "../../../packages/sdk/test/keys.json" with { type: "json" };
+import type { RouteSettings as VaultRoute } from "../src/lib/config.ts";
+import settings from "./routes.json" with { type: "json" };
 
 export type Json = Record<string, any>;
 
@@ -39,6 +47,9 @@ export const REFUND = segwitAddress(
 export const BTC = LAB ? chains.bitcoinRegtest : chains.bitcoinSignet;
 const BITCOIN_NAME = LAB ? "Bitcoin regtest" : "Bitcoin signet";
 export const XLM = "stellar:testnet";
+export const ROUTES = settings as unknown as VaultRoute[];
+const routeOf = (asset: string) => ROUTES.find((r) => r.asset === asset);
+export const ASSETS = ["btc", ...ROUTES.map((r) => r.asset)];
 export const VAULT = {
   version: 1,
   operators: { threshold: 5, keys: keys.operators },
@@ -55,10 +66,16 @@ export interface Faults {
     | "wrong_address"
     | "wrong_call"
     | "wrong_amount"
+    | "wrong_recipient"
+    | "wrong_contract"
+    | "wrong_function"
     | "amount_above_maximum"
     | "rate_limited"
     | "unavailable";
   paused: boolean;
+  /** Assets whose directions are closed, or whose route the server does not have at all. */
+  closed: string[];
+  off: string[];
   stopped: boolean;
   short: boolean;
   simulate: boolean;
@@ -66,6 +83,8 @@ export interface Faults {
   empty: boolean;
   /** A hacked server: the sentence it writes wherever it has words of its own. */
   lure: string;
+  /** The gateways on Stellar belong to another vault than the pinned one. */
+  other_vault: boolean;
   /** It names another token, other contracts or other signing keys. */
   other_token: boolean;
   other_ids: boolean;
@@ -80,12 +99,15 @@ export const noFaults = (): Faults => ({
   account: "ready",
   create: "",
   paused: false,
+  closed: [],
+  off: [],
   stopped: false,
   short: false,
   simulate: false,
   fail: false,
   empty: false,
   lure: "",
+  other_vault: false,
   other_token: false,
   other_ids: false,
   other_keys: false,
@@ -106,45 +128,132 @@ export function feeOf(total: bigint): bigint {
   return total / 1000n > 500n ? total / 1000n : 500n;
 }
 
-const inSats = (a: Json) => BigInt(a.units) * 10n ** BigInt(8 - a.decimals);
-const on = (chain: string, n: bigint) =>
-  chain === XLM ? units(n / 10n) : sats(n);
+export const amountOf = (n: bigint, decimals: number) => ({
+  units: String(n),
+  decimals,
+});
+
+/** The same value counted with other decimals. */
+const scale = (a: Json, decimals: number): bigint =>
+  decimals >= a.decimals
+    ? BigInt(a.units) * 10n ** BigInt(decimals - a.decimals)
+    : BigInt(a.units) / 10n ** BigInt(a.decimals - decimals);
+
+const decimalsOn = (asset: string, chain: string) =>
+  chain === XLM ? 7 : (routeOf(asset)?.decimals ?? 8);
+
+const on = (asset: string, chain: string, from: Json) =>
+  amountOf(scale(from, decimalsOn(asset, chain)), decimalsOn(asset, chain));
+
+/** What the bridge keeps, in the decimals of the chain that is paid. */
+function feeFor(asset: string, to: string, send: Json): Json {
+  const route = routeOf(asset);
+  if (!route) return on(asset, to, amountOf(feeOf(scale(send, 8)), 8));
+  const units = scale(send, 7);
+  const part = (units * BigInt(route.rules.fee_ppm)) / 1_000_000n;
+  const least = BigInt(route.rules.fee_min);
+  return on(asset, to, amountOf(part > least ? part : least, 7));
+}
+
+const SECONDS: Record<string, number> = {
+  btc: 1800,
+  eth: 1200,
+  sol: 120,
+  strk: 180,
+};
 
 export function quote(request: Json): Json {
-  const total = inSats(request.amount);
-  const fee = feeOf(total);
+  const { asset, destination_chain: to, amount } = request;
+  const fee = feeFor(asset, to, amount);
   return {
-    asset: "btc",
-    direction: request.destination_chain === XLM ? "deposit" : "withdrawal",
-    send: request.amount,
-    fee: on(request.destination_chain, fee),
-    receive: on(request.destination_chain, total - fee),
-    estimated_seconds: 1800,
+    asset,
+    direction: to === XLM ? "deposit" : "withdrawal",
+    send: amount,
+    fee,
+    receive: amountOf(
+      scale(amount, decimalsOn(asset, to)) - BigInt(fee.units),
+      decimalsOn(asset, to),
+    ),
+    estimated_seconds: SECONDS[asset] ?? 1800,
   };
 }
 
 export function routes(faults: Faults): Json[] {
-  return (["deposit", "withdrawal"] as const).map((direction) => {
-    const [from, to] = direction === "deposit" ? [BTC, XLM] : [XLM, BTC];
-    return {
-      asset: "btc",
-      direction,
-      source_chain: from,
-      destination_chain: to,
-      status: faults.paused ? "paused" : "open",
-      reason: faults.paused ? faults.lure || "stopped" : null,
-      minimum: on(from, direction === "deposit" ? 5000n : 5500n),
-      maximum: on(from, 300_000_000n),
-      available: on(from, faults.paused ? 0n : 250_000_000n),
-      fee: { basis_points: 10, minimum: on(to, 500n) },
-      source_confirmations: direction === "deposit" ? 3 : 1,
-      destination_confirmations: direction === "deposit" ? 1 : 3,
-      estimated_seconds: 1800,
-    };
+  return ASSETS.filter((a) => !faults.off.includes(a)).flatMap((asset) => {
+    const vault = routeOf(asset);
+    const chain = vault?.chain ?? BTC;
+    return (["deposit", "withdrawal"] as const).map((direction) => {
+      const [from, to] = direction === "deposit" ? [chain, XLM] : [XLM, chain];
+      const paused = faults.paused || faults.closed.includes(asset);
+      // Limits of a vault are in units of the token, the ones of Bitcoin in satoshis.
+      const limit = (n: string | bigint) =>
+        on(asset, from, amountOf(BigInt(n), vault ? 7 : 8));
+      const rules = vault?.rules;
+      return {
+        asset,
+        direction,
+        source_chain: from,
+        destination_chain: to,
+        status: paused ? "paused" : "open",
+        reason: paused ? faults.lure || "stopped" : null,
+        minimum: limit(
+          rules
+            ? direction === "deposit"
+              ? rules.minimum
+              : rules.withdrawal_minimum
+            : direction === "deposit"
+              ? 5000n
+              : 5500n,
+        ),
+        maximum: limit(rules?.maximum ?? 300_000_000n),
+        available: limit(
+          paused
+            ? 0n
+            : rules
+              ? (BigInt(rules.maximum) * 5n) / 6n
+              : 250_000_000n,
+        ),
+        fee: {
+          basis_points: 10,
+          minimum: on(
+            asset,
+            to,
+            amountOf(BigInt(rules?.fee_min ?? 500), vault ? 7 : 8),
+          ),
+        },
+        source_confirmations: direction === "deposit" ? (vault ? 1 : 3) : 1,
+        destination_confirmations: direction === "deposit" || vault ? 1 : 3,
+        estimated_seconds: SECONDS[asset],
+      };
+    });
   });
 }
 
+const vaultAsset = (r: VaultRoute) => ({
+  id: r.asset,
+  symbol: r.symbol,
+  name: r.name,
+  deployments: [
+    {
+      chain: r.chain,
+      chain_name: r.chain_name,
+      kind: "native",
+      reference: null,
+      decimals: r.decimals,
+    },
+    {
+      chain: XLM,
+      chain_name: "Stellar testnet",
+      kind: "stellar_asset",
+      reference: r.token_asset,
+      contract: r.contracts.token,
+      decimals: 7,
+    },
+  ],
+});
+
 export function assets(faults: Faults = noFaults()): Json[] {
+  const others = ROUTES.filter((r) => !faults.off.includes(r.asset));
   return [
     {
       id: "btc",
@@ -168,7 +277,32 @@ export function assets(faults: Faults = noFaults()): Json[] {
         },
       ],
     },
+    ...others.map(vaultAsset),
   ];
+}
+
+function vaultReserve(r: VaultRoute, faults: Faults): Json {
+  const coins = (units: bigint) => on(r.asset, r.chain, amountOf(units, 7));
+  const issued = BigInt(r.rules.maximum) * 3n;
+  return {
+    asset: r.asset,
+    external_chain: r.chain,
+    status: faults.short ? "short" : "covered",
+    locked: {
+      // What is on the way is in the vault already, so a covered one holds it too.
+      amount: coins(faults.short ? issued / 2n : issued + issued / 40n),
+      height: 7_412_880,
+      observed_at: before(40),
+      addresses: faults.empty ? [] : [r.vault_address],
+    },
+    issued: {
+      amount: units(faults.empty ? 0n : issued),
+      height: 4181963,
+      observed_at: before(5),
+      contract: r.contracts.token,
+    },
+    in_transit: { deposits: coins(issued / 50n), withdrawals: coins(0n) },
+  };
 }
 
 export function reserves(faults: Faults): Json[] {
@@ -191,25 +325,35 @@ export function reserves(faults: Faults): Json[] {
       },
       in_transit: { deposits: sats(1_000_000), withdrawals: sats(2_000_000) },
     },
+    ...ROUTES.filter((r) => !faults.off.includes(r.asset)).map((r) =>
+      vaultReserve(r, faults),
+    ),
   ];
 }
 
 export function status(faults: Faults): Json {
-  const direction = (name: string, stopped: boolean) => ({
-    asset: "btc",
-    direction: name,
-    status: stopped ? "stopped" : "open",
-    since: stopped ? before(600) : before(90_000),
-    stopped_by: stopped ? OTHER : null,
-    until:
-      stopped && name === "withdrawal"
-        ? new Date(Date.now() + 80_000_000).toISOString()
-        : null,
-    reason: stopped ? "stopped" : null,
-    available: sats(stopped ? 0 : 250_000_000),
-    maximum: sats(300_000_000),
-    total_remaining: name === "deposit" ? sats(9_875_500_000) : null,
-  });
+  const direction = (asset: string, name: string) => {
+    const vault = routeOf(asset);
+    const stopped = faults.stopped || faults.closed.includes(asset);
+    const units = (n: string | bigint) =>
+      vault ? amountOf(BigInt(n), 7) : sats(BigInt(n));
+    return {
+      asset,
+      direction: name,
+      status: stopped ? "stopped" : "open",
+      since: stopped ? before(600) : before(90_000),
+      stopped_by: stopped ? OTHER : null,
+      until:
+        stopped && name === "withdrawal"
+          ? new Date(Date.now() + 80_000_000).toISOString()
+          : null,
+      reason: stopped ? "stopped" : null,
+      available: units(stopped ? 0n : (vault?.rules.maximum ?? 250_000_000n)),
+      maximum: units(vault?.rules.maximum ?? 300_000_000n),
+      total_remaining:
+        name === "deposit" && !vault ? sats(9_875_500_000) : null,
+    };
+  };
   const member = (role: string, i: number, key: string) => ({
     role,
     name: role === "operator" ? `Mock operator ${i + 1}` : null,
@@ -228,10 +372,10 @@ export function status(faults: Faults): Json {
       issuer: TOKEN_CONTRACT,
       token: TOKEN_CONTRACT,
     },
-    directions: [
-      direction("deposit", faults.stopped),
-      direction("withdrawal", faults.stopped),
-    ],
+    directions: ASSETS.filter((a) => !faults.off.includes(a)).flatMap((a) => [
+      direction(a, "deposit"),
+      direction(a, "withdrawal"),
+    ]),
     chains: [
       {
         chain: BTC,
@@ -250,6 +394,14 @@ export function status(faults: Faults): Json {
         block_time: before(4),
         observed_at: before(3),
       },
+      ...ROUTES.filter((r) => !faults.off.includes(r.asset)).map((r) => ({
+        chain: r.chain,
+        name: r.chain_name,
+        status: "operational",
+        height: 7_412_880,
+        block_time: before(12),
+        observed_at: before(6),
+      })),
     ],
     guardians: {
       set: 1,
@@ -270,76 +422,168 @@ export function status(faults: Faults): Json {
 
 let counter = 0;
 
-export async function create(request: Json, faults: Faults): Promise<Json> {
-  const id = `tr_mock${String(++counter).padStart(12, "0")}${Date.now().toString(36)}`;
-  const deposit = request.destination_chain === XLM;
-  const total = inSats(request.amount);
-  const fee = feeOf(total);
-  let next: Json;
-  if (deposit) {
+type Fault = Faults["create"];
+
+const hex32 = (hex: string) =>
+  nativeToScVal(Buffer.from(hex, "hex"), { type: "bytes" });
+const base64 = (value: xdr.ScVal) => value.toXDR("base64");
+
+async function vaultDeposit(
+  route: VaultRoute,
+  request: Json,
+  fault: Fault,
+): Promise<Json> {
+  const salt = ++counter;
+  const recipient =
+    fault === "wrong_recipient" ? OTHER : (request.recipient as string);
+  const gateway =
+    fault === "wrong_contract" ? TOKEN_CONTRACT : route.contracts.gateway;
+  const own = await commit({ gateway, recipient, salt });
+  const another = await commit({ gateway, recipient, salt: salt + 1 });
+  const amount = request.amount as Json;
+  return {
+    type: "send_to_address",
+    amount:
+      fault === "wrong_amount"
+        ? amountOf(BigInt(amount.units) * 10n, amount.decimals)
+        : amount,
+    deposit_address: {
+      address: await vaultAddress(
+        route,
+        fault === "wrong_address" ? another : own,
+      ),
+      recipient,
+      refund_address: null,
+      minimum: on(
+        route.asset,
+        route.chain,
+        amountOf(BigInt(route.rules.minimum), 7),
+      ),
+      derivation: { type: "vault", salt, commit: own },
+    },
+  };
+}
+
+async function vaultWithdrawal(
+  route: VaultRoute,
+  id: string,
+  request: Json,
+  fault: Fault,
+): Promise<Json> {
+  const { sender, recipient, amount } = request;
+  const units = BigInt(amount.units) * (fault === "wrong_call" ? 10n : 1n);
+  const word =
+    fault === "wrong_recipient"
+      ? "11".repeat(32)
+      : Buffer.from(await parseAddress(route.chain, recipient)).toString("hex");
+  return {
+    type: "invoke_stellar_contract",
+    chain: XLM,
+    contract:
+      fault === "wrong_contract" ? TOKEN_CONTRACT : route.contracts.gateway,
+    function: fault === "wrong_function" ? "collect" : "withdraw",
+    arguments: [
+      { name: "owner", value: base64(new Address(sender).toScVal()) },
+      { name: "salt", value: base64(hex32(await transferSalt(id))) },
+      {
+        name: "units",
+        value: base64(nativeToScVal(units, { type: "i128" })),
+      },
+      { name: "recipient", value: base64(hex32(word)) },
+    ],
+  };
+}
+
+async function bitcoinAction(
+  id: string,
+  request: Json,
+  fault: Fault,
+): Promise<Json> {
+  if (request.destination_chain === XLM) {
+    const salt = ++counter;
     const own = await depositAddress(
       {
         bridge: BRIDGE,
         recipient:
-          faults.create === "wrong_address" ? OTHER : request.recipient,
+          fault === "wrong_address" || fault === "wrong_recipient"
+            ? OTHER
+            : request.recipient,
         refundAddress: request.refund_address,
-        salt: counter,
+        salt,
         bitcoinNetwork: NETWORK,
       },
       VAULT,
     );
-    next = {
+    return {
       type: "send_to_address",
       amount:
-        faults.create === "wrong_amount" ? sats(total * 10n) : request.amount,
+        fault === "wrong_amount"
+          ? sats(BigInt(request.amount.units) * 10n)
+          : request.amount,
       deposit_address: {
         address: own.address,
         recipient: request.recipient,
         refund_address: request.refund_address,
         minimum: sats(5000),
-        derivation: { type: "bitcoin_p2wsh", version: 1, salt: counter },
+        derivation: { type: "bitcoin_p2wsh", version: 1, salt },
       },
     };
-  } else {
-    const call = await withdrawalRequest({
-      bridge: BRIDGE,
-      owner: request.sender,
-      recipient: request.recipient,
-      salt: await transferSalt(id),
-      bitcoinNetwork: NETWORK,
-      units:
-        BigInt(request.amount.units) *
-        (faults.create === "wrong_call" ? 10n : 1n),
-    });
-    next = {
-      type: "invoke_stellar_contract",
-      chain: XLM,
-      contract: call.contract,
-      function: call.function,
-      arguments: call.arguments,
-    };
   }
+  const call = await withdrawalRequest({
+    bridge: BRIDGE,
+    owner: request.sender,
+    recipient: request.recipient,
+    salt: await transferSalt(id),
+    bitcoinNetwork: NETWORK,
+    units: BigInt(request.amount.units) * (fault === "wrong_call" ? 10n : 1n),
+  });
+  return {
+    type: "invoke_stellar_contract",
+    chain: XLM,
+    contract: fault === "wrong_contract" ? TOKEN_CONTRACT : call.contract,
+    function: fault === "wrong_function" ? "cancel" : call.function,
+    arguments: call.arguments,
+  };
+}
+
+export async function create(
+  request: Json,
+  faults: Faults,
+  id = `tr_mock${String(++counter).padStart(12, "0")}${Date.now().toString(36)}`,
+): Promise<Json> {
+  const { asset, destination_chain: to } = request;
+  const deposit = to === XLM;
+  const route = routeOf(asset);
+  const fee = feeFor(asset, to, request.amount);
+  const next = !route
+    ? await bitcoinAction(id, request, faults.create)
+    : deposit
+      ? await vaultDeposit(route, request, faults.create)
+      : await vaultWithdrawal(route, id, request, faults.create);
   const at = now();
   return {
     id,
     version: 1,
     direction: deposit ? "deposit" : "withdrawal",
-    asset: "btc",
+    asset,
     source_chain: request.source_chain,
-    destination_chain: request.destination_chain,
+    destination_chain: to,
     status: "awaiting_funds",
     step: null,
     final: false,
     reason: null,
     amounts: {
       sent: null,
-      fee: on(request.destination_chain, fee),
-      expected: on(request.destination_chain, total - fee),
+      fee,
+      expected: amountOf(
+        scale(request.amount, decimalsOn(asset, to)) - BigInt(fee.units),
+        decimalsOn(asset, to),
+      ),
       received: null,
     },
     sender: request.sender ?? null,
     recipient: request.recipient,
-    refund_address: request.refund_address ?? request.sender,
+    refund_address: request.refund_address ?? request.sender ?? null,
     next_action: next,
     source_transaction: null,
     destination_transaction: null,
@@ -363,18 +607,29 @@ export async function create(request: Json, faults: Faults): Promise<Json> {
   };
 }
 
+const BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+/** A transaction id as each network writes it. */
+function hashOn(chain: string): string {
+  if (chain === XLM) return "9b1c".repeat(16);
+  if (chain.startsWith("eip155:")) return `0x${"7ad2".repeat(16)}`;
+  if (chain.startsWith("starknet:")) return `0x${"05e1".repeat(16)}`;
+  if (chain.startsWith("solana:")) return BASE58.slice(9, 53).repeat(2);
+  return "4f3a".repeat(16);
+}
+
 export const transaction = (chain: string, confirmations: number): Json => ({
   chain,
-  hash: (chain === BTC ? "4f3a" : "9b1c").repeat(16),
+  hash: hashOn(chain),
   index: 0,
   confirmations,
   required_confirmations: chain === BTC ? 3 : 1,
   url:
-    chain !== BTC
-      ? `https://stellar.expert/explorer/testnet/tx/${"9b1c".repeat(16)}`
-      : LAB
+    chain === XLM
+      ? `https://stellar.expert/explorer/testnet/tx/${hashOn(chain)}`
+      : chain !== BTC || LAB
         ? null
-        : `https://mempool.space/signet/tx/${"4f3a".repeat(16)}`,
+        : `https://mempool.space/signet/tx/${hashOn(chain)}`,
 });
 
 /** A change of a transfer, as the server's worker would make it. */
@@ -382,8 +637,12 @@ export function advance(t: Json, change: Json, detail: string): void {
   Object.assign(t, { reason: null, step: null, next_action: null }, change);
   t.final = ["completed", "refunded", "expired"].includes(t.status);
   if (t.source_transaction && !t.amounts.sent) {
-    const net = inSats(t.amounts.expected) + inSats(t.amounts.fee);
-    t.amounts.sent = on(t.source_chain, net);
+    const { expected, fee } = t.amounts;
+    const total = amountOf(
+      BigInt(expected.units) + BigInt(fee.units),
+      expected.decimals,
+    );
+    t.amounts.sent = on(t.asset, t.source_chain, total);
   }
   if (t.status === "completed") t.amounts.received = t.amounts.expected;
   t.version += 1;
@@ -397,4 +656,151 @@ export function advance(t: Json, change: Json, detail: string): void {
     detail,
     at: t.updated_at,
   });
+}
+
+/** Every state that a transfer of each kind goes through. */
+function states(t: Json): [string, Json][] {
+  const source = transaction(t.source_chain, t.source_chain === BTC ? 3 : 1);
+  const destination = transaction(
+    t.destination_chain,
+    t.destination_chain === BTC ? 3 : 1,
+  );
+  const moved = { source_transaction: source };
+  const paid = { ...moved, destination_transaction: destination };
+  const own = t.asset === "btc";
+  const deposit = t.direction === "deposit";
+  const list: [string, Json][] = [
+    ["awaiting", {}],
+    ["authorizing", { ...moved, status: "authorizing" }],
+    ["settling", { ...paid, status: "settling" }],
+    ["completed", { ...paid, status: "completed" }],
+    [
+      "onhold",
+      { ...moved, status: "on_hold", reason: "guardians_unavailable" },
+    ],
+    ["expired", { status: "expired" }],
+  ];
+  if (deposit)
+    list.push(
+      ["confirming", { ...moved, status: "confirming", step: "confirming" }],
+      [
+        "action",
+        {
+          ...moved,
+          status: "action_required",
+          reason: "trustline_missing",
+          next_action: {
+            type: "add_trustline",
+            chain: XLM,
+            account: t.recipient,
+            asset: `tk${t.asset.toUpperCase()}:${ISSUER}`,
+          },
+        },
+      ],
+    );
+  if (own && deposit) list.push(["refunded", { ...moved, status: "refunded" }]);
+  return list;
+}
+
+const RECIPIENTS: Record<string, () => string> = {
+  btc: () => REFUND,
+  eth: () => "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
+  sol: () => "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T",
+  strk: () => `0x04${"a3f4".repeat(16).slice(2)}`,
+};
+
+/** A transfer of every asset, direction and state, with ids that stay the same. */
+export async function seed(): Promise<Json[]> {
+  const made: Json[] = [];
+  for (const asset of ASSETS) {
+    const chain = routeOf(asset)?.chain ?? BTC;
+    for (const deposit of [true, false]) {
+      const [from, to] = deposit ? [chain, XLM] : [XLM, chain];
+      const decimals = decimalsOn(asset, from);
+      const request: Json = {
+        asset,
+        source_chain: from,
+        destination_chain: to,
+        amount: amountOf(
+          (asset === "strk" ? 250n : 1n) * 10n ** BigInt(decimals - 2),
+          decimals,
+        ),
+        recipient: deposit ? USER : RECIPIENTS[asset]!(),
+        ...(deposit
+          ? asset === "btc"
+            ? { refund_address: REFUND }
+            : {}
+          : { sender: USER }),
+      };
+      const names = states({
+        ...request,
+        direction: deposit ? "deposit" : "withdrawal",
+      }).map(([name]) => name);
+      for (const name of names) {
+        const id = `tr_seed${asset}${deposit ? "in" : "out"}${name}`.padEnd(
+          24,
+          "0",
+        );
+        const t = await create(request, noFaults(), id);
+        const change = states(t).find(([n]) => n === name)![1];
+        if (name !== "awaiting") advance(t, change, change.status);
+        if (name === "authorizing" && !deposit)
+          t.message_id = await withdrawalId(USER, await transferSalt(id));
+        made.push(t);
+      }
+    }
+  }
+  return made;
+}
+
+/** The instance of a route's gateway on Stellar, as the RPC would hand it out. */
+export function gatewayEntry(route: VaultRoute, faults: Faults) {
+  const symbol = (text: string) => xdr.ScVal.scvSymbol(text);
+  const word = (hex: string) => hex32(hex);
+  const type = keccak_256("Asset(bytes32 network,bytes token)");
+  const asset = keccak_256(
+    Buffer.concat([
+      type,
+      Buffer.from(route.network, "hex"),
+      keccak_256(Buffer.from(route.coin, "hex")),
+    ]),
+  );
+  // A struct is a map with its fields in order.
+  const config = xdr.ScVal.scvMap(
+    (
+      [
+        ["asset", word(Buffer.from(asset).toString("hex"))],
+        ["network", word(route.network)],
+        ["token", new Address(route.contracts.token).toScVal()],
+        ["vault", word(faults.other_vault ? "33".repeat(32) : route.vault)],
+      ] as const
+    ).map(([name, val]) => new xdr.ScMapEntry({ key: symbol(name), val })),
+  );
+  const contract = new Address(route.contracts.gateway).toScAddress();
+  const key = xdr.ScVal.scvLedgerKeyContractInstance();
+  const durability = xdr.ContractDataDurability.persistent;
+  const val = xdr.ScVal.scvContractInstance(
+    new xdr.ScContractInstance({
+      executable: xdr.ContractExecutable.contractExecutableStellarAsset(),
+      storage: [
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvVec([symbol("Config")]),
+          val: config,
+        }),
+      ],
+    }),
+  );
+  const data = new xdr.ContractDataEntry({
+    ext: xdr.ExtensionPoint.v0(),
+    contract,
+    key,
+    durability,
+    val,
+  });
+  return {
+    key: xdr.LedgerKey.contractData(
+      new xdr.LedgerKeyContractData({ contract, key, durability }),
+    ).toXDR("base64"),
+    xdr: xdr.LedgerEntryData.contractData(data).toXDR("base64"),
+  };
 }

@@ -1,8 +1,12 @@
 ---
-import { NETWORK } from "../lib/network.ts";
 import TransferPage from "../components/TransferPage.astro";
 import Shell from "../layouts/Shell.astro";
 ---
-<Shell title="Move tkBTC from Stellar back to Bitcoin | toketoke" desc={`Turn tkBTC on Stellar testnet back into bitcoin on ${NETWORK}. See the fee, the time and who releases the coins, and what you sign before you sign it.`} here="/" flip>
-  <TransferPage direction="withdrawal" />
+<Shell title="Withdraw from Stellar to Bitcoin, Ethereum, Solana or Starknet | toketoke" desc="Turn tkBTC, tkETH, tkSOL or tkSTRK on Stellar testnet back into the coin on its own network. See the fee, the time and what you sign before you sign it." here="/transfer/">
+  <div class="wide xf-page" id="app">
+    <div id="make"><TransferPage direction="withdrawal" /></div>
+  </div>
+  <script>
+    import "../scripts/transfer.ts";
+  </script>
 </Shell>

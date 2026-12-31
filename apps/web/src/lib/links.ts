@@ -3,12 +3,16 @@
 import { chains } from "toketoke";
 
 import { BITCOIN, LAB } from "./network.ts";
+import { explorerUrl, netOn, NETWORKS } from "./networks.ts";
 
 const HOSTS = new Set([
   "stellar.expert",
   "mempool.space",
   "varialwallet.com",
   "github.com",
+  ...NETWORKS.flatMap((n) =>
+    n.route?.explorer ? [new URL(n.route.explorer).host] : [],
+  ),
 ]);
 
 /** An internal path, or https to one of the hosts above. */
@@ -32,6 +36,8 @@ export const isHash = (hash: unknown): hash is string =>
   typeof hash === "string" && /^[0-9a-f]{64}$/.test(hash);
 
 export function txUrl(chain: string, hash: string): string | null {
+  const other = netOn(chain);
+  if (other?.route) return explorerUrl(other, "tx", hash);
   if (!isHash(hash)) return null;
   if (chain === chains.stellarTestnet)
     return `https://stellar.expert/explorer/testnet/tx/${hash}`;
@@ -43,6 +49,11 @@ export function txUrl(chain: string, hash: string): string | null {
 
 /** A transaction link the server sent, built again from what it names. */
 export function signedUrl(url: string | null): string | null {
+  for (const n of NETWORKS) {
+    const base = n.route?.explorer;
+    if (!base || !url?.startsWith(`${base}/tx/`)) continue;
+    return txUrl(n.chain, url.slice(base.length + 4).split("?")[0]!);
+  }
   const found =
     /^https:\/\/[\w.]+\/(?:explorer\/testnet|signet)\/tx\/(\w+)$/.exec(
       url ?? "",

@@ -1,113 +1,93 @@
 ---
-import { ADDRESS_PREFIX, NETWORK_LABEL } from "../lib/network.ts";
+import { NETWORK_LABEL } from "../lib/network.ts";
+import "../styles/transfer.css";
+import Mark from "./Mark.astro";
 
 interface Props {
   direction: "deposit" | "withdrawal";
 }
+// What is written here is bitcoin. The script rewrites it for another asset.
 const out = Astro.props.direction === "withdrawal";
-const [a, b] = out ? ["stellar", "out"] : ["out", "stellar"];
 const unit = out ? "tkBTC" : "BTC";
-const address = `${ADDRESS_PREFIX}q…`;
-declare const __SETTINGS__: {
-  vault: { refundAfter: number; recoverAfter: number; fresh: number; quorum: number; operators: number; cosign: number; cosigners: number; recover: number };
-};
-const v = __SETTINGS__.vault;
-const num = (n: number) => n.toLocaleString("en-US");
-// Ten minutes a block.
-const days = Math.round(v.refundAfter / 144);
 ---
-<h1 class="vh">{out ? "Take bitcoin back from Stellar" : "Move bitcoin to Stellar"}</h1>
-<form class="split stack stage" id="transfer" data-direction={Astro.props.direction} novalidate>
-  <section class={`half ${a}`}><div class="col">
-    <p class="cap soft">Leaves</p>
-    <div class="net">{out ? <img src="/marks/stellar-white.svg" alt="" width="28" height="28"><span>Stellar <small>testnet</small></span> : <img src="/marks/bitcoin.svg" alt="" width="28" height="28"><span>Bitcoin <small>{NETWORK_LABEL}</small></span>}</div>
-    <div class="amount" id="amount-box">
-      <label class="cap soft" for="amt">You send</label>
-      <div class="amt enter"><input id="amt" name="amount" placeholder="Amount" inputmode="decimal" autocomplete="off" aria-describedby="amt-note amt-limits"><span class="unit">{unit}</span></div>
-      <p class="hint" id="amt-note" role="status"></p>
+<h1 class="vh">{out ? "Withdraw from Stellar" : "Deposit to Stellar"}</h1>
+<form class="xf" id="transfer" data-direction={Astro.props.direction} novalidate>
+  <div class="card xf-main">
+    <nav class="tabs" aria-label="Direction">
+      <a class="tab" id="tab-in" href="/transfer/" aria-current={out ? undefined : "page"}>Deposit<small>to Stellar</small></a>
+      <a class="tab" id="tab-out" href="/withdraw/" aria-current={out ? "page" : undefined}>Withdraw<small id="tab-out-to">to Bitcoin</small></a>
+    </nav>
+    <div class="picker" id="picker">
+      <button type="button" class="asset-button" id="asset" aria-expanded="false" aria-controls="assets">
+        <span id="asset-mark"><Mark name="btc" on={out ? "stellar" : undefined} /></span>
+        <span class="vh">Asset:</span>
+        <span class="sym btc" id="asset-sym">{unit}</span>
+        <span class="pick-on" id="asset-on">on {out ? "Stellar testnet" : `Bitcoin ${NETWORK_LABEL}`}</span>
+        <svg class="i pick-arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" /></svg>
+      </button>
+      <ul class="options" id="assets" aria-label="Choose an asset" hidden></ul>
+    </div>
+    <div class="field amount-field" id="amount-box">
+      <label for="amt">You send</label>
+      <div class="box">
+        <input id="amt" name="amount" placeholder="0.00" inputmode="decimal" autocomplete="off" aria-describedby="amt-note amt-limits">
+        <span class="unit" id="amt-unit">{unit}</span>
+      </div>
+      <p class="hint problem" id="amt-note" role="status"></p>
       <p class="hint soft" id="amt-limits">Reading the limits…</p>
     </div>
-    {out ? (
+    {out && (
       <div class="field">
         <p class="lab">From your account</p>
         <div id="sender"><button type="button" class="btn slim line mt-s" id="use-wallet">Connect your Stellar wallet</button></div>
-        <p class="hint soft">The bridge takes the tkBTC first and pays the bitcoin after.</p>
-        <p class="hint soft">Signing needs the <a href="https://varialwallet.com/" rel="noreferrer">Varial</a> wallet, formerly Freighter. To switch it to testnet, open it, click your account at the top, then Settings and Network, and pick Test Net.</p>
+        <p class="hint soft">Signing needs the <a href="https://varialwallet.com/" rel="noreferrer">Varial</a> wallet, formerly Freighter, set to Test Net.</p>
       </div>
-    ) : (
+    )}
+    <div class="field" id="to-field">
+      <label for="to" id="to-label">{out ? "Recipient on Bitcoin" : "Recipient on Stellar"}</label>
+      <div class="box mono"><input id="to" name="recipient" placeholder={out ? "tb1q…" : "G… or C…"} autocomplete="off" spellcheck="false" aria-describedby="to-note"></div>
+      <div id="to-note">
+        <div aria-live="polite" id="to-check"></div>
+        {!out && <p class="hint soft"><button type="button" class="copy" id="use-wallet">Use my wallet's account</button> (<a href="https://varialwallet.com/" rel="noreferrer">Varial</a>, set to Test Net)</p>}
+      </div>
+    </div>
+    {!out && (
       <div class="field" id="back-field">
         <label for="back">Your own Bitcoin address, for the way back</label>
-        <div class="box mono"><input id="back" name="refund" placeholder={address} autocomplete="off" spellcheck="false" aria-describedby="back-note"></div>
+        <div class="box mono"><input id="back" name="refund" placeholder="tb1q…" autocomplete="off" spellcheck="false" aria-describedby="back-note"></div>
         <div id="back-note">
           <div aria-live="polite" id="back-check"></div>
-          <p class="hint soft">Not an address at an exchange: there, the key is not yours. <button type="button" class="copy small" id="make-key">I have no Bitcoin wallet: make a rescue key</button></p>
+          <p class="hint soft">Not an address at an exchange: there, the key is not yours. <button type="button" class="copy" id="make-key">I have no Bitcoin wallet: make a rescue key</button></p>
         </div>
         <div id="rescue"></div>
       </div>
     )}
-  </div></section>
-  <section class={`half ${b}`}><div class="col">
-    <p class="cap soft">Arrives</p>
-    <div class="net">{out ? <img src="/marks/bitcoin.svg" alt="" width="28" height="28"><span>Bitcoin <small>{NETWORK_LABEL}</small></span> : <img src="/marks/stellar-white.svg" alt="" width="28" height="28"><span>Stellar <small>testnet</small></span>}</div>
-    <div class="amount">
-      <p class="cap soft">Recipient gets</p>
-      <div id="gets" aria-live="polite"></div>
-      <p class="hint soft" id="gets-note">Enter an amount to see the fee and what arrives.</p>
-    </div>
-    <div class="field" id="to-field">
-      <label for="to">{out ? "Recipient on Bitcoin" : "Recipient on Stellar"}</label>
-      <div class="box mono"><input id="to" name="recipient" placeholder={out ? address : "G… or C…"} autocomplete="off" spellcheck="false" aria-describedby="to-note"></div>
-      <div id="to-note">
-        <div aria-live="polite" id="to-check"></div>
-        {!out && <p class="hint soft"><button type="button" class="copy small" id="use-wallet">Use my wallet's account</button></p>}
-        {!out && <p class="hint soft">Using your wallet here needs the <a href="https://varialwallet.com/" rel="noreferrer">Varial</a> wallet, formerly Freighter. To switch it to testnet, open it, click your account at the top, then Settings and Network, and pick Test Net.</p>}
-      </div>
-    </div>
-    <div id="server-warning" role="alert"></div>
-    <button type="submit" class="btn full go" id="go">{out ? "Check and continue" : "Get a deposit address"}</button>
-    <div id="form-problem" role="alert"></div>
-    <p class="hint soft" id="go-note">{out ? "Nothing moves yet. You see what you sign before you sign it." : "Nothing moves until you send bitcoin to the address."}</p>
-  </div></section>
-  <a class={`swap${out ? " flip" : ""}`} href={out ? "/" : "/withdraw/"} aria-label={out ? "Turn around: from Bitcoin to Stellar" : "Turn around: from Stellar to Bitcoin"}><svg viewBox="0 0 56 56" aria-hidden="true"><path class="a" d="M0 0h28v56H0z"/><path class="b" d="M28 0h28v56H28z"/><path class="c" d="M23 21H10m5.5-5.5L10 21l5.5 5.5"/><path class="d" d="M33 35h13m-5.5-5.5L46 35l-5.5 5.5"/></svg></a>
-</form>
-<div class="split stack foil">
-  <section class={`half ${a}`}><div class="col"><h2 class="h3">What it costs</h2><div id="costs"><p class="soft small">Reading the fee…</p></div></div></section>
-  <section class={`half ${b}`}><div class="col"><h2 class="h3">What you rely on</h2><div id="relies"><p class="soft small">Reading the route…</p></div></div></section>
-</div>
-<section class="closed out"><div class="wide">
-  <div class="two">
-    <div>
-      <h2>Two groups must agree to move the BTC</h2>
-      <p class="prose">While your tkBTC is on Stellar, the bitcoin behind it sits at a Bitcoin address with two locks: any {v.quorum} of {v.operators} operators, and any {v.cosign} of {v.cosigners} co-signers. You trust that the two groups will not collude, and that neither goes silent.</p>
-      <p class="mt-s"><a href="/transparency/">See the reserve and the keys</a></p>
-    </div>
-    <dl class="rows">
-      <dt>If {v.operators - v.quorum + 1} operators or {v.cosigners - v.cosign + 1} co-signers are offline</dt><dd>Withdrawals wait</dd>
-      <dt>If both groups are compromised</dt><dd>The BTC can be stolen</dd>
-      <dt>If they disappear for about six months</dt><dd>A third group can return it</dd>
-      <dt>Who runs them today</dt><dd>One party runs all of them</dd>
-      <dt class="sum">So on this test network you trust</dt><dd class="sum">that one party</dd>
+    <dl class="rows terms">
+      <dt>You receive</dt><dd><span id="gets" aria-live="polite"></span><span class="soft" id="gets-note">enter an amount</span></dd>
+      <dt>Fee</dt><dd id="fee">…</dd>
+      <dt>Minimum</dt><dd id="min">…</dd>
+      <dt>Usual time</dt><dd id="time">…</dd>
     </dl>
   </div>
-</div></section>
-<section class="closed out"><div class="wide">
-  <h2>When something goes wrong</h2>
-  <div class="facts mt">
-    {out ? (
-      <>
-        <div><h3>Withdrawals are stopped</h3><p>Someone who watches the bridge can stop payouts for 24 hours. Until a withdrawal is approved, you take your tkBTC back alone, whatever is stopped.</p></div>
-        <div><h3>Signers are missing</h3><p>Once approved, the bitcoin is owed to you. That stays written on Stellar, with the exact payment, until it is paid.</p></div>
-        <div><h3>The address was not yours</h3><p>We can tell that an address is valid, not whose it is. Once paid, nobody can call it back. Check it twice.</p></div>
-      </>
-    ) : (
-      <>
-        <div><h3>The recipient cannot receive tkBTC yet</h3><p>Your bitcoin waits at the deposit address. It is credited once the owner adds tkBTC, while the deposit is under {num(v.fresh)} blocks old.</p></div>
-        <div><h3>Bitcoin is slow</h3><p>The transfer waits, and its page shows each confirmation. You can close it and come back with the same link.</p></div>
-        <div><h3>toketoke disappears</h3><p>After {num(v.refundAfter)} blocks, about {days} days, the key of your return address takes back a deposit that was never moved. That is written into the deposit address.</p></div>
-      </>
-    )}
+  <div class="xf-side">
+    <section class="card" aria-labelledby="next-title">
+      <h2 class="label" id="next-title">What happens next</h2>
+      <ol class="next" id="next"></ol>
+    </section>
+    <div id="server-warning" role="alert"></div>
+    <button type="submit" class="btn full" id="go">{out ? "Check and continue" : "Get a deposit address"}</button>
+    <div id="form-problem" role="alert"></div>
+    <p class="hint soft" id="go-note">{out ? "Nothing moves yet. You see what you sign before you sign it." : "Nothing moves until you send coins to the address."}</p>
   </div>
-</div></section>
-<script>
-  import "../scripts/transfer.ts";
-</script>
+</form>
+<div class="xf-more">
+  <section class="card">
+    <h2 class="h3">What you rely on</h2>
+    <div id="relies"><p class="soft small">Reading the route…</p></div>
+    <p class="small mt-s"><a href="/transparency/">See the reserve and the keys</a></p>
+  </section>
+  <section class="card">
+    <h2 class="h3">When something goes wrong</h2>
+    <div id="wrong" class="wrong-list"></div>
+  </section>
+</div>

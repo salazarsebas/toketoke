@@ -93,8 +93,8 @@ const account = await (async () => {
     await varial(page, {}, key);
     return key.publicKey();
   }
-  await page.goto("/");
-  await page.getByRole("button", { name: "Connect a wallet" }).click();
+  await page.goto("/transfer/");
+  await page.getByRole("button", { name: "Connect wallet" }).click();
   const connected = await page.waitForFunction(() =>
     sessionStorage.getItem("toketoke.wallet"),
   );
@@ -136,7 +136,7 @@ async function follow(page: Page): Promise<void> {
 }
 
 async function deposit(): Promise<boolean> {
-  await page.goto("/");
+  await page.goto("/transfer/");
   await expect(page.locator("#amt-limits")).toContainText("per transfer");
   const lab = (await page.locator(".lab-line").count()) > 0;
   await page.getByLabel("You send").fill(AMOUNT);

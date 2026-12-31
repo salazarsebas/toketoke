@@ -1,9 +1,11 @@
 // Pieces that more than one page shows.
-import { chains, type Transfer } from "toketoke";
+import type { Transfer } from "toketoke";
 
 import { type Child, h } from "./dom.ts";
-import { fixed, short, when } from "./format.ts";
-import { BITCOIN, BITCOIN_NAME, LAB } from "./network.ts";
+import { short, when } from "./format.ts";
+import { mark } from "./marks.ts";
+import { LAB } from "./network.ts";
+import { chainName, coins, type Net, net } from "./networks.ts";
 import { describe } from "./states.ts";
 
 export function table(
@@ -13,7 +15,7 @@ export function table(
 ): HTMLElement {
   return h(
     "table",
-    { class: "ledger stacks mt", role: "table", "aria-label": label },
+    { class: "table stacks", role: "table", "aria-label": label },
     h(
       "thead",
       { role: "rowgroup" },
@@ -45,23 +47,54 @@ export function table(
   );
 }
 
+export const symbol = (n: Net | undefined, text = n?.symbol) =>
+  h("span", { class: `sym ${n?.id ?? ""}` }, text ?? "unknown");
+
+/** The mark and name of an asset, with Stellar's badge for its token. */
+export const coin = (n: Net, onStellar = false) =>
+  h(
+    "span",
+    { class: "coin" },
+    mark(n.id, onStellar ? "stellar" : undefined),
+    symbol(n, onStellar ? n.token : n.symbol),
+  );
+
+/** "Bitcoin signet to Stellar", or the other way round. */
+export const way = (
+  t: Pick<Transfer, "direction" | "asset">,
+): [string, string] => {
+  const other = net(t.asset)?.chainName ?? "unknown chain";
+  return t.direction === "deposit" ? [other, "Stellar"] : ["Stellar", other];
+};
+
+export const amountOf = (t: Transfer): string => {
+  const n = net(t.asset);
+  const sent = t.amounts.sent;
+  if (!sent || !n) return "not seen yet";
+  return `${coins(sent)} ${t.direction === "deposit" ? n.symbol : n.token}`;
+};
+
 export function transfers(list: Transfer[], empty: string): Child {
   if (!list.length) return h("p", { class: "soft mt" }, empty);
   return table(
     "Transfers",
-    ["Transfer", "Direction", "State", "Amount", "Last change"],
+    ["Transfer", "From and to", "State", "Amount", "Last change"],
     list.map((t) => {
-      const incoming = t.direction === "deposit";
-      const sent = t.amounts.sent;
+      const n = net(t.asset);
       return [
         h(
           "a",
           { href: `/transfer/?id=${encodeURIComponent(t.id)}`, class: "mono" },
           short(t.id, 8),
         ),
-        incoming ? "Bitcoin to Stellar" : "Stellar to Bitcoin",
+        h(
+          "span",
+          { class: "coin" },
+          n ? mark(n.id) : null,
+          way(t).join(" to "),
+        ),
         describe(t).title,
-        sent ? `${fixed(sent)} ${incoming ? "BTC" : "tkBTC"}` : "not seen yet",
+        h("span", { class: "mono" }, amountOf(t)),
         when(t.updated_at),
       ];
     }),
@@ -76,9 +109,4 @@ export const explorer = {
     LAB ? null : `https://mempool.space/signet/address/${address}`,
 };
 
-export const chainLabel = (chain: string) =>
-  chain === BITCOIN
-    ? BITCOIN_NAME
-    : chain === chains.stellarTestnet
-      ? "Stellar testnet"
-      : "unknown chain";
+export const chainLabel = chainName;

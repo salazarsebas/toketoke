@@ -8,7 +8,7 @@
     "dev": "astro dev",
     "build": "astro build",
     "build:mock": "MOCK_BUILD=1 astro build",
-    "mock": "bun run build:mock && bun mock/server.ts",
+    "mock": "bun run build:mock && bun mock/server.ts 8788 seed",
     "typecheck": "tsc --noEmit",
     "test": "bun test test",
     "test:browser": "bun run build:mock && playwright test && PUBLIC_BITCOIN_NETWORK=regtest bun run build:mock && PUBLIC_BITCOIN_NETWORK=regtest playwright test",

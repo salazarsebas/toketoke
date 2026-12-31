@@ -1,0 +1,6 @@
+---
+import { type MarkName, markText } from "../lib/marks.ts";
+
+const { name, on } = Astro.props as { name: MarkName; on?: MarkName };
+---
+<Fragment set:html={markText(name, on)} />

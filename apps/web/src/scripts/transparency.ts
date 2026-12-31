@@ -1,4 +1,4 @@
-import { outputScript, readVault } from "toketoke";
+import { outputScript, readVault, type Reserve } from "toketoke";
 
 import { api } from "../lib/api.ts";
 import { settings } from "../lib/config.ts";
@@ -7,8 +7,9 @@ import { count } from "../lib/format.ts";
 import { live, unavailable } from "../lib/live.ts";
 import { keysDiffer, members } from "../lib/members.ts";
 import { LAB, NETWORK } from "../lib/network.ts";
-import { reserveView } from "../lib/reserve.ts";
-import { DISAGREES } from "../lib/token.ts";
+import { coins, type Net, NETWORKS } from "../lib/networks.ts";
+import { reserveView, verdict } from "../lib/reserve.ts";
+import { disagreesText } from "../lib/token.ts";
 import { explorer, table } from "../lib/views.ts";
 
 const { bridge, rpc, contracts, vault, recoveryKeys } = settings();
@@ -24,55 +25,93 @@ const addresses = (list: string[]) =>
     }
   });
 
+for (const button of document.querySelectorAll<HTMLButtonElement>(
+  "[data-pick]",
+))
+  button.addEventListener("click", () => {
+    for (const other of document.querySelectorAll<HTMLElement>("[data-pick]"))
+      other.setAttribute("aria-pressed", String(other === button));
+    for (const panel of document.querySelectorAll<HTMLElement>("[data-panel]"))
+      panel.hidden = panel.dataset.panel !== button.dataset.pick;
+  });
+
+/** The row of one network in the list, and the figures in its details. */
+function show(n: Net, r: Reserve | undefined): void {
+  const row = document.querySelector(`tr[data-asset="${n.id}"]`)!;
+  const says = r ? verdict(r) : "unknown";
+  row.querySelector(".held")!.textContent = r
+    ? `${coins(r.locked.amount)} ${n.symbol}`
+    : "unavailable";
+  row.querySelector(".issued")!.textContent = r
+    ? `${coins(r.issued.amount)} ${n.token}`
+    : "unavailable";
+  const badge = row.querySelector(".verdict")!;
+  badge.textContent =
+    says === "covered" ? "Covered" : says === "short" ? "Short" : "Unknown";
+  badge.className = `badge verdict ${says === "covered" ? "ok" : says === "short" ? "bad" : "warn"}`;
+  fill(
+    document.querySelector(`[data-panel="${n.id}"] .figures-of`)!,
+    r
+      ? [
+          n.contract && r.issued.contract !== n.contract
+            ? note("bad", "stop", h("p", {}, disagreesText(n.token)))
+            : null,
+          reserveView(r),
+        ]
+      : h("p", { class: "soft" }, "The server lists no reserve for it."),
+  );
+}
+
+function bitcoin(r: Reserve): void {
+  const found = addresses(r.locked.addresses);
+  fill(
+    byId("addresses"),
+    h(
+      "p",
+      { class: "prose mt-s" },
+      LAB
+        ? "Add up the unspent coins at these addresses with the lab's own node."
+        : "Add up the unspent coins at these addresses with any signet node or explorer.",
+    ),
+    found.length
+      ? table(
+          "Reserve addresses",
+          LAB ? ["Address"] : ["Address", "Explorer"],
+          found.map((a) => [
+            [h("span", { class: "mono break" }, a), " ", copyButton(a, "Copy")],
+            ...(LAB ? [] : [link(explorer.bitcoin(a), "See the coins")]),
+          ]),
+        )
+      : h(
+          "p",
+          { class: "soft mt-s" },
+          "The API lists no reserve address right now.",
+        ),
+    contract
+      ? h(
+          "p",
+          { class: "mt-s" },
+          link(
+            explorer.stellar("contract", contract),
+            "The token contract on Stellar",
+          ),
+        )
+      : null,
+  );
+}
+
 live(
   () => api().listReserves(),
   (reading) => {
-    fill(
-      byId("reserve"),
-      unavailable(reading, "The reserve is"),
-      (reading.value ?? []).map((r) => [
-        reserveView(r),
-        h("h2", { class: "mt" }, "Where the coins are"),
-        h(
-          "p",
-          { class: "prose" },
-          LAB
-            ? "Add up the unspent coins at these addresses with the lab's own node."
-            : "Add up the unspent coins at these addresses with any signet node or explorer.",
-        ),
-        addresses(r.locked.addresses).length
-          ? table(
-              "Reserve addresses",
-              LAB ? ["Address"] : ["Address", "Explorer"],
-              addresses(r.locked.addresses).map((a) => [
-                [
-                  h("span", { class: "mono break" }, a),
-                  " ",
-                  copyButton(a, "Copy"),
-                ],
-                ...(LAB ? [] : [link(explorer.bitcoin(a), "See the coins")]),
-              ]),
-            )
-          : h(
-              "p",
-              { class: "soft mt-s" },
-              "The API lists no reserve address right now.",
-            ),
-        contract
-          ? h(
-              "p",
-              { class: "mt-s" },
-              link(
-                explorer.stellar("contract", contract),
-                "The token contract on Stellar",
-              ),
-            )
-          : null,
-        contract && r.issued.contract !== contract
-          ? note("bad", "stop", h("p", {}, DISAGREES))
-          : null,
-      ]),
-    );
+    fill(byId("stale"), unavailable(reading, "The reserves are"));
+    if (!reading.value) return;
+    for (const n of NETWORKS)
+      show(
+        n,
+        reading.value.find((r) => r.asset === n.id),
+      );
+    const own = reading.value.find((r) => r.asset === "btc");
+    if (own) bitcoin(own);
   },
   30_000,
 );

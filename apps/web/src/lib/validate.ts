@@ -2,11 +2,13 @@ import {
   type Amount,
   type BitcoinNetwork,
   outputScript,
+  parseAddress,
   parseAmount,
 } from "toketoke";
 
-import { fixed } from "./format.ts";
+import { rescale } from "./format.ts";
 import { NETWORK } from "./network.ts";
+import { coins } from "./networks.ts";
 
 export interface Limits {
   status: "open" | "paused";
@@ -30,18 +32,22 @@ export function readAmount(
   }
   if (amount.units <= 0n) return "Enter an amount above zero.";
   if (!limits) return amount;
-  if (amount.units < limits.minimum.units)
-    return `The smallest transfer is ${fixed(limits.minimum)} ${unit}.`;
-  if (amount.units > limits.maximum.units)
-    return `The largest transfer is ${fixed(limits.maximum)} ${unit}.`;
-  if (limits.status === "open" && amount.units > limits.available.units)
-    return `The limits leave ${fixed(limits.available)} ${unit} right now. Send less, or wait.`;
+  // The limits are in the decimals of the chain, which can be more than a person types.
+  const { units } = rescale(amount, limits.minimum.decimals);
+  if (units < limits.minimum.units)
+    return `The smallest transfer is ${coins(limits.minimum)} ${unit}.`;
+  if (units > limits.maximum.units)
+    return `The largest transfer is ${coins(limits.maximum)} ${unit}.`;
+  if (limits.status === "open" && units > limits.available.units)
+    return `The limits leave ${coins(limits.available)} ${unit} right now. Send less, or wait.`;
   return amount;
 }
 
-/** A Stellar secret, a Bitcoin private key or a recovery phrase. Never to be kept or sent. */
+/** A Stellar secret, a private key or a recovery phrase. Never to be kept or sent. */
 export const looksSecret = (v: string): boolean =>
   /^S[A-Z2-7]{55}$/.test(v) ||
+  // A Solana key pair. An Ethereum key looks like a Starknet address and cannot be told apart.
+  /^[1-9A-HJ-NP-Za-km-z]{86,88}$/.test(v) ||
   /^([59][1-9A-HJ-NP-Za-km-z]{50}|[KLc][1-9A-HJ-NP-Za-km-z]{51})$/.test(v) ||
   v.split(/\s+/).length > 11;
 
@@ -105,4 +111,45 @@ export function bitcoinProblem(
   )
     return `The way back needs an ordinary address of one key: lower case, starts with ${prefix}q, ${prefix.length + 39} characters.`;
   return "";
+}
+
+const SHAPES = {
+  ethereum: {
+    shape: /^0x[0-9a-fA-F]{40}$/,
+    wrong: "An Ethereum address is 0x and 40 characters of 0 to 9 and a to f.",
+    typo: "This address has a typing mistake: its capital letters do not add up.",
+  },
+  solana: {
+    shape: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/,
+    wrong:
+      "A Solana address is 32 to 44 letters and digits, without 0, O, I and l.",
+    typo: "This is not a Solana address: it does not stand for 32 bytes.",
+  },
+  starknet: {
+    shape: /^0x[0-9a-fA-F]{50,64}$/,
+    wrong:
+      "A Starknet address is 0x and up to 64 characters of 0 to 9 and a to f.",
+    typo: "No Starknet address is this large.",
+  },
+} as const;
+
+/** The recipient of a withdrawal to a network with a vault. */
+export async function vaultProblem(
+  route: { kind: keyof typeof SHAPES; chain: string; vault: string },
+  v: string,
+): Promise<string> {
+  const { shape, wrong, typo } = SHAPES[route.kind];
+  if (/^[GC][A-Z2-7]{55}$/.test(v))
+    return "This is a Stellar address. Enter the address on the other network.";
+  if (!shape.test(v)) return wrong;
+  let word: Uint8Array;
+  try {
+    word = await parseAddress(route.chain, v);
+  } catch {
+    return /^0x0+$/.test(v) ? "Nothing can be paid to the zero address." : typo;
+  }
+  const hex = Array.from(word, (b) => b.toString(16).padStart(2, "0")).join("");
+  return hex === route.vault
+    ? "This is the vault itself. Enter your own address."
+    : "";
 }
