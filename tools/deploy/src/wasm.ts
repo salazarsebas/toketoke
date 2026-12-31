@@ -12,6 +12,8 @@ export const CONTRACTS = [
   "bridge",
 ] as const;
 export type ContractName = (typeof CONTRACTS)[number];
+/** The files of one build. A gateway is only deployed for a vault on another network. */
+export type Files = Record<ContractName | "gateway", Wasm>;
 
 export interface Wasm {
   code: Buffer;
@@ -45,8 +47,8 @@ export async function build(repository: string): Promise<string> {
   return join(target, "wasm32v1-none/release");
 }
 
-export function load(directory: string): Record<ContractName, Wasm> {
-  const read = (name: ContractName): Wasm => {
+export function load(directory: string): Files {
+  const read = (name: keyof Files): Wasm => {
     const code = readFileSync(join(directory, `${name}.wasm`));
     const spec = contract.Spec.fromWasm(code);
     return {
@@ -57,20 +59,21 @@ export function load(directory: string): Record<ContractName, Wasm> {
     };
   };
   return Object.fromEntries(
-    CONTRACTS.map((name) => [name, read(name)]),
-  ) as Record<ContractName, Wasm>;
+    [...CONTRACTS, "gateway" as const].map((name) => [name, read(name)]),
+  ) as Files;
 }
 
 /**
  * What goes to the public network has to be what everybody can build again from
  * the source: the files that contracts/hashes.txt records and CI compares.
  */
-export function checkRecorded(
-  wasm: Record<ContractName, Pick<Wasm, "hash">>,
+export function checkRecorded<Name extends string = ContractName>(
+  wasm: Record<Name, Pick<Wasm, "hash">>,
   hashes: string,
+  names: readonly Name[] = CONTRACTS as readonly string[] as readonly Name[],
 ): void {
   const recorded = new Set(hashes.split("\n").map((line) => line.trim()));
-  for (const name of CONTRACTS) {
+  for (const name of names) {
     if (!recorded.has(`${wasm[name].hash.toString("hex")}  ${name}.wasm`)) {
       throw new Error(
         `${name}.wasm is not the file that contracts/hashes.txt records. Build the files with ci/build-contracts.sh --out <dir>`,

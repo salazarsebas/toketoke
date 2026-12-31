@@ -19,8 +19,8 @@ use toketoke_chains::{
 };
 
 use crate::{
-    Identity, Journal, Ledger, Policy, Refusal, clock, depth, journal::Attested, journal::Entry,
-    transaction, unreachable,
+    Identity, Journal, Ledger, Policy, Refusal, Role, clock, depth, journal::Attested,
+    journal::Entry, transaction, unreachable,
 };
 
 /// Attestations made in the same half day are identical, and last 12 to 24 hours.
@@ -289,9 +289,11 @@ pub fn sign(
     facts: &Facts,
     now: u64,
 ) -> Result<Signature, Refusal> {
+    // Co-signers have an attestation key too, and no Bitcoin deposit is theirs to attest.
     let key = identity
         .attestation
         .as_ref()
+        .filter(|_| identity.role == Role::Operator)
         .ok_or(Refusal::NotMyKey("operators"))?;
     let public = key.verifying_key().to_bytes();
     if !facts.guardian_keys.contains(&public)

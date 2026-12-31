@@ -1,0 +1,23 @@
+[package]
+name = "toketoke_vault"
+version = "0.0.0"
+edition = "2024_07"
+publish = false
+cairo-version = "=2.22.0"
+
+[dependencies]
+starknet = "=2.22.0"
+
+[dev-dependencies]
+assert_macros = "=2.22.0"
+snforge_std = "=0.65.0"
+
+[[target.starknet-contract]]
+sierra = true
+casm = true
+
+[scripts]
+test = "snforge test"
+
+[tool.scarb]
+allow-prebuilt-plugins = ["snforge_std"]

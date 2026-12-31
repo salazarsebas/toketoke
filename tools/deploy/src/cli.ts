@@ -12,7 +12,7 @@ import { bitcoind, esplora } from "./bitcoin.ts";
 import { ENVIRONMENTS } from "./config.ts";
 import { deploy } from "./deploy.ts";
 import { Chain } from "./stellar.ts";
-import { build, checkRecorded, load } from "./wasm.ts";
+import { build, checkRecorded, CONTRACTS, load } from "./wasm.ts";
 
 const repository = resolve(import.meta.dir, "../../..");
 const { values, positionals } = parseArgs({
@@ -57,7 +57,11 @@ const bitcoin =
 const wasm = load(values["wasm-dir"] ?? (await build(repository)));
 if (name === "testnet") {
   const hashes = join(repository, "contracts/hashes.txt");
-  checkRecorded(wasm, readFileSync(hashes, "utf8"));
+  checkRecorded<keyof typeof wasm>(
+    wasm,
+    readFileSync(hashes, "utf8"),
+    environment.routes.length ? [...CONTRACTS, "gateway"] : CONTRACTS,
+  );
 }
 
 await deploy({

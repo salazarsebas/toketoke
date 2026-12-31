@@ -9,7 +9,125 @@ export interface Environment {
   /** Blocks between the tip and the checkpoint. */
   checkpointDepth: number;
   esplora: string[];
+  /** Vaults on other networks, those whose node is named. */
+  routes: RouteSettings[];
 }
+
+export type Kind = "ethereum" | "solana" | "starknet";
+
+/** A vault on another network and the token that stands for its coin. */
+export interface RouteSettings {
+  asset: "eth" | "sol" | "strk";
+  kind: Kind;
+  name: string;
+  symbol: string;
+  decimals: number;
+  chainName: string;
+  explorer: string | null;
+  /** The highest address that exists there. */
+  lastAddress: bigint;
+  rules: RouteRules;
+  rpc: string;
+}
+
+/** Settings of a vault and its gateway, in units of the token. */
+export interface RouteRules {
+  /** Smallest deposit and smallest withdrawal. */
+  minimum: bigint;
+  maximum: bigint;
+  burst: bigint;
+  per_day: bigint;
+  fee_min: bigint;
+  fee_ppm: bigint;
+}
+
+/** One transfer takes at most a quarter of the bucket, so that others before it do not make it wait. */
+const rules = (
+  minimum: bigint,
+  burst: bigint,
+  per_day: bigint,
+  fee_min: bigint,
+): RouteRules => ({
+  minimum,
+  maximum: burst / 4n,
+  burst,
+  per_day,
+  fee_min,
+  fee_ppm: 1000n,
+});
+
+export const NETWORKS = [
+  {
+    asset: "eth",
+    kind: "ethereum",
+    name: "Ether",
+    symbol: "ETH",
+    decimals: 18,
+    testnet: ["Ethereum Sepolia", "https://sepolia.etherscan.io"],
+    local: "Local Ethereum",
+    lastAddress: 2n ** 160n - 1n,
+    rules: rules(10_000n, 10_000_000n, 100_000_000n, 1000n),
+  },
+  {
+    asset: "sol",
+    kind: "solana",
+    name: "Solana",
+    symbol: "SOL",
+    decimals: 9,
+    testnet: ["Solana Devnet", "https://explorer.solana.com"],
+    local: "Local Solana",
+    lastAddress: 2n ** 256n - 1n,
+    rules: rules(100_000n, 500_000_000n, 5_000_000_000n, 25_000n),
+  },
+  {
+    asset: "strk",
+    kind: "starknet",
+    name: "Starknet Token",
+    symbol: "STRK",
+    decimals: 18,
+    testnet: ["Starknet Sepolia", "https://sepolia.voyager.online"],
+    local: "Local Starknet",
+    // Addresses are below 2^251 - 256, which is less than the field has.
+    lastAddress: 2n ** 251n - 257n,
+    rules: rules(
+      100_000_000n,
+      1_000_000_000_000n,
+      10_000_000_000_000n,
+      5_000_000n,
+    ),
+  },
+] as const;
+
+/**
+ * What no contract can check by itself, because the numbers sit in a vault, a gateway and
+ * an issuer: with others, coins or tokens could get stuck.
+ */
+export function checkRules(rules: RouteRules, lastAddress: bigint): void {
+  const { minimum, maximum, burst, per_day, fee_min, fee_ppm } = rules;
+  const holds =
+    fee_min > 0n &&
+    minimum > fee_min &&
+    fee_ppm >= 0n &&
+    fee_ppm < 1_000_000n &&
+    // A vault splits what is above the maximum, and no part may be below the minimum.
+    maximum >= 2n * minimum &&
+    maximum <= burst &&
+    per_day > 0n &&
+    burst < 2n ** 63n &&
+    per_day < 2n ** 63n &&
+    lastAddress < 2n ** 256n;
+  if (!holds) throw new Error("the rules of a route do not fit together");
+}
+
+/** A network is deployed to if `<SYMBOL>_RPC_URL` names a node of it. */
+const routes = (environment: "lab" | "testnet"): RouteSettings[] =>
+  NETWORKS.flatMap(({ testnet, local, ...network }) => {
+    const rpc = process.env[`${network.symbol}_RPC_URL`];
+    if (!rpc) return [];
+    const [chainName, explorer] =
+      environment === "lab" ? [local, null] : testnet;
+    return [{ ...network, chainName, explorer, rpc }];
+  });
 
 const reversed = (hex: string) =>
   Buffer.from(hex, "hex").reverse().toString("hex");
@@ -27,6 +145,7 @@ export const ENVIRONMENTS: Record<Environment["name"], Environment> = {
     ),
     checkpointDepth: 0,
     esplora: [],
+    routes: routes("lab"),
   },
   testnet: {
     name: "testnet",
@@ -43,6 +162,7 @@ export const ENVIRONMENTS: Record<Environment["name"], Environment> = {
       "https://mempool.space/signet/api",
       "https://blockstream.info/signet/api",
     ],
+    routes: routes("testnet"),
   },
 };
 

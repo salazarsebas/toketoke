@@ -12,7 +12,7 @@ use std::{
 const TESTNET: &str = "Test SDF Network ; September 2015";
 const SIGNET: &str = "00000008819873e925422c1ff0f99f7cc9bbb232af63a077a480a3633bee1ef6";
 
-/// Starts a co-signer whose four sources are one server. It hangs up on the first caller.
+/// Starts two co-signers whose four sources are one server. It hangs up on the first caller.
 fn start(name: &str, passphrase: &'static str) -> Child {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -35,7 +35,7 @@ fn start(name: &str, passphrase: &'static str) -> Child {
 
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     std::fs::create_dir_all(&dir).unwrap();
-    let (config, identity) = (dir.join("guardian.json"), dir.join("cosigner.json"));
+    let config = dir.join("guardian.json");
     let urls = [
         format!("http://127.0.0.1:{port}"),
         format!("http://localhost:{port}"),
@@ -49,14 +49,25 @@ fn start(name: &str, passphrase: &'static str) -> Child {
         "state_dir": dir,
     });
     std::fs::write(&config, settings.to_string()).unwrap();
-    let key = serde_json::json!({ "role": "cosigner", "bitcoin_key": "01".repeat(32) });
-    std::fs::write(&identity, key.to_string()).unwrap();
-    std::fs::set_permissions(&identity, PermissionsExt::from_mode(0o600)).unwrap();
-    Command::new(env!("CARGO_BIN_EXE_toketoke-guardian"))
-        .arg("--config")
-        .arg(config)
-        .arg("--identity")
-        .arg(identity)
+    // As the deployment tool wrote these files before there were vaults on other networks, and as it does now.
+    let identities = [
+        serde_json::json!({ "role": "cosigner", "bitcoin_key": "01".repeat(32) }),
+        serde_json::json!({
+            "role": "cosigner",
+            "bitcoin_key": "02".repeat(32),
+            "attestation_key": "03".repeat(32),
+            "message_key": "04".repeat(32),
+        }),
+    ];
+    let mut command = Command::new(env!("CARGO_BIN_EXE_toketoke-guardian"));
+    command.arg("--config").arg(config);
+    for (n, keys) in identities.iter().enumerate() {
+        let path = dir.join(format!("cosigner-{n}.json"));
+        std::fs::write(&path, keys.to_string()).unwrap();
+        std::fs::set_permissions(&path, PermissionsExt::from_mode(0o600)).unwrap();
+        command.arg("--identity").arg(path);
+    }
+    command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -71,7 +82,7 @@ fn it_waits_for_a_server_that_does_not_answer_yet() {
     output.read_line(&mut line).unwrap();
     guardian.kill().unwrap();
     guardian.wait().unwrap();
-    assert!(line.ends_with("with 1 keys\n"), "{line:?}");
+    assert!(line.ends_with("with 2 keys\n"), "{line:?}");
 }
 
 #[test]

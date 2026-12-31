@@ -1,6 +1,6 @@
 # Decisions
 
-One record per decision: the context, what was decided, what else was possible, what it costs and what would make us change it. The numbers come from the [experiments](../experiments/README.md). "Test networks" means Bitcoin signet and Stellar testnet.
+One record per decision: the context, what was decided, what else was possible, what it costs and what would make us change it. The numbers come from the [experiments](../experiments/README.md). "Test networks" means Bitcoin signet and Stellar testnet. Records 0001 to 0012 are about the Bitcoin route.
 
 | No. | Decision |
 | --- | --- |
@@ -16,3 +16,4 @@ One record per decision: the context, what was decided, what else was possible, 
 | [0010](0010-rust.md) | Rust for contracts, guardians and server |
 | [0011](0011-postgresql-no-cache.md) | PostgreSQL and no cache |
 | [0012](0012-one-small-server.md) | One small server |
+| [0013](0013-vaults-that-believe-two-groups.md) | Vaults for Ethereum, Solana and Starknet, and Stellar believes both groups |

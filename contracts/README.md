@@ -1,14 +1,29 @@
 # Contracts
 
-Four contracts on Stellar. None of them can be upgraded and none has an administrator. A new version is a new deployment.
+Five contracts on Stellar. None of them can be upgraded and none has an administrator. A new version is a new deployment. Four carry the Bitcoin route. The fifth, `gateway`, carries the routes of Ethereum, Solana and Starknet, once per asset, each with an `issuer` of its own.
 
 **`bitcoin-client`** follows the Bitcoin chain with the most work, from a checkpoint that is fixed at deployment. It checks the link, the proof of work, the difficulty and the time of every header, and on signet the signature of the block. Anybody may call `submit`. A competing branch arrives in one call and has to carry more work than what it replaces. `verify` says whether a transaction is in the chain and how deep. It trusts its checkpoint, including the time at which the difficulty period began, and whoever makes the blocks: miners on mainnet, two known signers on signet. It cannot see whether a block's transactions are valid. A reorganization is limited by the number of headers that fit in one transaction.
 
-**`guardian-registry`** knows the seven guardians and that five of them make a quorum. `check` answers whether a quorum signed a given transfer. Anybody may ask, and it records nothing, so nobody can use up an attestation. A quorum may replace the set with `rotate`. Each guardian may `resign`. The council may `revoke` a key as long as more than a quorum remains, and may announce new guardians and install them after a delay with `recover`, unless the current ones show in the meantime that they still work. It trusts the quorum to read Bitcoin correctly, and the council not to abuse a long silence of the guardians.
+**`guardian-registry`** is deployed twice with the same code: for the seven operators, of whom five make a quorum, and, when there are routes, for the three co-signers, of whom two do. It knows its set and threshold. `check` answers whether a quorum signed a given transfer. Anybody may ask, and it records nothing, so nobody can use up an attestation. A quorum may replace the set with `rotate`. Each guardian may `resign`. The council may `revoke` a key as long as more than a quorum remains, and may announce new guardians and install them after a delay with `recover`, unless the current ones show in the meantime that they still work. It trusts the quorum to read Bitcoin correctly, and the council not to abuse a long silence of the guardians.
 
-**`issuer`** administers the token. Only the bridge can call it, and that address is fixed for good. Each deposit creates tokens once, never faster than the limit and never more than the ceiling. It trusts the bridge to say who receives tokens, and limits the damage if the bridge is wrong.
+**`issuer`** administers one token. Only its bridge, or the gateway of its asset, can call it, and that address is fixed for good. Each deposit creates tokens once, never faster than the limit and never more than the ceiling. It trusts the bridge to say who receives tokens, and limits the damage if the bridge is wrong.
 
 **`bridge`** holds the rules for the vault on Bitcoin. A deposit becomes tokens with `credit` when it is proven and a quorum has attested it, or goes back with `refuse`. A withdrawal starts with `request`, can be taken back with `cancel`, and becomes a Bitcoin transaction that the contract writes itself in `approve`. The holders of the vault sign what is on record and nothing else, and the record has all they need for that: the transaction, whom it pays, and what the address of every deposit in it stands for. `settle` completes a record with a proof. `report` proves that a coin was spent without a record, and then the bridge closes until both councils name new holders. Whether a depositor can have done it depends on the age of the coin, so after a reorganization `restore` has to show it in its new block first. It trusts `bitcoin-client` for what happened on Bitcoin and the holders of the vault not to sign anything else: five of seven operators and two of three co-signers can steal the reserve together.
+
+**`gateway`** belongs to one vault on another network. `credit` creates tokens for a deposit that a quorum of each registry attests: the issuer uses each deposit id once. `withdraw` takes the tokens of their owner, burns what the vault is to pay, keeps the fee and records the withdrawal for the guardians to sign. It cannot see the other network: it believes the two quorums, and nothing else stands behind a credit. Of its settings only the watchers can change.
+
+## Who may call what on a gateway
+
+| Call | Who |
+| --- | --- |
+| `credit` | Anybody, with the attestations of both groups |
+| `withdraw` | The owner of the tokens. It cannot be cancelled |
+| `collect` | Anybody. Fees go to the treasury |
+| `stop_credits` | Any watcher. Lasts until the council calls `resume_credits` |
+| `stop_withdrawals` | Any watcher, for 24 hours, and the same one again after 7 days. The council can end it with `resume_withdrawals` |
+| `appoint` | The council. Names the watchers anew. A watcher who stays has not earned another stop by that |
+
+A stop blocks `credit` or `withdraw`. It does not reach the vault.
 
 ## Who may call what on the bridge
 
@@ -42,6 +57,8 @@ A stop blocks `credit` or `approve` and nothing else. Whoever has an open reques
 - The last user needs a coin that is not theirs: change below 5,000 satoshis cannot exist. A new deployment therefore starts with a small coin of its own, added with `list`.
 
 ## Cost
+
+The tables below are of the four contracts of the Bitcoin route. `gateway` is not in them.
 
 One transaction may use 400 million instructions, 40 MB of memory, 200 written entries and 132,096 written bytes. Measured with the compiled contracts on the local host. Signatures of the Stellar transaction itself are not included.
 
