@@ -1,0 +1,714 @@
+openapi: 3.1.1
+info:
+  title: toketoke API
+  version: 0.1.0
+  summary: Move bitcoin into and out of Stellar, and check every step yourself.
+  description: |
+    Bitcoin signet into Stellar testnet and back. One request shape for both directions: a
+    transfer whose destination is Stellar is a deposit, one whose source is Stellar is a
+    withdrawal.
+
+    **Creating a transfer moves no money.** It returns instructions. Funds move only when the
+    user sends to a deposit address or signs a call to the bridge contract.
+
+    **Do not trust this API with money.** Compute a deposit address yourself before you show
+    it, and build a withdrawal's contract call yourself before you sign it. The SDK does both.
+
+    ### Conventions
+
+    - **Amounts** are `{ "units": "150000", "decimals": 8 }`: a whole number of the smallest
+      unit, as a string. Never a JSON number. Bitcoin has 8 decimals on Bitcoin and 7 on
+      Stellar. A request with the wrong decimals is rejected.
+    - **Chains** are CAIP-2 ids: `bip122:00000008819873e925422c1ff0f99f7c` (signet) and
+      `stellar:testnet`.
+    - **Times** are UTC, RFC 3339. A value that does not exist yet is `null`.
+    - **Unknown fields** in a request are rejected. Unknown fields in a response are ignored.
+    - `TransferStatus` and `Direction` are closed lists. `reason`, `step`, error `code`,
+      `next_action.type` and `derivation.type` are open lists.
+
+    ### Retrying
+
+    Every request is safe to repeat (`POST /v1/transfers` with the same `Idempotency-Key`).
+    Retry when no response arrived and on 409, 429, 500, 502, 503 and 504, after at least
+    `Retry-After` seconds. Reading needs no key and any origin is allowed.
+
+    An address has 600 reads and 60 writes a minute. Looking up a transaction counts as a write.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: http://localhost:8080
+    description: A server on your machine. The server also serves the website from this origin.
+security: []
+tags:
+  - name: Network
+  - name: Transfers
+  - name: Reserves
+
+paths:
+  /v1/status:
+    get:
+      operationId: getStatus
+      tags: [Network]
+      summary: Overview of both directions, both chains and the guardians
+      responses:
+        '200':
+          description: Current status.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NetworkStatus' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/assets:
+    get:
+      operationId: listAssets
+      tags: [Network]
+      summary: List assets and their form on each chain
+      responses:
+        '200':
+          description: All assets.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Asset' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/routes:
+    get:
+      operationId: listRoutes
+      tags: [Network]
+      summary: List routes, limits and fees
+      description: A route is one asset moving in one direction.
+      parameters:
+        - { name: asset, in: query, schema: { type: string } }
+        - { name: direction, in: query, schema: { $ref: '#/components/schemas/Direction' } }
+      responses:
+        '200':
+          description: Matching routes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Route' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/quotes:
+    post:
+      operationId: createQuote
+      tags: [Transfers]
+      summary: What arrives for an amount sent
+      description: Reserves nothing. The fee is set in the bridge contract and cannot change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QuoteRequest' }
+      responses:
+        '200':
+          description: The quote.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Quote' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/transfers:
+    post:
+      operationId: createTransfer
+      tags: [Transfers]
+      summary: Create a transfer in either direction
+      description: |
+        `next_action` says what the user has to do. The same `Idempotency-Key` with the same
+        body returns the same transfer, with another body it is refused (422).
+
+        For a withdrawal the call is `bridge.request(owner, salt, units, script)`:
+        `owner` is `sender`, `salt` is the SHA-256 of the transfer id as UTF-8, `units` is
+        `amount.units` as i128 and `script` is the output script of `recipient`.
+
+        While either chain cannot be read there are no instructions, and the answer is 503.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema: { type: string, minLength: 1, maxLength: 255 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransferRequest' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transfer' }
+        '200':
+          description: This key already created this transfer.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transfer' }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      operationId: listTransfers
+      tags: [Transfers]
+      summary: Recent transfers
+      description: |
+        Public, newest first. With `address`, only transfers that touch it.
+
+        A transfer is listed once something arrived for it, so nobody finds a deposit address
+        here before it is paid. Keep the id of a transfer you create.
+      parameters:
+        - { name: address, in: query, description: 'Sender, recipient, refund or deposit address.', schema: { type: string, maxLength: 100 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 200 } }
+      responses:
+        '200':
+          description: One page of transfers.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransferPage' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/transfers/{id}:
+    get:
+      operationId: getTransfer
+      tags: [Transfers]
+      summary: A transfer and its history
+      description: |
+        With `wait` and `after_version` the server may hold the request until the version is
+        above `after_version`, or answer at once. Clients must handle both.
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/TransferId' } }
+        - { name: wait, in: query, schema: { type: integer, minimum: 0, maximum: 30, default: 0 } }
+        - { name: after_version, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: The transfer.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransferDetail' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/transactions/{chain}/{hash}:
+    get:
+      operationId: lookupTransaction
+      tags: [Transfers]
+      summary: I sent it, where is it?
+      description: A transaction not seen yet is a 200 with `not_seen`, not a 404.
+      parameters:
+        - { name: chain, in: path, required: true, schema: { type: string } }
+        - { name: hash, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+      responses:
+        '200':
+          description: What we know about it.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionLookup' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/reserves:
+    get:
+      operationId: listReserves
+      tags: [Reserves]
+      summary: Reserve and supply
+      description: A report, not a proof. The addresses and the contract let you count it yourself.
+      responses:
+        '200':
+          description: One entry per asset and external chain.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Reserve' }
+        default: { $ref: '#/components/responses/Error' }
+
+components:
+  responses:
+    Error:
+      description: |
+        400 invalid request, 404 unknown id, 409 same key still running, 422 refused, 429 too
+        many requests, 5xx our fault.
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Amount:
+      type: object
+      required: [units, decimals]
+      properties:
+        units: { type: string, pattern: '^(0|[1-9][0-9]{0,37})$' }
+        decimals: { type: integer, minimum: 0, maximum: 38 }
+
+    Direction:
+      type: string
+      enum: [deposit, withdrawal]
+
+    TransferId:
+      type: string
+      pattern: '^tr_[0-9a-z]{16,40}$'
+
+    TransferStatus:
+      type: string
+      enum: [awaiting_funds, confirming, authorizing, settling, action_required, on_hold, refunding, completed, refunded, expired]
+      description: |
+        | Status | Final | Deposit | Withdrawal |
+        | --- | --- | --- | --- |
+        | `awaiting_funds` | no | nothing seen yet | call not made yet |
+        | `confirming` | no | Bitcoin transaction seen, under 3 confirmations | not used |
+        | `authorizing` | no | operators are attesting | requested, approved, being signed |
+        | `settling` | no | `credit` sent, not final | Bitcoin payout broadcast, under 3 confirmations |
+        | `action_required` | no | the user has to act, see `next_action` | the same |
+        | `on_hold` | no | stopped or waiting for the operators, see `reason` | the same |
+        | `refunding` | no | going back to the depositor | not used |
+        | `completed` | yes | tkBTC delivered | payout has 3 confirmations |
+        | `refunded` | yes | returned on Bitcoin | cancelled, tokens returned |
+        | `expired` | yes | nothing arrived in time | the call was never made |
+
+        `step` says more precisely where a transfer is. An `expired` transfer goes on if its
+        funds arrive after all.
+
+    ChainTransaction:
+      type: object
+      required: [chain, hash, confirmations, required_confirmations, url]
+      properties:
+        chain: { type: string }
+        hash: { type: string }
+        index: { type: ['integer', 'null'], description: Output index of a deposit or payout. }
+        confirmations:
+          type: integer
+          minimum: 0
+          description: |
+            A payout has one fixed hash from its approval on. It shows 0 confirmations while it
+            is being signed, before Bitcoin has seen it.
+        required_confirmations: { type: integer, minimum: 1 }
+        url: { type: ['string', 'null'], description: Block explorer page. }
+
+    Route:
+      type: object
+      required: [asset, direction, source_chain, destination_chain, status, reason, minimum, maximum, available, fee, source_confirmations, destination_confirmations, estimated_seconds]
+      properties:
+        asset: { type: string }
+        direction: { $ref: '#/components/schemas/Direction' }
+        source_chain: { type: string }
+        destination_chain: { type: string }
+        status: { type: string, enum: [open, paused] }
+        reason: { type: ['string', 'null'], description: 'Why it is paused, for people to read. Null while it is open.' }
+        minimum:
+          $ref: '#/components/schemas/Amount'
+          description: 'In source units. A deposit: smallest amount sent. A withdrawal: the smallest amount whose payout after the fee reaches 5,000 sats.'
+        maximum: { $ref: '#/components/schemas/Amount', description: Largest single transfer, in source units. }
+        available: { $ref: '#/components/schemas/Amount', description: What the limits leave right now, in source units. }
+        fee: { $ref: '#/components/schemas/FeeSchedule' }
+        source_confirmations: { type: integer, minimum: 1 }
+        destination_confirmations: { type: integer, minimum: 1 }
+        estimated_seconds: { type: integer, minimum: 0 }
+
+    FeeSchedule:
+      type: object
+      description: The fee is `basis_points` of the amount, but at least `minimum`.
+      required: [basis_points, minimum]
+      properties:
+        basis_points: { type: integer, minimum: 0, maximum: 10000 }
+        minimum: { $ref: '#/components/schemas/Amount' }
+
+    Asset:
+      type: object
+      required: [id, symbol, name, deployments]
+      properties:
+        id: { type: string, examples: [btc] }
+        symbol: { type: string, examples: [BTC] }
+        name: { type: string, examples: [Bitcoin] }
+        deployments:
+          type: array
+          items:
+            type: object
+            required: [chain, chain_name, kind, reference, decimals]
+            properties:
+              chain: { type: string }
+              chain_name: { type: string }
+              kind: { type: string, description: '`native` or `stellar_asset`.' }
+              reference: { type: ['string', 'null'], description: '`CODE:ISSUER` on Stellar.' }
+              contract: { type: ['string', 'null'], description: Token contract on Stellar. }
+              decimals: { type: integer }
+
+    QuoteRequest:
+      type: object
+      additionalProperties: false
+      required: [asset, source_chain, destination_chain, amount]
+      properties:
+        asset: { type: string }
+        source_chain: { type: string }
+        destination_chain: { type: string }
+        amount: { $ref: '#/components/schemas/Amount' }
+
+    Quote:
+      type: object
+      required: [asset, direction, send, fee, receive, estimated_seconds]
+      properties:
+        asset: { type: string }
+        direction: { $ref: '#/components/schemas/Direction' }
+        send: { $ref: '#/components/schemas/Amount' }
+        fee: { $ref: '#/components/schemas/Amount', description: In destination units. }
+        receive: { $ref: '#/components/schemas/Amount', description: In destination units. }
+        estimated_seconds: { type: integer, minimum: 0 }
+
+    TransferRequest:
+      type: object
+      additionalProperties: false
+      required: [asset, source_chain, destination_chain, amount, recipient]
+      properties:
+        asset: { type: string }
+        source_chain: { type: string }
+        destination_chain: { type: string }
+        amount:
+          $ref: '#/components/schemas/Amount'
+          description: What the user sends. On a deposit, whatever arrives above the minimum is moved.
+        recipient: { type: string, description: 'Deposit: a Stellar account or contract. Withdrawal: a `tb1` address.' }
+        sender: { type: string, description: 'Required for a withdrawal: the Stellar account that signs.' }
+        refund_address:
+          type: string
+          pattern: '^tb1q[02-9ac-hj-np-z]{38}$'
+          description: |
+            Required for a deposit: any ordinary `tb1q` address of the depositor (P2WPKH). It is
+            part of the deposit address. The key behind it can take the deposit back alone after
+            4,320 blocks.
+
+    DepositAddress:
+      type: object
+      description: |
+        **Compute it before showing it.** Take recipient and refund address from your own
+        request and the keys from the bridge contract through your own RPC. The contract
+        rebuilds the same address before it credits a deposit.
+      required: [address, recipient, refund_address, minimum, derivation]
+      properties:
+        address: { type: string }
+        recipient: { type: string }
+        refund_address: { type: string }
+        minimum: { $ref: '#/components/schemas/Amount' }
+        derivation:
+          type: object
+          required: [type, version, salt]
+          properties:
+            type: { type: string, description: '`bitcoin_p2wsh`. Show no address of a type you do not know.' }
+            version: { type: integer, minimum: 0, description: Version of the vault keys in the bridge contract. }
+            salt: { type: integer, minimum: 0, maximum: 4294967295 }
+
+    NextAction:
+      description: What the user has to do. An unknown `type` means the client is too old.
+      oneOf:
+        - $ref: '#/components/schemas/SendToAddress'
+        - $ref: '#/components/schemas/InvokeStellarContract'
+        - $ref: '#/components/schemas/AddTrustline'
+        - $ref: '#/components/schemas/ClaimRefund'
+      discriminator:
+        propertyName: type
+        mapping:
+          send_to_address: '#/components/schemas/SendToAddress'
+          invoke_stellar_contract: '#/components/schemas/InvokeStellarContract'
+          add_trustline: '#/components/schemas/AddTrustline'
+          claim_refund: '#/components/schemas/ClaimRefund'
+
+    SendToAddress:
+      type: object
+      required: [type, amount, deposit_address]
+      properties:
+        type: { type: string, const: send_to_address }
+        amount: { $ref: '#/components/schemas/Amount' }
+        deposit_address: { $ref: '#/components/schemas/DepositAddress' }
+
+    InvokeStellarContract:
+      type: object
+      description: Check it before signing. Build the same call from your own inputs and compare.
+      required: [type, chain, contract, function, arguments]
+      properties:
+        type: { type: string, const: invoke_stellar_contract }
+        chain: { type: string }
+        contract: { type: string, pattern: '^C[A-Z2-7]{55}$' }
+        function: { type: string, description: '`request`' }
+        arguments:
+          type: array
+          items:
+            type: object
+            required: [name, value]
+            properties:
+              name: { type: string }
+              value: { type: string, contentEncoding: base64, description: An `ScVal` in XDR. }
+
+    AddTrustline:
+      type: object
+      description: |
+        The deposit cannot be delivered until the account accepts the asset. After that the
+        bridge tries again on its own, as long as the deposit is under 1,008 blocks old.
+      required: [type, chain, account, asset]
+      properties:
+        type: { type: string, const: add_trustline }
+        chain: { type: string }
+        account: { type: string }
+        asset: { type: string, description: '`CODE:ISSUER`' }
+
+    ClaimRefund:
+      type: object
+      description: |
+        The deposit will not be credited. From `opens_at_height` on, the key of the refund
+        address can spend it, with this witness script and without us.
+      required: [type, opens_at_height, witness_script]
+      properties:
+        type: { type: string, const: claim_refund }
+        opens_at_height: { type: integer, minimum: 0 }
+        witness_script: { type: string, description: Hex. }
+
+    TransferAmounts:
+      type: object
+      required: [sent, fee, expected, received]
+      properties:
+        sent:
+          description: What the source chain shows. Null until seen.
+          oneOf: [{ $ref: '#/components/schemas/Amount' }, { type: 'null' }]
+        fee: { $ref: '#/components/schemas/Amount', description: In destination units. }
+        expected: { $ref: '#/components/schemas/Amount', description: In destination units. }
+        received:
+          description: Delivered, in destination units. Null until final.
+          oneOf: [{ $ref: '#/components/schemas/Amount' }, { type: 'null' }]
+
+    Transfer:
+      type: object
+      required: [id, version, direction, asset, source_chain, destination_chain, status, step, final, reason, amounts, sender, recipient, refund_address, next_action, source_transaction, destination_transaction, refund_transaction, message_id, estimated_completion_at, expires_at, created_at, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/TransferId' }
+        version: { type: integer, minimum: 1, description: Goes up by one on every change. }
+        direction: { $ref: '#/components/schemas/Direction' }
+        asset: { type: string }
+        source_chain: { type: string }
+        destination_chain: { type: string }
+        status: { $ref: '#/components/schemas/TransferStatus' }
+        step:
+          type: ['string', 'null']
+          description: |
+            Finer progress, for display. Deposit: `seen`, `confirming`, `attesting`, `issuing`.
+            Withdrawal: `requested`, `approved`, `signing`, `broadcast`, `confirming`. Else null.
+        final: { type: boolean }
+        reason:
+          type: ['string', 'null']
+          description: |
+            Why it is in this status: `trustline_missing`, `account_missing`,
+            `recipient_not_authorized`, `below_minimum`, `limit_reached`, `too_old`, `stopped`,
+            `guardians_unavailable`, `cancelled_by_sender`, `fee_wallet_empty` (nothing is lost: a
+            withdrawal not yet signed should not be signed now, an approved payout waits).
+        amounts: { $ref: '#/components/schemas/TransferAmounts' }
+        sender: { type: ['string', 'null'] }
+        recipient: { type: string }
+        refund_address: { type: ['string', 'null'] }
+        next_action:
+          oneOf: [{ $ref: '#/components/schemas/NextAction' }, { type: 'null' }]
+        source_transaction:
+          oneOf: [{ $ref: '#/components/schemas/ChainTransaction' }, { type: 'null' }]
+        destination_transaction:
+          oneOf: [{ $ref: '#/components/schemas/ChainTransaction' }, { type: 'null' }]
+        refund_transaction:
+          oneOf: [{ $ref: '#/components/schemas/ChainTransaction' }, { type: 'null' }]
+        message_id:
+          type: ['string', 'null']
+          pattern: '^[0-9a-f]{64}$'
+          description: |
+            Id in the bridge contract. Deposit: SHA-256 of the 36 byte outpoint (txid in
+            internal byte order, then the output index, little endian). Withdrawal: SHA-256 of
+            the sender's address as XDR `ScVal`, then the salt.
+        estimated_completion_at: { type: ['string', 'null'], format: date-time }
+        expires_at: { type: ['string', 'null'], format: date-time, description: When an unfunded transfer closes. }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    TransferHistoryEntry:
+      type: object
+      required: [version, status, step, reason, transaction, detail, at]
+      properties:
+        version: { type: integer, minimum: 1 }
+        status: { $ref: '#/components/schemas/TransferStatus' }
+        step: { type: ['string', 'null'] }
+        reason: { type: ['string', 'null'] }
+        transaction:
+          oneOf: [{ $ref: '#/components/schemas/ChainTransaction' }, { type: 'null' }]
+        detail: { type: string, description: One sentence for people. }
+        at: { type: string, format: date-time }
+
+    TransferDetail:
+      allOf:
+        - $ref: '#/components/schemas/Transfer'
+        - type: object
+          required: [history]
+          properties:
+            history:
+              type: array
+              description: Every version, oldest first.
+              items: { $ref: '#/components/schemas/TransferHistoryEntry' }
+
+    TransferPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Transfer' } }
+        next_cursor: { type: ['string', 'null'] }
+
+    TransactionLookup:
+      type: object
+      required: [chain, hash, result, transfers, chain_height, checked_at]
+      properties:
+        chain: { type: string }
+        hash: { type: string }
+        result: { type: string, enum: [tracked, unrelated, not_seen] }
+        transfers: { type: array, items: { $ref: '#/components/schemas/Transfer' } }
+        chain_height: { type: integer, minimum: 0 }
+        checked_at: { type: string, format: date-time }
+
+    Reserve:
+      type: object
+      required: [asset, external_chain, status, locked, issued, in_transit]
+      properties:
+        asset: { type: string }
+        external_chain: { type: string }
+        status:
+          type: string
+          enum: [covered, short, unknown]
+          description: '`covered`: locked is at least issued plus in transit. `unknown`: one side is too old.'
+        locked:
+          type: object
+          required: [amount, height, observed_at, addresses]
+          properties:
+            amount: { $ref: '#/components/schemas/Amount' }
+            height: { type: integer }
+            observed_at: { type: string, format: date-time }
+            addresses: { type: array, items: { type: string } }
+        issued:
+          type: object
+          required: [amount, height, observed_at, contract]
+          properties:
+            amount: { $ref: '#/components/schemas/Amount' }
+            height: { type: integer }
+            observed_at: { type: string, format: date-time }
+            contract: { type: string, description: Token contract on Stellar. }
+        in_transit:
+          type: object
+          required: [deposits, withdrawals]
+          properties:
+            deposits: { $ref: '#/components/schemas/Amount', description: Received and not yet issued. }
+            withdrawals: { $ref: '#/components/schemas/Amount', description: Taken on Stellar and not yet paid. }
+
+    NetworkStatus:
+      type: object
+      required: [status, checked_at, contracts, directions, chains, guardians]
+      properties:
+        status: { type: string, enum: [operational, degraded, down] }
+        checked_at: { type: string, format: date-time }
+        contracts:
+          type: object
+          description: To look them up. Pin the bridge id from the documentation, never from here.
+          required: [bridge, bitcoin_client, guardian_registry, issuer, token]
+          properties:
+            bridge: { type: string }
+            bitcoin_client: { type: string }
+            guardian_registry: { type: string }
+            issuer: { type: string }
+            token: { type: string }
+        directions:
+          type: array
+          description: One entry for deposits and one for withdrawals.
+          items: { $ref: '#/components/schemas/DirectionState' }
+        chains:
+          type: array
+          items:
+            type: object
+            required: [chain, name, status, height, block_time, observed_at]
+            properties:
+              chain: { type: string }
+              name: { type: string }
+              status: { type: string, enum: [operational, degraded, down] }
+              height: { type: integer, minimum: 0, description: Last block or ledger seen. }
+              block_time: { type: string, format: date-time, description: Its own timestamp. Its age is what counts. }
+              observed_at: { type: string, format: date-time }
+              light_client_height:
+                type: ['integer', 'null']
+                description: On the Bitcoin entry, the tip of the light client on Stellar.
+        guardians:
+          type: object
+          required: [set, vault_version, members]
+          properties:
+            set: { type: integer, minimum: 0, description: Guardian set in the registry. }
+            vault_version: { type: integer, minimum: 0 }
+            members:
+              type: array
+              items: { $ref: '#/components/schemas/Guardian' }
+
+    DirectionState:
+      type: object
+      required: [direction, status, since, stopped_by, until, reason, available, maximum, total_remaining]
+      properties:
+        direction: { $ref: '#/components/schemas/Direction' }
+        status:
+          type: string
+          enum: [open, stopped, unavailable]
+          description: '`stopped`: a watcher stopped it in the contract. `unavailable`: it cannot work for another reason, such as a light client that is behind.'
+        since: { type: ['string', 'null'], format: date-time, description: Since when it is in this state. }
+        stopped_by: { type: ['string', 'null'], description: Stellar address of the watcher. }
+        until: { type: ['string', 'null'], format: date-time, description: When a stop ends on its own. Null for deposits, which the council resumes. }
+        reason: { type: ['string', 'null'], description: 'Why it is not open, for people to read. Null while it is open.' }
+        available: { $ref: '#/components/schemas/Amount', description: What can move now, in bitcoin units (8 decimals). }
+        maximum: { $ref: '#/components/schemas/Amount', description: Largest single transfer (8 decimals). }
+        total_remaining:
+          description: What the issuer may still ever create. Deposits only.
+          oneOf: [{ $ref: '#/components/schemas/Amount' }, { type: 'null' }]
+
+    Guardian:
+      type: object
+      required: [role, account, last_signed_at, last_signed_url]
+      properties:
+        name: { type: ['string', 'null'], description: What the deployment calls it. Null if the keys are not confirmed on chain. }
+        role: { type: string, enum: [operator, cosigner] }
+        account: { type: string, description: The member's Stellar address, as the bridge lists its watchers. }
+        key: { type: ['string', 'null'], description: Public key that signs for the vault, hex. }
+        last_signed_at:
+          type: ['string', 'null']
+          format: date-time
+          description: Time of the last transaction on either chain that carries its signature.
+        last_signed_url: { type: ['string', 'null'] }
+
+    Problem:
+      type: object
+      description: RFC 9457. Branch on `code`, and on the status when the code is new to you.
+      required: [type, title, status, code, detail, request_id]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        code:
+          type: string
+          description: |
+            `invalid_request`, `invalid_address`, `decimals_mismatch`, `idempotency_key_reused`,
+            `idempotency_key_in_progress`, `transfer_not_found`, `route_not_found`,
+            `route_paused`, `amount_below_minimum`, `amount_above_maximum`, `limit_reached`,
+            `rate_limited`, `chain_unavailable`, `internal`.
+        detail: { type: string }
+        request_id: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [pointer, code, detail]
+            properties:
+              pointer: { type: string }
+              code: { type: string }
+              detail: { type: string }
