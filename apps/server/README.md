@@ -65,11 +65,11 @@ The three most used reads, 50 concurrent clients for 15 seconds each, release bu
 
 | Read | Requests per second | p50 | p95 | p99 | Memory | CPU of one core |
 |---|---|---|---|---|---|---|
-| `/v1/status` | 12,245 | 4.0 ms | 4.6 ms | 5.3 ms | 15 MB | 166% |
-| `/v1/transfers/{id}` | 14,160 | 3.4 ms | 4.2 ms | 5.7 ms | 16 MB | 155% |
-| `/v1/transfers?address=` | 6,094 | 8.1 ms | 9.2 ms | 10.4 ms | 19 MB | 179% |
+| `/v1/status` | 12,400 | 3.9 ms | 4.5 ms | 4.9 ms | 14 MB | 165% |
+| `/v1/transfers/{id}` | 14,889 | 3.3 ms | 3.8 ms | 4.2 ms | 15 MB | 166% |
+| `/v1/transfers?address=` | 6,427 | 7.7 ms | 8.6 ms | 9.1 ms | 18 MB | 181% |
 
 The limits on requests per address were off for this. `load/run.sh` repeats the measurement and prints this table. With
-the real chains and nobody asking, the server takes 17 MB.
+the real chains and nobody asking, the server takes 18 MB, and ten guardians in one process take 10 MB.
 
 A build with `--features fake` runs against the made up chains when `FAKE_CHAINS` is set.
