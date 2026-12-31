@@ -31,7 +31,7 @@ test("only internal paths and a few https hosts become links", () => {
     "/activity/",
     "https://stellar.expert/explorer/testnet",
     "https://mempool.space/signet/address/x",
-    "https://www.freighter.app/",
+    "https://varialwallet.com/",
     "https://github.com/salazarsebas/toketoke",
   ])
     expect(allowed(good), good).toBe(true);

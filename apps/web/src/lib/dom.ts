@@ -122,20 +122,20 @@ export const link = (href: string | null | undefined, ...children: Child[]) =>
       )
     : h("span", {}, children);
 
-export const freighterLink = () =>
+export const walletLink = () =>
   h(
     "a",
-    { href: "https://www.freighter.app/", rel: "noreferrer" },
-    "Get Freighter",
+    { href: "https://varialwallet.com/", rel: "noreferrer" },
+    "Get Varial",
   );
 
-export const freighterHelp = () =>
+export const walletHelp = () =>
   h(
     "p",
     { class: "hint soft" },
-    "Signing needs the Freighter wallet (",
-    freighterLink(),
-    "). To switch it to testnet, open Freighter, choose the network name at the top and pick Test Net.",
+    "Signing needs the Varial wallet, formerly Freighter (",
+    walletLink(),
+    "). To switch it to testnet, open it, click your account at the top, then Settings and Network, and pick Test Net.",
   );
 
 export function download(name: string, text: string): void {

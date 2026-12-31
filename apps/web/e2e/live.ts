@@ -11,7 +11,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 
 import { segwitAddress } from "../../../packages/sdk/src/address.ts";
 import { labCommands } from "../src/lib/lab.ts";
-import { freighter, watch } from "./helpers.ts";
+import { varial, watch } from "./helpers.ts";
 
 const base = process.argv[2] ?? "http://localhost:8080";
 const dir = process.env.SHOTS ?? "test-results/live";
@@ -35,7 +35,7 @@ const context = await browser.newContext({
 const page = await context.newPage();
 page.setDefaultTimeout(2 * MINUTES);
 const errors = watch(page);
-await freighter(page, {}, key);
+await varial(page, {}, key);
 
 let shots = 0;
 async function shot(name: string): Promise<void> {

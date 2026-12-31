@@ -1,5 +1,5 @@
 // Before every signature: what is being signed, in words and in full.
-import { freighterHelp, h, note, rows, say, task } from "./dom.ts";
+import { h, note, rows, say, task, walletHelp } from "./dom.ts";
 
 export function signPanel(options: {
   title: string;
@@ -61,6 +61,6 @@ export function signPanel(options: {
       : null,
     button,
     problem,
-    freighterHelp(),
+    walletHelp(),
   );
 }

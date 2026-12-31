@@ -1,6 +1,6 @@
 # The website
 
-Static pages built with Astro and a little TypeScript, no framework in the browser. The server of the bridge serves them, and they talk to its API, to a Stellar RPC and to the Freighter wallet.
+Static pages built with Astro and a little TypeScript, no framework in the browser. The server of the bridge serves them, and they talk to its API, to a Stellar RPC and to the Varial wallet, which was called Freighter until October 2026.
 
 ![The transfer page](../../docs/images/transfer.webp)
 

@@ -22,8 +22,11 @@ export interface Extension {
   tamper?: "unsigned" | "other";
 }
 
-/** Answers the page the way the Freighter extension does, and signs with the test key. */
-export async function freighter(
+/**
+ * Answers the page the way the Varial extension does, and signs with the test key.
+ * Its messages still carry the old name of the wallet, Freighter.
+ */
+export async function varial(
   page: Page,
   extension: Extension = {},
   key = WALLET,
@@ -33,7 +36,7 @@ export async function freighter(
     address: key.publicKey(),
     ...extension,
   };
-  await page.exposeFunction("fakeFreighter", (type: string, xdr?: string) => {
+  await page.exposeFunction("fakeWallet", (type: string, xdr?: string) => {
     const address = state.locked ? "" : state.address!;
     if (type === "REQUEST_ACCESS" || type === "REQUEST_PUBLIC_KEY")
       return { publicKey: address };
@@ -61,7 +64,7 @@ export async function freighter(
   await page.addInitScript(() => {
     const w = window as unknown as {
       freighter: boolean;
-      fakeFreighter: (type: string, xdr?: string) => Promise<object>;
+      fakeWallet: (type: string, xdr?: string) => Promise<object>;
     };
     w.freighter = true;
     window.addEventListener("message", (event) => {
@@ -72,7 +75,7 @@ export async function freighter(
         transactionXdr?: string;
       };
       if (data?.source !== "FREIGHTER_EXTERNAL_MSG_REQUEST") return;
-      void w.fakeFreighter(data.type, data.transactionXdr).then((answer) =>
+      void w.fakeWallet(data.type, data.transactionXdr).then((answer) =>
         window.postMessage(
           {
             source: "FREIGHTER_EXTERNAL_MSG_RESPONSE",

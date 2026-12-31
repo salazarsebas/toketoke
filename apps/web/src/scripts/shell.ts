@@ -1,6 +1,6 @@
 // What every page does: theme, copy buttons, the status line and the wallet button.
 import { api } from "../lib/api.ts";
-import { byId, fill, freighterLink, h, note, say, task } from "../lib/dom.ts";
+import { byId, fill, h, note, say, task, walletLink } from "../lib/dom.ts";
 import { clock, short } from "../lib/format.ts";
 import { live } from "../lib/live.ts";
 import { connectWallet, walletAddress } from "../lib/wallet.ts";
@@ -60,13 +60,13 @@ connect.addEventListener("click", () => {
   fill(slot);
   connectWallet().catch((error: unknown) => {
     const text =
-      error instanceof Error ? error.message : "Freighter did not connect.";
+      error instanceof Error ? error.message : "The wallet did not connect.";
     fill(
       slot,
       h(
         "div",
         { class: "wide" },
-        note("bad", "stop", h("p", {}, text), h("p", {}, freighterLink())),
+        note("bad", "stop", h("p", {}, text), h("p", {}, walletLink())),
       ),
     );
   });

@@ -32,7 +32,7 @@ const days = Math.round(v.refundAfter / 144);
         <p class="lab">From your account</p>
         <div id="sender"><button type="button" class="btn slim line mt-s" id="use-wallet">Connect your Stellar wallet</button></div>
         <p class="hint soft">The bridge takes the tkBTC first and pays the bitcoin after.</p>
-        <p class="hint soft">Signing needs the <a href="https://www.freighter.app/" rel="noreferrer">Freighter</a> wallet. To switch it to testnet, open Freighter, choose the network name at the top and pick Test Net.</p>
+        <p class="hint soft">Signing needs the <a href="https://varialwallet.com/" rel="noreferrer">Varial</a> wallet, formerly Freighter. To switch it to testnet, open it, click your account at the top, then Settings and Network, and pick Test Net.</p>
       </div>
     ) : (
       <div class="field" id="back-field">
@@ -60,7 +60,7 @@ const days = Math.round(v.refundAfter / 144);
       <div id="to-note">
         <div aria-live="polite" id="to-check"></div>
         {!out && <p class="hint soft"><button type="button" class="copy small" id="use-wallet">Use my wallet's account</button></p>}
-        {!out && <p class="hint soft">Using your wallet here needs the <a href="https://www.freighter.app/" rel="noreferrer">Freighter</a> wallet. To switch it to testnet, open Freighter, choose the network name at the top and pick Test Net.</p>}
+        {!out && <p class="hint soft">Using your wallet here needs the <a href="https://varialwallet.com/" rel="noreferrer">Varial</a> wallet, formerly Freighter. To switch it to testnet, open it, click your account at the top, then Settings and Network, and pick Test Net.</p>}
       </div>
     </div>
     <div id="server-warning" role="alert"></div>

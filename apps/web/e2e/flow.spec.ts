@@ -15,7 +15,7 @@ import {
   USER,
   XLM,
 } from "../mock/data.ts";
-import { control, freighter, watch } from "./helpers.ts";
+import { control, varial, watch } from "./helpers.ts";
 
 const idInBridge = async (id: string) =>
   withdrawalId(USER, await transferSalt(id));
@@ -192,7 +192,7 @@ test("rescue key has to be saved first", async ({ page }) => {
 
 test("add tkBTC to the account", async ({ page, request }) => {
   const errors = watch(page);
-  await freighter(page);
+  await varial(page);
   await control(request, "faults", { account: "no_trustline" });
   await fillDeposit(page);
   await page.getByRole("button", { name: "Add tkBTC to my account" }).click();
@@ -226,7 +226,7 @@ const sign = (page: Page) =>
 
 test("a withdrawal, signed, followed to done", async ({ page, request }) => {
   const errors = watch(page);
-  await freighter(page);
+  await varial(page);
   await startWithdrawal(page);
   const panel = page.getByRole("group", { name: "You are about to sign" });
   await expect(panel).toContainText("bridge.request");
@@ -288,7 +288,7 @@ test("a withdrawal, signed, followed to done", async ({ page, request }) => {
 });
 
 test("cancel a withdrawal", async ({ page, request }) => {
-  await freighter(page);
+  await varial(page);
   await startWithdrawal(page);
   await expect(
     page.getByRole("group", { name: "You are about to sign" }),
@@ -337,7 +337,7 @@ for (const [name, extension, faults, message] of [
 ] as const) {
   test(`withdrawal: ${name}`, async ({ page, request }) => {
     await control(request, "faults", faults);
-    await freighter(page, extension);
+    await varial(page, extension);
     await startWithdrawal(page);
     await sign(page);
     await expect(page.locator("#view [role=alert]")).toContainText(message, {
@@ -353,7 +353,7 @@ test("withdrawal: the account changes between connecting and signing", async ({
   page,
   request,
 }) => {
-  const extension = await freighter(page);
+  const extension = await varial(page);
   await startWithdrawal(page);
   await expect(
     page.getByRole("button", { name: "Sign in my wallet" }),
@@ -373,17 +373,15 @@ for (const [name, extension, message] of [
   ],
   ["not installed", null, "not found"],
 ] as const) {
-  test(`connecting: Freighter is ${name}`, async ({ page }) => {
-    if (extension) await freighter(page, extension);
+  test(`connecting: Varial is ${name}`, async ({ page }) => {
+    if (extension) await varial(page, extension);
     await page.goto("/");
     await page.getByRole("button", { name: "Connect a wallet" }).click();
     await expect(page.locator("#wallet-problem")).toContainText(message, {
       timeout: 10_000,
     });
     await expect(
-      page
-        .locator("#wallet-problem")
-        .getByRole("link", { name: "Get Freighter" }),
+      page.locator("#wallet-problem").getByRole("link", { name: "Get Varial" }),
     ).toBeVisible();
   });
 }
@@ -393,7 +391,7 @@ test("withdrawal: a call that is not this one is never offered", async ({
   request,
 }) => {
   await control(request, "faults", { create: "wrong_call" });
-  await freighter(page);
+  await varial(page);
   await startWithdrawal(page);
   await expect(page.locator("#form-problem")).toContainText(
     "another signature",
@@ -545,7 +543,7 @@ test("no wallet code before somebody connects", async ({ page }) => {
   page.on("response", (r) => r.url().endsWith(".js") && loaded.push(r.url()));
   await fillDeposit(page);
   await expect(page.locator("#to-check")).toContainText("can receive");
-  expect(loaded.filter((u) => /freighter|\/tx\./.test(u))).toEqual([]);
+  expect(loaded.filter((u) => /varial|\/tx\./.test(u))).toEqual([]);
 });
 
 /* A hacked server: the mock lies, the pages do not repeat it. */
@@ -762,7 +760,7 @@ test("cancel is not offered for another withdrawal", async ({
   page,
   request,
 }) => {
-  await freighter(page);
+  await varial(page);
   await startWithdrawal(page);
   await expect(
     page.getByRole("group", { name: "You are about to sign" }),
@@ -789,7 +787,7 @@ test("a transaction Stellar is too busy to take is not sent", async ({
   request,
 }) => {
   await control(request, "faults", { busy: true });
-  await freighter(page);
+  await varial(page);
   await startWithdrawal(page);
   await sign(page);
   await expect(page.locator("#view [role=alert]")).toContainText(
@@ -808,7 +806,7 @@ test("an unknown outcome waits, and can be signed again once expired", async ({
 }) => {
   test.setTimeout(90_000);
   await control(request, "faults", { lost: "pending" });
-  await freighter(page);
+  await varial(page);
   await startWithdrawal(page);
   await sign(page);
   await expect(page.locator("#view")).toContainText("Waiting for Stellar", {
