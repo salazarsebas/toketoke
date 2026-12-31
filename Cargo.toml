@@ -13,7 +13,7 @@
 # server needed an update.
 [workspace]
 resolver = "3"
-members = ["crates/attestation", "crates/bitcoin"]
+members = ["crates/attestation", "crates/bitcoin", "crates/chains", "crates/guardian"]
 
 [workspace.package]
 edition = "2024"

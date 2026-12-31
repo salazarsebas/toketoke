@@ -1,0 +1,108 @@
+//! One source of what the bridge says. A guardian has two of them.
+
+use std::future::Future;
+
+use toketoke_chains::{
+    bridge::{
+        Books, Bridge, CoinRecord, Config, GuardianSet, IssuerState, Order, Stops, Terms, Vault,
+        Withdrawal,
+    },
+    stellar::{Http, Rpc, read},
+};
+
+pub type Answer<T> = Result<T, String>;
+
+pub trait Ledger: Send + Sync {
+    /// Close time of the newest ledger, in unix seconds.
+    fn now(&self) -> impl Future<Output = Answer<u64>> + Send;
+    fn config(&self) -> impl Future<Output = Answer<Config>> + Send;
+    fn stops(&self) -> impl Future<Output = Answer<Stops>> + Send;
+    fn books(&self) -> impl Future<Output = Answer<Books>> + Send;
+    fn issuer(&self, issuer: &str) -> impl Future<Output = Answer<IssuerState>> + Send;
+    fn current_set(&self, registry: &str) -> impl Future<Output = Answer<u32>> + Send;
+    fn guardian_set(
+        &self,
+        registry: &str,
+        version: u32,
+    ) -> impl Future<Output = Answer<GuardianSet>> + Send;
+    fn vault(&self, version: u32) -> impl Future<Output = Answer<Vault>> + Send;
+    fn order(&self, txid: &[u8; 32]) -> impl Future<Output = Answer<Option<Order>>> + Send;
+    fn withdrawal(&self, id: &[u8; 32]) -> impl Future<Output = Answer<Option<Withdrawal>>> + Send;
+    fn coin(&self, outpoint: &[u8; 36]) -> impl Future<Output = Answer<Option<CoinRecord>>> + Send;
+    /// What the address of a credited or refused deposit stands for.
+    fn terms(&self, outpoint: &[u8; 36]) -> impl Future<Output = Answer<Option<Terms>>> + Send;
+}
+
+/// An RPC server of the Stellar network.
+pub struct Live {
+    rpc: Rpc<Http>,
+    bridge: String,
+}
+
+fn said<T>(r: read::Result<T>) -> Answer<T> {
+    r.map_err(|e| e.to_string())
+}
+
+impl Live {
+    pub fn new(url: &str, bridge: &str) -> Self {
+        Live {
+            rpc: Rpc::new(Http::new(url)),
+            bridge: bridge.into(),
+        }
+    }
+
+    fn bridge(&self) -> Bridge<'_, Http> {
+        Bridge {
+            rpc: &self.rpc,
+            contract: &self.bridge,
+        }
+    }
+
+    /// The passphrase of the network that the server serves.
+    pub async fn passphrase(&self) -> Answer<String> {
+        self.rpc.passphrase().await.map_err(|e| e.to_string())
+    }
+}
+
+impl Ledger for Live {
+    async fn now(&self) -> Answer<u64> {
+        self.rpc
+            .window()
+            .await
+            .map(|w| w.latest.closed_at)
+            .map_err(|e| e.to_string())
+    }
+    async fn config(&self) -> Answer<Config> {
+        said(self.bridge().config().await)
+    }
+    async fn stops(&self) -> Answer<Stops> {
+        said(self.bridge().stops().await)
+    }
+    async fn books(&self) -> Answer<Books> {
+        said(self.bridge().books().await)
+    }
+    async fn issuer(&self, issuer: &str) -> Answer<IssuerState> {
+        said(self.bridge().issuer_state(issuer).await)
+    }
+    async fn current_set(&self, registry: &str) -> Answer<u32> {
+        said(self.bridge().current_set(registry).await)
+    }
+    async fn guardian_set(&self, registry: &str, version: u32) -> Answer<GuardianSet> {
+        said(self.bridge().guardian_set(registry, version).await)
+    }
+    async fn vault(&self, version: u32) -> Answer<Vault> {
+        said(self.bridge().vault(version).await)
+    }
+    async fn order(&self, txid: &[u8; 32]) -> Answer<Option<Order>> {
+        said(self.bridge().order(txid).await)
+    }
+    async fn withdrawal(&self, id: &[u8; 32]) -> Answer<Option<Withdrawal>> {
+        said(self.bridge().withdrawal(id).await)
+    }
+    async fn coin(&self, outpoint: &[u8; 36]) -> Answer<Option<CoinRecord>> {
+        said(self.bridge().coin(outpoint).await)
+    }
+    async fn terms(&self, outpoint: &[u8; 36]) -> Answer<Option<Terms>> {
+        said(self.bridge().terms(outpoint).await)
+    }
+}

@@ -1,0 +1,244 @@
+{
+  "environment": "testnet",
+  "stellar": {
+    "passphrase": "Test SDF Network ; September 2015",
+    "rpc": "https://soroban-testnet.stellar.org"
+  },
+  "contracts": {
+    "guardian_registry": "CCDHH2BRHBAEDG3EAMA35Z6FCVKJQXNFSNXMC43ILDIVMOQU2MWX5YVZ",
+    "bitcoin_client": "CBAL7DZKKOQZPD26HT7CFYR7AYISMPYBMCFPEDQ7LS2AK24BLXLLQI5A",
+    "issuer": "CD623HSGEZC6NEFJI75FURFC44YIUSBSPZWQX6QQU6UVBZF5LPGKZ2VC",
+    "bridge": "CDSCOTGXMMA2ZPH7NAHWMS73LJEEREI4JB5RP4M2I27ZWQXBD4RS6ZNT"
+  },
+  "wasm": {
+    "guardian_registry": "29a430971964dc8f06f18a7ea071794604b42c5462d24c6ddd5534b7dfdd4bfa",
+    "bitcoin_client": "46ac5dbfe79997348bbce6768982e9657d4d7bf8970bb2fef41a0896118f4f15",
+    "issuer": "17bc3c3f57222a678cd4b9ce6e7c782b881deaf30edf0b27bb3877d89422329b",
+    "bridge": "3c15552d5b0a5c9fc1997d836f6f55b4499a7ec8f0476232ed26cfe51cdaca5f"
+  },
+  "asset": {
+    "code": "tkBTC",
+    "issuer": "GBQSKCTPYKONPJUUMUIPJ5V77JXJBA2IF5PTRI6URRWAADKV6CCE4XKW",
+    "contract": "CD56S2TVLP3BN5KKPNNNLPJUT4437N4BWPWDBWZ2ZCQDHOPG5XWBB5BO"
+  },
+  "accounts": {
+    "deployer": "GDU22BCTYOKUIHJ5KOJIRY5UTB7UXAJD2EZYFA7YR7I5D5GFMKMRKJWG",
+    "relayer": "GB6ZEFME7X3VEZVEEXICHEJWBNR2ZLKGKA5MWZC6SOJL46AZL3RQVLWV",
+    "treasury": "GBB3CHZ3PU7IR4FGR2CHMTFIPO4HCAJHZBL3CGJNN7AEZ7MK4JU5MBVC",
+    "council": "GAT3DM36HJ7B7BAEXM2SO3PJAU5WPXTMF3OZ24WZO6ZJUPXRHVDFUGQY",
+    "cosigner_council": "GC2GACALA4IU2ZZBE6YIV3LQKKBUL3Y7JDPZ7ZCHZBSOTLD5ZP4Y4OD3",
+    "recovery_council": "GB5BJHDW6GDB4RVQ6S7Q3SAFYPJ7CMUR6Q2KALI5VFMOPEJ4EVUVEX7Q",
+    "operators": [
+      "GANS2XZFHME4V5JHTH67EYX4BEOXT7DFJOZ6UJRPIN6YQ7NO2HLQED5L",
+      "GCIBWQAZZBTJZUGBNNTXX3WOUYYUSNO7J6TSIL45YPDCZ5SAVMBKPSIX",
+      "GCNZWHEVQROTPWZ3IQZE7OEAZRVGYHK3AFSZKSXBEBUJ7NUN7OQILZV5",
+      "GA4ACX34DEH7LDNKZENAGXYZVCMK7CFY4JDRPYJNIPDGU3Q72T2GXD27",
+      "GAAOHWXKMOW7P5Z2U2RIIPYOR5MHLCJ5CE3HV555L2YBPHFJ6TDON4OP",
+      "GDD7TSRNX5MCA5XG3UVTLFIS6Q3CBELKX43EE2RFCTXB3ICLJJUTGOM2",
+      "GBR6ZOC6TH6GGMCL2TZVSKY25ICOMU7G2IGJN6D3J6MHMTBV3HY4K2PQ"
+    ],
+    "cosigners": [
+      "GBTQ6SVRVOYDAXNFAWE7DBFFEW2R6NPESQWDKRP2JUGZLDN5CMFNYCWF",
+      "GBA2XA3CNMQIQKDNRDARJ4WZARC2RZ7SUS6YU6M37ZWUADF2FEPEKDYT",
+      "GABEN5WJLP7LGK2PXL7JSQZ4GXFGSR6E6JHA74QKSSSS6CF5H3QBBZXG"
+    ],
+    "recovery": [
+      "GDRKOOQCUWH3VTZBJHBU7ZK3LH6ZGRWNRCHHW6KF7IJVJQUVGZMXNGJU",
+      "GDFEAKQDUXQXYPWRHVFNOOC6BF6MWFZEF7SYTHJEWWKGXNX5REJ6HZJ6",
+      "GBSZ3NBRQOCO5Q35N2YWBCZVKIQXADOMCU2FUJIZZUNJXK72PYBOZXMD"
+    ]
+  },
+  "guardians": {
+    "set": 1,
+    "threshold": 5,
+    "attestation_keys": [
+      "0dedd2a795f4625c1c115ba6ee8ec2b9e21eb74560ad6c43afea8d8a9881303c",
+      "2237fff7ff4f9d9206d5e11308d5591f6255f6058e0f05d31222acecfc08f42e",
+      "29bd61ea2c416dc2f557ae1fe02208699dc916dcab6b388b79ae24369a3b95c3",
+      "9bdf01eb56719f6f7a1274661d0e68d39d122b1a62d527928e2932dec943018e",
+      "d0818b99a8f6953fc62f0fc4d34494b2ad86bd14223ebff7ada03ad734308102",
+      "f0f2bcc87b891e301437d39d1b6ed9ecb9ec0dc863af18c4568c4bcfa58b10a0",
+      "f142e246a2cc2afd98b9c9550184036c8f0b4e91a94052778e6e1917f0425cad"
+    ]
+  },
+  "vault": {
+    "version": 0,
+    "quorum": 5,
+    "operators": [
+      "03b5b779a0342462eaf485023fcd7ff6a26443d568cd06c6272721e208742a5194",
+      "02682b38f36eb2344f5813734d4d1cb494f1d79216a82d763b90c9094e2a14ad96",
+      "03e5c384464bc3b147054a7d7ad2cd89d72ff3c6cb00481f8cbd2364fe84e8cdb2",
+      "03bcbb4381ec12a68c51340a60ade1437eaa601ad2ab26b59892759af01939d91b",
+      "0383f4e15f78d289740f6ae10fbb69754a1124f8c4d5410a84177b3c346583ef9c",
+      "0325f672299268b505f44b5593e8cf5c6985e633f59a6a7aec010af120a007e252",
+      "03b108d1e7e41cb7fa80447b35b333a71e463bc72a2d8b418ee7d7359886b712ef"
+    ],
+    "cosign": 2,
+    "cosigners": [
+      "029d524c2a7a9f6afca95bef76d63bfa391baccf40c9b3561d2309735d1afc6b26",
+      "03e5475b4e8be82779167de8228a27286ffa30d3aaaf52f5a539685bbfdc26c988",
+      "03bbfa3adfae2f6f4c408def8d00ee20b642151d3bbaac5e74bc28ad91ad438d7b"
+    ],
+    "recover": 2,
+    "recovery": [
+      "03c3df07c47fa4c8740aa0358312228b87cadb22e6b222acea20b13e2d6752976e",
+      "03682b24cef0ff8d70b6f33cb5a7385473ef12faa832b4d6209eceb6aabef40247",
+      "03ddf802e776b7cf99ed1843ef21458ef30c3bb7436c1f112ae08048f118fb12b3"
+    ]
+  },
+  "members": [
+    {
+      "name": "operator-1",
+      "role": "operator",
+      "account": "GANS2XZFHME4V5JHTH67EYX4BEOXT7DFJOZ6UJRPIN6YQ7NO2HLQED5L",
+      "attestation_key": "29bd61ea2c416dc2f557ae1fe02208699dc916dcab6b388b79ae24369a3b95c3",
+      "bitcoin_key": "03b5b779a0342462eaf485023fcd7ff6a26443d568cd06c6272721e208742a5194"
+    },
+    {
+      "name": "operator-2",
+      "role": "operator",
+      "account": "GCIBWQAZZBTJZUGBNNTXX3WOUYYUSNO7J6TSIL45YPDCZ5SAVMBKPSIX",
+      "attestation_key": "d0818b99a8f6953fc62f0fc4d34494b2ad86bd14223ebff7ada03ad734308102",
+      "bitcoin_key": "02682b38f36eb2344f5813734d4d1cb494f1d79216a82d763b90c9094e2a14ad96"
+    },
+    {
+      "name": "operator-3",
+      "role": "operator",
+      "account": "GCNZWHEVQROTPWZ3IQZE7OEAZRVGYHK3AFSZKSXBEBUJ7NUN7OQILZV5",
+      "attestation_key": "0dedd2a795f4625c1c115ba6ee8ec2b9e21eb74560ad6c43afea8d8a9881303c",
+      "bitcoin_key": "03e5c384464bc3b147054a7d7ad2cd89d72ff3c6cb00481f8cbd2364fe84e8cdb2"
+    },
+    {
+      "name": "operator-4",
+      "role": "operator",
+      "account": "GA4ACX34DEH7LDNKZENAGXYZVCMK7CFY4JDRPYJNIPDGU3Q72T2GXD27",
+      "attestation_key": "2237fff7ff4f9d9206d5e11308d5591f6255f6058e0f05d31222acecfc08f42e",
+      "bitcoin_key": "03bcbb4381ec12a68c51340a60ade1437eaa601ad2ab26b59892759af01939d91b"
+    },
+    {
+      "name": "operator-5",
+      "role": "operator",
+      "account": "GAAOHWXKMOW7P5Z2U2RIIPYOR5MHLCJ5CE3HV555L2YBPHFJ6TDON4OP",
+      "attestation_key": "f0f2bcc87b891e301437d39d1b6ed9ecb9ec0dc863af18c4568c4bcfa58b10a0",
+      "bitcoin_key": "0383f4e15f78d289740f6ae10fbb69754a1124f8c4d5410a84177b3c346583ef9c"
+    },
+    {
+      "name": "operator-6",
+      "role": "operator",
+      "account": "GDD7TSRNX5MCA5XG3UVTLFIS6Q3CBELKX43EE2RFCTXB3ICLJJUTGOM2",
+      "attestation_key": "f142e246a2cc2afd98b9c9550184036c8f0b4e91a94052778e6e1917f0425cad",
+      "bitcoin_key": "0325f672299268b505f44b5593e8cf5c6985e633f59a6a7aec010af120a007e252"
+    },
+    {
+      "name": "operator-7",
+      "role": "operator",
+      "account": "GBR6ZOC6TH6GGMCL2TZVSKY25ICOMU7G2IGJN6D3J6MHMTBV3HY4K2PQ",
+      "attestation_key": "9bdf01eb56719f6f7a1274661d0e68d39d122b1a62d527928e2932dec943018e",
+      "bitcoin_key": "03b108d1e7e41cb7fa80447b35b333a71e463bc72a2d8b418ee7d7359886b712ef"
+    },
+    {
+      "name": "cosigner-1",
+      "role": "cosigner",
+      "account": "GBTQ6SVRVOYDAXNFAWE7DBFFEW2R6NPESQWDKRP2JUGZLDN5CMFNYCWF",
+      "bitcoin_key": "029d524c2a7a9f6afca95bef76d63bfa391baccf40c9b3561d2309735d1afc6b26"
+    },
+    {
+      "name": "cosigner-2",
+      "role": "cosigner",
+      "account": "GBA2XA3CNMQIQKDNRDARJ4WZARC2RZ7SUS6YU6M37ZWUADF2FEPEKDYT",
+      "bitcoin_key": "03e5475b4e8be82779167de8228a27286ffa30d3aaaf52f5a539685bbfdc26c988"
+    },
+    {
+      "name": "cosigner-3",
+      "role": "cosigner",
+      "account": "GABEN5WJLP7LGK2PXL7JSQZ4GXFGSR6E6JHA74QKSSSS6CF5H3QBBZXG",
+      "bitcoin_key": "03bbfa3adfae2f6f4c408def8d00ee20b642151d3bbaac5e74bc28ad91ad438d7b"
+    },
+    {
+      "name": "recovery-1",
+      "role": "recovery",
+      "account": "GDRKOOQCUWH3VTZBJHBU7ZK3LH6ZGRWNRCHHW6KF7IJVJQUVGZMXNGJU",
+      "bitcoin_key": "03c3df07c47fa4c8740aa0358312228b87cadb22e6b222acea20b13e2d6752976e"
+    },
+    {
+      "name": "recovery-2",
+      "role": "recovery",
+      "account": "GDFEAKQDUXQXYPWRHVFNOOC6BF6MWFZEF7SYTHJEWWKGXNX5REJ6HZJ6",
+      "bitcoin_key": "03682b24cef0ff8d70b6f33cb5a7385473ef12faa832b4d6209eceb6aabef40247"
+    },
+    {
+      "name": "recovery-3",
+      "role": "recovery",
+      "account": "GBSZ3NBRQOCO5Q35N2YWBCZVKIQXADOMCU2FUJIZZUNJXK72PYBOZXMD",
+      "bitcoin_key": "03ddf802e776b7cf99ed1843ef21458ef30c3bb7436c1f112ae08048f118fb12b3"
+    }
+  ],
+  "vaults": [
+    "00208d2ba8ad421489bf2ec4848ecf120755af37788b2c14bbffbab65eeb4be955a8"
+  ],
+  "fee_wallet_public_key": "02544e1080b03bd4b191d1f589286be28dd61daeefcf2c79f34559d6ef691a2bb1",
+  "fee_wallet_address": "tb1q7szkxusk4n9w0x3kk08vdxvjh6dlxle8xpjxyq",
+  "rules": {
+    "bridge": {
+      "min_confirmations": 3,
+      "final_confirmations": 3,
+      "fresh": 1008,
+      "refund_after": 4320,
+      "recover_after": 26280,
+      "max_lag": 14400,
+      "min_amount": "5000",
+      "min_coin": "5000",
+      "fee_ppm": "1000",
+      "fee_min": "50",
+      "window_sats": "300000000",
+      "window": "10368",
+      "large_sats": "100000000",
+      "large_delay": "21600",
+      "patience": "7200",
+      "stop_length": "86400",
+      "stop_pause": "604800"
+    },
+    "issuer": {
+      "burst": "30000000",
+      "per_day": "250000000",
+      "ceiling": "1000000000"
+    },
+    "registry": {
+      "max_validity": "86400",
+      "recovery_delay": "604800"
+    }
+  },
+  "bitcoin": {
+    "network": "signet",
+    "checkpoint": {
+      "height": 337530,
+      "hash": "0000000435628a0b589185ef1321ad49e29496d61123c2ef71fef9b949767234",
+      "period": {
+        "bits": 487921895,
+        "first_time": 1798186256
+      },
+      "sources": [
+        "https://mempool.space/signet/api",
+        "https://blockstream.info/signet/api"
+      ]
+    }
+  },
+  "transactions": {
+    "set up council": "26f2325cb3613e900859f56e685355619a5710a9e0c3b301d82d90ee9d70998c",
+    "set up cosigner_council": "17ad8917bcc2432ea31f678864574ebba49736d951f91d26cba72c197c90225e",
+    "set up recovery_council": "a9e125ca94b40ac44c1827aecfafcabc47d3f0fd187207ef0ca5d17638f22032",
+    "create the asset contract": "2f1bbd19a93d1aeca918dc9284572d9d95f9c7325ca4ccf08bc3d3fc29081cbd",
+    "treasury trusts the asset": "45f8dab9092d8c97aed1de15b09e5f11d1a04b7164e856bacb7b2433ab1ec7ae",
+    "create guardian_registry": "c17f6ab95e69d75cc3a20f8e349abad1866ee3965dc2526f530d2a91892e0e47",
+    "create bitcoin_client": "c0fd2b6f3d853f2a10d896450627f168bd588923d96a7dd121f3698bafd44839",
+    "create issuer": "85d9962cb0381b91f6f392e21f5e4544aee12abd8fd7327cf2817721c51f4597",
+    "upload bridge": "6c802ff6223560903d2941b04795b5145a0eae11981c6e2780255771297fac4f",
+    "create bridge": "21c9b80bd55c76b0b035fbbd3788cb5b984b74346c550048213e5a803088d245",
+    "make the issuer contract admin of the asset": "2d0b863920df06a8c6041dbdebafd3c5b953f583daedeaa6e7fdd29f5fc102c9",
+    "lock the issuing account": "75183e6a0f1e65754042693a1483ef433485a352d3997a2b5ae9e53454645cd5",
+    "extend guardian_registry": "12614b6e08f84fcf1077d26940f9e816edfa8352757384cb53c8923d658ce591",
+    "extend bitcoin_client": "766d07f75b0c89650f0f3f85133b274eff21b2ffad29f35cccbecc5b72cfedc2",
+    "extend issuer": "a72c98456047c46cc4b6b64f4e3869edaab1e9697b4fc8bd692ca64191782b89",
+    "extend bridge": "f47178b7a6915bca70aa7c77fd3f705c9bf2bdcf4ad88fbe8d08f3235d2dc2b6"
+  }
+}
