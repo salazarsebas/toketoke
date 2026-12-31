@@ -9,7 +9,7 @@ actionlint=$(ci/tool.sh actionlint)
 zizmor=$(ci/tool.sh zizmor)
 lock=$(ci/tool.sh gh-actions-lock)
 
-"$shellcheck" ci/*.sh
+"$shellcheck" ci/*.sh infrastructure/*.sh
 "$actionlint" -shellcheck "$shellcheck"
 "$zizmor" --offline --persona=pedantic --min-severity=low .github
 "$lock" --verify --fail-on-warning

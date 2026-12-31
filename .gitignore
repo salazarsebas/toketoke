@@ -9,6 +9,9 @@ coverage/
 !.env.example
 .stellar/
 
+# infrastructure/up.sh keeps keys outside the repository. In case that changes.
+infrastructure/.local/
+
 # Local tools
 .worktrees/
 .DS_Store

@@ -1,0 +1,145 @@
+# The whole bridge on one machine. Start it with infrastructure/up.sh, which
+# makes the keys and writes the settings that are read here.
+#
+# lab:     Bitcoin is a private regtest node with its own miner, Stellar is the
+#          public testnet, and the keys are made for this machine and worth nothing.
+# testnet: Bitcoin signet through public explorers, with the keys of an
+#          existing deployment.
+
+x-image: &image
+  image: toketoke-${MODE:?run infrastructure/up.sh}
+  # The guardian and the server run from one image.
+  build:
+    context: ..
+    dockerfile: infrastructure/Dockerfile
+    args:
+      DEPLOYMENT_JSON: ${DEPLOYMENT_JSON}
+      SITE_URL: http://localhost:${PORT}
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+x-guardian: &guardian
+  <<: *image
+  # As the owner of the identity files, which refuse to be readable by others.
+  user: ${HOST_USER}
+  entrypoint: [/usr/local/bin/toketoke-guardian]
+  healthcheck:
+    disable: true
+  depends_on:
+    server:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: toketoke
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -d, toketoke]
+      interval: 3s
+      retries: 30
+
+  server:
+    <<: *image
+    env_file: ${STATE}/server.env
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/toketoke
+      DEPLOYMENT_FILE: /deployment.json
+    volumes:
+      - ${DEPLOYMENT}:/deployment.json:ro
+    ports:
+      - 127.0.0.1:${PORT}:8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  operators:
+    <<: *guardian
+    command:
+      - --config
+      - /state/config.json
+      - --identity
+      - /keys/operator-1.json
+      - --identity
+      - /keys/operator-2.json
+      - --identity
+      - /keys/operator-3.json
+      - --identity
+      - /keys/operator-4.json
+      - --identity
+      - /keys/operator-5.json
+      - --identity
+      - /keys/operator-6.json
+      - --identity
+      - /keys/operator-7.json
+    volumes:
+      - ${STATE}/operators:/state
+      - ${KEYS}/operator-1.json:/keys/operator-1.json:ro
+      - ${KEYS}/operator-2.json:/keys/operator-2.json:ro
+      - ${KEYS}/operator-3.json:/keys/operator-3.json:ro
+      - ${KEYS}/operator-4.json:/keys/operator-4.json:ro
+      - ${KEYS}/operator-5.json:/keys/operator-5.json:ro
+      - ${KEYS}/operator-6.json:/keys/operator-6.json:ro
+      - ${KEYS}/operator-7.json:/keys/operator-7.json:ro
+
+  cosigners:
+    <<: *guardian
+    command:
+      - --config
+      - /state/config.json
+      - --identity
+      - /keys/cosigner-1.json
+      - --identity
+      - /keys/cosigner-2.json
+      - --identity
+      - /keys/cosigner-3.json
+    volumes:
+      - ${STATE}/cosigners:/state
+      - ${KEYS}/cosigner-1.json:/keys/cosigner-1.json:ro
+      - ${KEYS}/cosigner-2.json:/keys/cosigner-2.json:ro
+      - ${KEYS}/cosigner-3.json:/keys/cosigner-3.json:ro
+
+  bitcoind:
+    profiles: [lab]
+    image: &bitcoin bitcoin/bitcoin:29.2@sha256:6ddb933a3329d201ced420645ee9a8b44bc1ddbf1a5cfd9cc2053f1b8515227c
+    restart: unless-stopped
+    command:
+      - -regtest
+      - -txindex
+      - -fallbackfee=0.0001
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=0.0.0.0/0
+      - -rpcuser=lab
+      - -rpcpassword=${RPC_PASSWORD}
+    volumes:
+      - bitcoin:/home/bitcoin/.bitcoin
+    networks:
+      default:
+        # A guardian insists on two addresses for each chain. In the lab both
+        # names are this one node.
+        aliases: [bitcoind, bitcoind2]
+
+  miner:
+    profiles: [lab]
+    image: *bitcoin
+    restart: unless-stopped
+    entrypoint: [sh, -c]
+    command:
+      - |
+        while sleep "$${MINE_SECONDS}"; do
+          bitcoin-cli -regtest -rpcconnect=bitcoind -rpcuser=lab -rpcpassword="$${RPC_PASSWORD}" -rpcwallet=miner -generate 1 > /dev/null
+        done
+    environment:
+      MINE_SECONDS: ${MINE_SECONDS:-20}
+      RPC_PASSWORD: ${RPC_PASSWORD}
+    depends_on: [bitcoind]
+
+volumes:
+  postgres:
+  bitcoin:
