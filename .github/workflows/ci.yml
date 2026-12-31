@@ -120,6 +120,13 @@ jobs:
       - run: ci/vault.sh "$NETWORK"
         env:
           NETWORK: ${{ matrix.network }}
+      # The program to record after a change, for people without a Linux x86-64 machine.
+      - if: failure() && matrix.network == 'solana'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: vault.so
+          path: vaults/solana/target/deploy/toketoke_solana_vault.so
+          retention-days: 7
 
   typescript:
     needs: changes

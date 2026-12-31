@@ -76,5 +76,10 @@ and fees on a local validator of solana 3.1.15. The caller pays the rent and it 
 
 ## Testing
 
-`./test.sh` does everything: format, lints, a fresh build that has to give the bytes of `vault.so`, the program's tests
-against it, and the client against a `solana-test-validator` that the test starts and stops.
+`./test.sh` does everything: format, lints, a fresh build, the program's tests against it, and the client against a
+`solana-test-validator` that the test starts and stops.
+
+**`vault.so` is what this source gives on Linux x86-64**, and there the test compares every byte. Solana's tools bring
+a compiled standard library that differs a little between systems, so a Mac makes a program that does the same and
+is not identical. After a change of the source, take `vault.so` from the failed job of the pull request and write its
+SHA-256 into `vault.so.sha256`.

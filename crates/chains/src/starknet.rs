@@ -135,8 +135,7 @@ impl Starknet {
     }
 
     async fn units_of(&self, owner: Felt) -> Result<u64> {
-        let balance = self.view(self.coin, "balance_of", &[owner]).await?;
-        units(fri(&balance)? / UNIT)
+        units(self.balance(owner).await? / UNIT)
     }
 
     /// The deposit that an event of the vault records.
@@ -187,6 +186,11 @@ impl Starknet {
             )));
         }
         Ok(bounds)
+    }
+
+    /// Coins of an account, in fri.
+    async fn balance(&self, account: Felt) -> Result<u128> {
+        fri(&self.view(self.coin, "balance_of", &[account]).await?)
     }
 
     /// The arguments of `release`, with a quorum of each group picked from `signatures`.
@@ -430,8 +434,7 @@ impl Courier for Starknet {
 
     async fn funds(&self) -> Result<(u64, u64)> {
         let (_, account) = self.key()?;
-        let balance = self.view(self.coin, "balance_of", &[account]).await?;
-        Ok((units(fri(&balance)? / MILLIONTH)?, ENOUGH))
+        Ok((units(self.balance(account).await? / MILLIONTH)?, ENOUGH))
     }
 
     async fn prepare(&self, call: &Call) -> Result<Prepared> {
@@ -455,6 +458,14 @@ impl Courier for Starknet {
         })?;
         let mut invoke = Invoke::new(INVOKE, account, calldata, nonce);
         invoke.resource_bounds = self.bounds(&key, invoke.clone(), chain).await?;
+        // The network takes no transaction that its sender could not pay for. That is no failure of the call, so it is not
+        // even made before the account has the coins.
+        let (has, most) = (self.balance(account).await?, invoke.resource_bounds.most()?);
+        if has < most {
+            return Err(Error::Unreachable(format!(
+                "our account has {has} fri and the transaction may cost {most}"
+            )));
+        }
         let hash = invoke.sign(&key, chain)?;
         let envelope = serde_json::to_vec(&invoke)
             .map_err(|e| Error::Refused(format!("cannot write the transaction: {e}")))?;
