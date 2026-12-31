@@ -56,6 +56,14 @@ BRIDGE_ID=C... bun check-address.ts G... tb1q... <salt> <address you were given>
 
 It reads the keys from the bridge contract through a Stellar RPC you choose and computes the address. The salt is in `next_action.deposit_address.derivation.salt`.
 
+## 6. Count the reserve without believing us
+
+```sh
+API_URL=... BRIDGE_ID=C... bun count-reserve.ts
+```
+
+It asks a Bitcoin explorer and the bridge contract about every coin, adds up the ones on which both agree, and compares the sum with the tokens that exist and the withdrawals that wait. The server only says at which addresses to look, so it can hide a coin and cannot invent one. The last line is `COVERED` or `SHORT`, and the exit code is 0 or 1.
+
 ## What you have to trust
 
 - **The guardians.** Five of seven operators and two of three co-signers release the reserve together. If both groups are compromised, it can be stolen. If they disappear, a third group can return it after about six months. No single key can close the way out.
