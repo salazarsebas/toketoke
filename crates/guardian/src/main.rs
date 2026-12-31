@@ -1,10 +1,10 @@
 //! `toketoke-guardian --config guardian.json --identity operator-1.json [--identity ...]`
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     fmt::Display,
     path::{Path, PathBuf},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use serde::Deserialize;
@@ -18,7 +18,7 @@ use toketoke_chains::{
     vault::{self, Courier, Kind, Route},
 };
 use toketoke_guardian::{
-    Identity, Journal, Live, LiveGate, Policy, Refusal, Role,
+    Identity, Journal, Live, LiveGate, Pace, Policy, Refusal, Role,
     deposit::{self, Home},
     payout,
     relay::{self, Attestation, RouteAttestation, RouteSignature, Server, Signatures, Work},
@@ -27,6 +27,7 @@ use toketoke_guardian::{
 
 /// Pause before a server that did not answer at the start is asked again.
 const AGAIN: Duration = Duration::from_secs(2);
+const OTHER_FORM: &str = "refused: the server wrote it in another form";
 const TESTNET: &str = "Test SDF Network ; September 2015";
 const SIGNET_GENESIS: &str = "00000008819873e925422c1ff0f99f7cc9bbb232af63a077a480a3633bee1ef6";
 
@@ -48,6 +49,7 @@ struct Config {
     bitcoin_genesis: String,
     /// Where the journals go.
     state_dir: PathBuf,
+    /// The longest pause before it looks at the same thing again.
     #[serde(default = "interval")]
     interval_seconds: u64,
     #[serde(default)]
@@ -141,9 +143,13 @@ struct Guardian {
     server: Server,
     ways: Vec<Way>,
     keys: Vec<(Identity, Journal)>,
+    pace: Pace,
     /// The last thing said about each item, so that the log repeats nothing.
     said: HashMap<String, String>,
 }
+
+/// What came of looking at an item, for the log. `Ok` if every key signed and the server took it.
+type Outcome = Result<String, String>;
 
 impl Guardian {
     fn say(&mut self, item: &str, what: String) {
@@ -153,14 +159,27 @@ impl Guardian {
         }
     }
 
+    fn is_due(&self, item: &str) -> bool {
+        self.pace.is_due(item, Instant::now())
+    }
+
+    fn looked(&mut self, item: &str, outcome: Outcome) {
+        self.pace.looked(item, outcome.is_ok(), Instant::now());
+        self.say(item, outcome.unwrap_or_else(|refusal| refusal));
+    }
+
     async fn pass(&mut self, work: &Work) {
+        self.pace.forget(Instant::now());
         for wanted in &work.deposits {
             if !self.keys.iter().any(|(i, _)| i.role == Role::Operator) {
                 break;
             }
             let item = format!("deposit {}:{}", wanted.txid, wanted.vout);
+            if !self.is_due(&item) {
+                continue;
+            }
             let Some((at, terms)) = wanted.parse() else {
-                self.say(&item, "refused: the server wrote it in another form".into());
+                self.looked(&item, Err(OTHER_FORM.into()));
                 continue;
             };
             let facts = deposit::agreed(
@@ -175,7 +194,7 @@ impl Guardian {
             let (facts, now) = match facts.and_then(on_time) {
                 Ok(found) => found,
                 Err(refusal) => {
-                    self.say(&item, format!("refused: {refusal}"));
+                    self.looked(&item, Err(format!("refused: {refusal}")));
                     continue;
                 }
             };
@@ -195,20 +214,23 @@ impl Guardian {
                             signature: hex::encode(s.signature),
                         };
                         match self.server.hand_in("attestations", &body).await {
-                            Ok(()) => outcome.push("attested".to_string()),
-                            Err(e) => outcome.push(format!("not accepted by the server: {e}")),
+                            Ok(()) => outcome.push(Ok("attested")),
+                            Err(e) => outcome.push(Err(format!("not accepted by the server: {e}"))),
                         }
                     }
-                    Err(refusal) => outcome.push(format!("refused: {refusal}")),
+                    Err(refusal) => outcome.push(Err(format!("refused: {refusal}"))),
                 }
             }
-            self.say(&item, together(outcome));
+            self.looked(&item, together(outcome));
         }
 
         for order in &work.orders {
             let item = format!("payout {order}");
+            if !self.is_due(&item) {
+                continue;
+            }
             let Ok(txid) = order.parse::<Txid>() else {
-                self.say(&item, "refused: the server wrote it in another form".into());
+                self.looked(&item, Err(OTHER_FORM.into()));
                 continue;
             };
             let plan = payout::agreed(
@@ -222,7 +244,7 @@ impl Guardian {
             let (plan, now) = match plan.and_then(on_time) {
                 Ok(found) => found,
                 Err(refusal) => {
-                    self.say(&item, format!("refused: {refusal}"));
+                    self.looked(&item, Err(format!("refused: {refusal}")));
                     continue;
                 }
             };
@@ -238,39 +260,43 @@ impl Guardian {
                             signatures: signatures.iter().map(hex::encode).collect(),
                         };
                         match self.server.hand_in("signatures", &body).await {
-                            Ok(()) => outcome.push("signed".to_string()),
-                            Err(e) => outcome.push(format!("not accepted by the server: {e}")),
+                            Ok(()) => outcome.push(Ok("signed")),
+                            Err(e) => outcome.push(Err(format!("not accepted by the server: {e}"))),
                         }
                     }
-                    Err(refusal) => outcome.push(format!("refused: {refusal}")),
+                    Err(refusal) => outcome.push(Err(format!("refused: {refusal}"))),
                 }
             }
-            self.say(&item, together(outcome));
+            self.looked(&item, together(outcome));
         }
 
         for wanted in &work.credits {
             let item = format!("{} deposit {}", wanted.asset, wanted.id);
-            let outcome = self.credit(wanted).await;
-            self.say(&item, outcome);
+            if self.is_due(&item) {
+                let outcome = self.credit(wanted).await;
+                self.looked(&item, outcome);
+            }
         }
         for wanted in &work.releases {
             let item = format!("{} withdrawal {}", wanted.asset, wanted.id);
-            let outcome = self.release(wanted).await;
-            self.say(&item, outcome);
+            if self.is_due(&item) {
+                let outcome = self.release(wanted).await;
+                self.looked(&item, outcome);
+            }
         }
     }
 
     /// What to say about a deposit of a vault after looking at it.
-    async fn credit(&mut self, wanted: &relay::Credit) -> String {
+    async fn credit(&mut self, wanted: &relay::Credit) -> Outcome {
         let Some(way) = self
             .ways
             .iter()
             .find(|w| w.served.gateway == wanted.gateway)
         else {
-            return "refused: its gateway is not in the settings".into();
+            return Err("refused: its gateway is not in the settings".into());
         };
         let Some(id) = relay::word(&wanted.id) else {
-            return "refused: the server wrote it in another form".into();
+            return Err(OTHER_FORM.into());
         };
         let asked = Wanted {
             id,
@@ -281,7 +307,7 @@ impl Guardian {
         let facts = route::credit(&way.gates, way.vaults(), &way.served, &self.policy, asked).await;
         let (facts, now) = match facts.and_then(on_time) {
             Ok(found) => found,
-            Err(refusal) => return format!("refused: {refusal}"),
+            Err(refusal) => return Err(format!("refused: {refusal}")),
         };
         let mut outcome = Vec::new();
         for (identity, journal) in &mut self.keys {
@@ -296,31 +322,31 @@ impl Guardian {
                         signature: hex::encode(s.signature),
                     };
                     match self.server.hand_in("route-attestations", &body).await {
-                        Ok(()) => outcome.push("attested".to_string()),
-                        Err(e) => outcome.push(format!("not accepted by the server: {e}")),
+                        Ok(()) => outcome.push(Ok("attested")),
+                        Err(e) => outcome.push(Err(format!("not accepted by the server: {e}"))),
                     }
                 }
-                Err(refusal) => outcome.push(format!("refused: {refusal}")),
+                Err(refusal) => outcome.push(Err(format!("refused: {refusal}"))),
             }
         }
         together(outcome)
     }
 
-    async fn release(&mut self, wanted: &relay::Release) -> String {
+    async fn release(&mut self, wanted: &relay::Release) -> Outcome {
         let Some(way) = self
             .ways
             .iter()
             .find(|w| w.served.gateway == wanted.gateway)
         else {
-            return "refused: its gateway is not in the settings".into();
+            return Err("refused: its gateway is not in the settings".into());
         };
         let Some(id) = relay::word(&wanted.id) else {
-            return "refused: the server wrote it in another form".into();
+            return Err(OTHER_FORM.into());
         };
         let release = route::release(&way.gates, way.vaults(), &way.served, id).await;
         let (release, now) = match release.and_then(on_time) {
             Ok(found) => found,
-            Err(refusal) => return format!("refused: {refusal}"),
+            Err(refusal) => return Err(format!("refused: {refusal}")),
         };
         let mut outcome = Vec::new();
         for (identity, journal) in &mut self.keys {
@@ -333,11 +359,11 @@ impl Guardian {
                         signature: hex::encode(signature),
                     };
                     match self.server.hand_in("route-signatures", &body).await {
-                        Ok(()) => outcome.push("signed".to_string()),
-                        Err(e) => outcome.push(format!("not accepted by the server: {e}")),
+                        Ok(()) => outcome.push(Ok("signed")),
+                        Err(e) => outcome.push(Err(format!("not accepted by the server: {e}"))),
                     }
                 }
-                Err(refusal) => outcome.push(format!("refused: {refusal}")),
+                Err(refusal) => outcome.push(Err(format!("refused: {refusal}"))),
             }
         }
         together(outcome)
@@ -345,10 +371,14 @@ impl Guardian {
 }
 
 /// What the keys did, each thing once.
-fn together(mut outcome: Vec<String>) -> String {
-    outcome.sort();
-    outcome.dedup();
-    outcome.join(", ")
+fn together(keys: Vec<Result<&str, String>>) -> Outcome {
+    let signed = keys.iter().all(Result::is_ok);
+    let said = keys
+        .into_iter()
+        .map(|key| key.map_or_else(|refusal| refusal, String::from));
+    let said = said.collect::<BTreeSet<_>>();
+    let said = Vec::from_iter(said).join(", ");
+    if signed { Ok(said) } else { Err(said) }
 }
 
 /// Passes on what the sources gave if their time is also this machine's.
@@ -370,7 +400,7 @@ async fn answer<T, E: Display>(ask: impl AsyncFn() -> Result<T, E>) -> T {
     }
 }
 
-async fn start() -> Result<(Guardian, Duration), String> {
+async fn start() -> Result<Guardian, String> {
     let usage = "usage: toketoke-guardian --config <file> --identity <file> [--identity <file>]...";
     let mut args = std::env::args().skip(1);
     let (mut config, mut identities) = (None, Vec::new());
@@ -453,7 +483,7 @@ async fn start() -> Result<(Guardian, Duration), String> {
         vaults,
     };
     let server = Server::new(&config.server);
-    let guardian = Guardian {
+    Ok(Guardian {
         home,
         policy: config.policy,
         ledgers,
@@ -461,17 +491,14 @@ async fn start() -> Result<(Guardian, Duration), String> {
         server,
         ways,
         keys,
+        pace: Pace::new(Duration::from_secs(config.interval_seconds.max(1))),
         said: HashMap::new(),
-    };
-    Ok((
-        guardian,
-        Duration::from_secs(config.interval_seconds.max(1)),
-    ))
+    })
 }
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    let (mut guardian, interval) = match start().await {
+    let mut guardian = match start().await {
         Ok(started) => started,
         Err(why) => {
             eprintln!("{why}");
@@ -488,6 +515,6 @@ async fn main() -> std::process::ExitCode {
             Ok(work) => guardian.pass(&work).await,
             Err(e) => guardian.say("server", e),
         }
-        tokio::time::sleep(interval).await;
+        tokio::time::sleep(guardian.pace.ask()).await;
     }
 }

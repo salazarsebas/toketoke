@@ -123,6 +123,10 @@ Optional: `passphrase` (testnet), `bitcoin_genesis` (signet), `interval_seconds`
 values above (see `src/policy.rs`). A Bitcoin source may also be a node as `http://user:password@host:port`, with
 `txindex=1`.
 
+The guardian asks the server for work every 3 seconds and looks at what is new at once. After a refusal it looks again
+after 3, 6 and 12 seconds and then every `interval_seconds`, and that is also the pause after a signature. So new work is
+signed within seconds, while something that has to wait does not use up the requests that a public node allows.
+
 With vaults on other networks:
 
 ```json
