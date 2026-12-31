@@ -22,18 +22,27 @@ if [ "$(uname -sm)" != "Linux x86_64" ]; then
   exit
 fi
 
-bin=${RUNNER_TEMP:-$HOME/.cache/toketoke}/tools/${hash:0:12}/$name
-if [ ! -x "$bin" ]; then
-  tmp=$(mktemp -d)
+home=${RUNNER_TEMP:-$HOME/.cache/toketoke}/tools/${hash:0:12}
+if [ ! -d "$home/files" ]; then
+  mkdir -p "$home"
+  tmp=$(mktemp -d "$home/XXXXXX")
   trap 'rm -rf "$tmp"' EXIT
   curl -fsSL --retry 3 -o "$tmp/download" "$url" || fail "could not download $url"
   sha256sum --check --status <<< "$hash  $tmp/download" || fail "$url does not have the hash in $lock"
   mkdir "$tmp/files"
   case "$url" in
     *.tar.gz) tar -xzf "$tmp/download" -C "$tmp/files" ;;
+    *.tar.bz2) tar -xjf "$tmp/download" -C "$tmp/files" ;;
     *.zip) unzip -q "$tmp/download" -d "$tmp/files" ;;
-    *) mv "$tmp/download" "$tmp/files/$name" ;;
+    *) install -m 755 "$tmp/download" "$tmp/files/$name" ;;
   esac
-  install -D -m 755 "$(find "$tmp/files" -type f -name "$name")" "$bin"
+  mv "$tmp/files" "$home/files"
+fi
+bin=$home/bin/$name
+if [ ! -x "$bin" ]; then
+  mkdir -p "$home/bin"
+  # A link, because some programs look for what came with them next to themselves.
+  ln -sfn "$(find "$home/files" -type f -name "$name" -perm -u+x -print -quit)" "$bin"
+  [ -x "$bin" ] || fail "$url does not contain it"
 fi
 echo "$bin"

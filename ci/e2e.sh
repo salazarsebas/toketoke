@@ -1,10 +1,10 @@
 #!/bin/bash
 # The tests of tests/ against the real programs: a regtest Bitcoin node, a
-# Stellar network of our own, the database, the server and the guardians. It
-# needs Docker, the PostgreSQL server programs (initdb, pg_ctl) and, outside CI,
+# Stellar network of our own, the database, the server and the guardians, and
+# for the other networks a node of each. It needs Docker, the PostgreSQL server programs (initdb, pg_ctl) and, outside CI,
 # the tools of ci/tools.lock.
 #
-#   ci/e2e.sh                                 a deposit and a withdrawal
+#   ci/e2e.sh                                 a deposit and a withdrawal of each asset
 #   ci/e2e.sh ./adversarial/money.test.ts     one file of attacks and failures
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -21,7 +21,11 @@ horizon=http://127.0.0.1:${STELLAR_PORT:-8000}
 bun=$(ci/tool.sh bun)
 bitcoind=$(ci/tool.sh bitcoind)
 stellar=$(ci/tool.sh stellar)
+anvil=$(ci/tool.sh anvil)
+solana=$(ci/tool.sh solana-test-validator)
+devnet=$(ci/tool.sh starknet-devnet)
 PATH=$(dirname "$bun"):$(dirname "$bitcoind"):$(dirname "$stellar"):$PATH
+PATH=$(dirname "$anvil"):$(dirname "$solana"):$(dirname "$devnet"):$PATH
 # Where Ubuntu keeps initdb and pg_ctl.
 for dir in /usr/lib/postgresql/*/bin; do
   [ ! -d "$dir" ] || PATH=$PATH:$dir

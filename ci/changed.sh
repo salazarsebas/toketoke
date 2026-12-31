@@ -9,8 +9,8 @@
 # checked before anybody thinks of adding it here.
 set -euo pipefail
 
-rust=false contracts=false typescript=false workflows=false
-everything() { rust=true contracts=true typescript=true workflows=true; }
+rust=false contracts=false vaults=false typescript=false workflows=false
+everything() { rust=true contracts=true vaults=true typescript=true workflows=true; }
 
 if [ "${1:-}" = - ]; then
   files=$(cat)
@@ -25,12 +25,18 @@ fi
 while IFS= read -r file; do
   case "$file" in
     # The contracts computed them, and the SDK is compared with them.
-    crates/*/vectors/*) rust=true contracts=true typescript=true ;;
+    crates/*/vectors/*) rust=true contracts=true vaults=true typescript=true ;;
+    # The clients of the vaults, and the message that a vault checks.
+    crates/chains/* | crates/attestation/*) rust=true contracts=true vaults=true ;;
+    # The deployment reads what is built there.
+    vaults/*) rust=true vaults=true typescript=true ;;
     # A contract may use a crate, so it is built again when one changes.
     crates/* | contracts/* | Cargo.toml) rust=true contracts=true ;;
     apps/server/* | Cargo.lock | clippy.toml | rustfmt.toml) rust=true ;;
     # Server, website and SDK are compared with the description of the API.
     docs/api/*) rust=true typescript=true ;;
+    # Drawn by tools/diagrams, which compares them.
+    docs/diagrams/*) typescript=true ;;
     apps/* | packages/* | package.json | bun.lock | bunfig.toml) typescript=true ;;
     tests/*) rust=true typescript=true ;;
     # Nothing of its own to run. The job "security" always runs.
@@ -42,4 +48,4 @@ while IFS= read -r file; do
   esac
 done <<< "$files"
 
-printf '%s\n' "rust=$rust" "contracts=$contracts" "typescript=$typescript" "workflows=$workflows"
+printf '%s\n' "rust=$rust" "contracts=$contracts" "vaults=$vaults" "typescript=$typescript" "workflows=$workflows"

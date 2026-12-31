@@ -32,6 +32,7 @@ jobs:
     outputs:
       rust: ${{ steps.changed.outputs.rust }}
       contracts: ${{ steps.changed.outputs.contracts }}
+      vaults: ${{ steps.changed.outputs.vaults }}
       typescript: ${{ steps.changed.outputs.typescript }}
       workflows: ${{ steps.changed.outputs.workflows }}
     steps:
@@ -91,6 +92,34 @@ jobs:
         with:
           persist-credentials: false
       - run: ci/build-contracts.sh --check
+
+  # What holds the coins on the other networks: the committed bytes are what the
+  # source builds, and client and deployment work against a node of the network.
+  vaults:
+    needs: changes
+    if: needs.changes.outputs.vaults != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        network: [ethereum, solana, starknet]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v6.1.0
+        with:
+          key: vault-${{ matrix.network }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+      - run: ci/vault.sh "$NETWORK"
+        env:
+          NETWORK: ${{ matrix.network }}
 
   typescript:
     needs: changes
@@ -187,7 +216,7 @@ jobs:
   # cancelled, because GitHub takes a required check that was skipped as passed.
   ci-ok:
     if: always()
-    needs: [changes, rust, contracts, typescript, browser, image, e2e, workflows, security]
+    needs: [changes, rust, contracts, vaults, typescript, browser, image, e2e, workflows, security]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}

@@ -6,10 +6,16 @@
 [extend]
 useDefault = true
 
-# Digests and event ids next to a field called "key", in vectors for everybody.
+# Digests, event ids and the keys of invented guardians, in vectors for everybody.
 [[allowlists]]
 targetRules = ["generic-api-key"]
-paths = ['''^crates/attestation/vectors/''']
+paths = ['''^crates/(attestation|chains)/vectors/''']
+
+# The address of a contract on Stellar, in a field called "token".
+[[allowlists]]
+targetRules = ["generic-api-key"]
+regexTarget = "match"
+regexes = ['''^token": "C[A-Z2-7]{55}"$''']
 
 # The public keys of the members of a deployment, two fields that say "key".
 [[allowlists]]
