@@ -477,7 +477,7 @@ async fn the_signature_that_completes_both_groups_wakes_the_route() {
     let credit = &work["credits"][0];
     let release = work["releases"][0]["id"].as_str().expect("a release");
     let mut attestations = Vec::new();
-    // Two of each group are enough if theirs end at the same time, and the third operator comes too late to matter.
+    // Two of each group are enough if theirs end at the same time. One more wakes it once more.
     for (group, n, end) in [
         (0, 1, 2),
         (0, 2, 1),
@@ -493,9 +493,9 @@ async fn the_signature_that_completes_both_groups_wakes_the_route() {
     for n in [1, 2, 11, 12, 3] {
         signatures.push(eth.signature(&t, release, n).await);
     }
-    for (path, bodies, last) in [
-        ("/relay/v1/route-attestations", attestations, 4),
-        ("/relay/v1/route-signatures", signatures, 3),
+    for (path, bodies, enough) in [
+        ("/relay/v1/route-attestations", attestations, 4..),
+        ("/relay/v1/route-signatures", signatures, 3..),
     ] {
         for (i, body) in bodies.into_iter().enumerate() {
             sqlx::query("UPDATE jobs SET run_at = now() + interval '10 seconds'")
@@ -507,7 +507,8 @@ async fn the_signature_that_completes_both_groups_wakes_the_route() {
                 let (status, problem) = t.request("POST", path, Some(body), None).await;
                 assert_eq!(status, 204, "{problem}");
             }
-            assert_eq!(due(&t, eth.kind()).await, i == last, "{path}, number {i}");
+            let woken = due(&t, eth.kind()).await;
+            assert_eq!(woken, enough.contains(&i), "{path}, number {i}");
         }
     }
 }

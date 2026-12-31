@@ -188,8 +188,9 @@ pub async fn attestation(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Has the route go on at once when the last signature it waits for came in. `own` counts those of the group whose
-/// guardian has just signed, `other` those of the other group. Only the pass itself checks if they are enough.
+/// Has the route go on at once when it has all signatures that it waits for. `own` counts those of the group whose
+/// guardian has just signed, `other` those of the other group. Each that comes later wakes it once more, because two
+/// that come in at the same moment both count the other. Only the pass itself checks if they are enough.
 async fn wake(
     app: &App,
     route: &Route,
@@ -200,11 +201,11 @@ async fn wake(
     let g = &route.guardians;
     let quorum = |n: usize| i64::try_from(n).map_err(Problem::internal);
     let (operators, cosigners) = (quorum(g.operator_quorum)?, quorum(g.cosigner_quorum)?);
-    let last = match cosigner {
-        true => own == cosigners && other >= operators,
-        false => own == operators && other >= cosigners,
+    let enough = match cosigner {
+        true => own >= cosigners && other >= operators,
+        false => own >= operators && other >= cosigners,
     };
-    if last {
+    if enough {
         queue::wake(&app.db, &[format!("{ROUTE}{}", route.asset())]).await?;
     }
     Ok(())
