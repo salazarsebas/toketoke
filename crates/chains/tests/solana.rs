@@ -50,8 +50,7 @@ fn file(path: &str) -> String {
 
 async fn start() -> Validator {
     let program = file("vaults/solana/program-id.txt");
-    let built = std::env::var("VAULT_SO")
-        .unwrap_or_else(|_| format!("{ROOT}/vaults/solana/target/deploy/toketoke_solana_vault.so"));
+    let built = format!("{ROOT}/vaults/solana/vault.so");
     let ledger = std::env::temp_dir().join(format!("toketoke-solana-{}", std::process::id()));
     // The websocket takes the port after the one for requests, so both come from below the ones handed out.
     let rpc = 20_000 + u16::try_from(std::process::id() % 5_000).unwrap() * 2;
