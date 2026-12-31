@@ -106,6 +106,26 @@ describe.skipIf(!Bun.which("anvil"))("on a node of our own", () => {
       expect((await made).start).toBe(await last());
     });
 
+    test("pays at most 20 gwei for a unit of gas", async () => {
+      const cost = async (gwei: bigint) => {
+        const baseFeePerGas = gwei * 1_000_000_000n;
+        await node.setNextBlockBaseFeePerGas({ baseFeePerGas });
+        await node.mine({ blocks: 1 });
+      };
+      await cost(15n);
+      const made = deploy(60_000n);
+      await waits(100_000_000n);
+      const { pending } = await node.getTxpoolContent();
+      const [offer] = Object.values(pending).flatMap((of) => Object.values(of));
+      expect(BigInt(offer?.maxFeePerGas ?? 0)).toBe(20_000_000_000n);
+      await node.mine({ blocks: 1 });
+      await made;
+
+      await cost(25n);
+      await expect(deploy(70_000n)).rejects.toThrow("costs too much");
+      await cost(1n);
+    });
+
     test("outbids one of its own", async () => {
       const earlier = deploy(40_000n).then(
         () => "made",

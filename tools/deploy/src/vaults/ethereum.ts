@@ -88,11 +88,14 @@ async function offer(
 ): Promise<Hex> {
   let tip = TIP;
   let fee = 2n * base + TIP;
-  while (fee <= MAX_FEE) {
+  while (base + tip <= MAX_FEE) {
+    if (fee > MAX_FEE) fee = MAX_FEE;
     try {
       return await send({ maxPriorityFeePerGas: tip, maxFeePerGas: fee });
     } catch (error) {
-      if (!/underpriced|already/i.test(String(error))) throw error;
+      if (fee === MAX_FEE || !/underpriced|already/i.test(String(error))) {
+        throw error;
+      }
       tip += tip / 4n;
       fee += fee / 4n;
     }
@@ -148,9 +151,9 @@ export const ethereum: VaultTool = {
           ...fees,
         }),
       );
-      const receipt = await chain.waitForTransactionReceipt({ hash });
-      // The receipt may be of another one that took its place.
-      if (receipt.status !== "success" || receipt.transactionHash !== hash) {
+      const { blockNumber } = await chain.waitForTransactionReceipt({ hash });
+      // Another transaction may have taken its place, so the receipt alone does not say it.
+      if (!(await chain.getCode({ address, blockNumber }))) {
         throw new Error(`the vault was not made, see ${hash}`);
       }
     }
