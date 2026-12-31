@@ -1,0 +1,14 @@
+# The tools that CI runs, as their projects release them for Linux on x86-64.
+# A tag can move after somebody looked at it. A hash cannot.
+#
+# To update one, wait until the release is a week old, read its notes, and copy
+# the digest that GitHub shows next to the file.
+#
+# name | url | sha256
+actionlint|https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz|8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+bun|https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip|a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
+cargo-deny|https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz|f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+gh-actions-lock|https://github.com/github/gh-actions-lock/releases/download/v0.5.1/linux-amd64|94009f287cfcc046ff371824824c203a8a44c981ca2dac344052744897c29c3a
+gitleaks|https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz|551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+shellcheck|https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.gz|11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e
+zizmor|https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz|3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43

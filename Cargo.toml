@@ -1,0 +1,40 @@
+# Every crate joins this workspace and takes its settings from here:
+#
+#   [package]
+#   edition.workspace = true
+#   license.workspace = true
+#   repository.workspace = true
+#
+#   [lints]
+#   workspace = true
+#
+# Contracts get a workspace of their own. They need another release profile, and
+# their lock file decides which bytes are deployed, so it must not move because a
+# server needed an update.
+[workspace]
+resolver = "3"
+members = []
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/salazarsebas/toketoke"
+
+# CI treats every warning as an error, these and the ones that are on by default.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# Amounts move between 64 and 128 bits, and between signed and unsigned. A plain
+# `as` cuts them without a word: use `try_from`.
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_sign_loss = "warn"
+# Return the error, or say in `expect` why it cannot happen.
+unwrap_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
+[profile.release]
+# An amount that overflows has to stop the program, not wrap around.
+overflow-checks = true

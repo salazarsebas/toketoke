@@ -1,0 +1,2 @@
+# The lints themselves are in Cargo.toml.
+allow-unwrap-in-tests = true

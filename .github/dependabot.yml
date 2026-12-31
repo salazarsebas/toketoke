@@ -1,0 +1,44 @@
+# One pull request a week for each block. A new major version gets its own,
+# because somebody has to read what changed. A security fix does not wait.
+#
+# Contracts are left out on purpose. An update there changes the bytes that get
+# deployed, so a person decides on it.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+    groups:
+      crates:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+    groups:
+      packages:
+        patterns: ["*"]
+        update-types: [minor, patch]

@@ -1,0 +1,137 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Once a day, for what goes wrong without a commit: a new advisory, or a
+    # contract that no longer builds into the same bytes.
+    - cron: "17 5 * * *"
+
+# Nothing, unless a job asks for it.
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    # Named, because only then does a failure in the middle of a pipe count.
+    shell: bash
+
+jobs:
+  # Which of the jobs below a change needs. Each of them runs unless the answer is
+  # a clear no.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      rust: ${{ steps.changed.outputs.rust }}
+      contracts: ${{ steps.changed.outputs.contracts }}
+      typescript: ${{ steps.changed.outputs.typescript }}
+      workflows: ${{ steps.changed.outputs.workflows }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - id: changed
+        run: ci/changed.sh "$BASE" | tee -a "$GITHUB_OUTPUT"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v6.1.0
+        with:
+          # An exact key and no fallback, so that nothing old piles up in it.
+          key: rust-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+      - run: ci/rust.sh
+
+  # A change to the bytes that would be deployed has to be visible in the review.
+  contracts:
+    needs: changes
+    if: needs.changes.outputs.contracts != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/build-contracts.sh --check
+
+  typescript:
+    needs: changes
+    if: needs.changes.outputs.typescript != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/typescript.sh
+
+  workflows:
+    needs: changes
+    if: needs.changes.outputs.workflows != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/workflows.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # Always, because a key can leak in any file.
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: ci/security.sh
+
+  # The one check that a pull request needs. It runs even when the others were
+  # cancelled, because GitHub takes a required check that was skipped as passed.
+  ci-ok:
+    if: always()
+    needs: [changes, rust, contracts, typescript, workflows, security]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$JOBS"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$JOBS"
+        env:
+          JOBS: ${{ toJSON(needs) }}
