@@ -21,6 +21,15 @@ for name in relayer fee-wallet operator-{1..7} cosigner-{1..3}; do
   }
 done
 
+# The networks beside Bitcoin that the deployment has a vault on: eth, sol, strk.
+routes=$(bun -e 'console.log(((await Bun.file("deployments/testnet.json").json()).routes ?? []).map((r) => r.asset).join(" "))')
+for asset in $routes; do
+  [ -f "$keys/$asset-relayer.json" ] || {
+    echo "$keys/$asset-relayer.json is missing" >&2
+    exit 1
+  }
+done
+
 # field <file> <name>
 field() {
   bun -e 'const [f, n] = process.argv.slice(-2); process.stdout.write((await Bun.file(f).json())[n])' "$1" "$2"
@@ -36,6 +45,9 @@ railway config apply
 
 field "$keys/relayer.json" stellar_secret | put server RELAYER_SECRET
 field "$keys/fee-wallet.json" bitcoin_key | put server FEE_WALLET_SECRET
+for asset in $routes; do
+  field "$keys/$asset-relayer.json" key | put server "$(tr '[:lower:]' '[:upper:]' <<< "$asset")_KEY"
+done
 n=1
 for name in operator-{1..7} cosigner-{1..3}; do
   put guardians "GUARDIAN_IDENTITY_$n" < "$keys/$name.json"
