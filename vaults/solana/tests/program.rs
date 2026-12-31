@@ -16,6 +16,7 @@ use solana_transaction::{Transaction, TransactionError};
 use toketoke_attestation::{Action, SourceEvent, Transfer, Word, asset_id};
 
 const PROGRAM: Address = Address::new_from_array([7; 32]);
+const PROGRAM_OF_ANOTHER: Address = Address::new_from_array([6; 32]);
 const SYSTEM: Address = Address::new_from_array([0; 32]);
 const MARK_RENT: u64 = 890_880;
 
@@ -208,10 +209,20 @@ impl Chain {
 
     /// Sends one instruction. `Ok` has the compute units, `Err` the program's code.
     fn run(&mut self, accounts: Vec<AccountMeta>, data: Vec<u8>) -> Result<u64, InstructionError> {
+        self.run_signed(accounts, data, &[])
+    }
+
+    fn run_signed(
+        &mut self,
+        accounts: Vec<AccountMeta>,
+        data: Vec<u8>,
+        others: &[&Keypair],
+    ) -> Result<u64, InstructionError> {
         self.svm.expire_blockhash();
         let instruction = Instruction::new_with_bytes(PROGRAM, &data, accounts);
         let message = Message::new(&[instruction], Some(&self.payer.pubkey()));
-        let transaction = Transaction::new(&[&self.payer], message, self.svm.latest_blockhash());
+        let signers = [&[&self.payer], others].concat();
+        let transaction = Transaction::new(&signers, message, self.svm.latest_blockhash());
         match self.svm.send_transaction(transaction) {
             Ok(done) => Ok(done.compute_units_consumed),
             Err(failed) => match failed.err {
@@ -353,6 +364,18 @@ fn refuses_what_was_not_signed() {
     twice.signatures[1] = twice.signatures[0];
     assert_eq!(chain.release(vault, &twice), refused(BAD_SIGNATURE));
 
+    // Of the co-signers: one too few, one that is not in the group, one that signed nothing.
+    let mut alone = good.clone();
+    alone.bitmaps[1] = 0b1;
+    alone.signatures.pop();
+    assert_eq!(chain.release(vault, &alone), refused(QUORUM));
+    let mut fourth = good.clone();
+    fourth.bitmaps[1] = 0b1001;
+    assert_eq!(chain.release(vault, &fourth), refused(QUORUM));
+    let mut operator = good.clone();
+    operator.signatures[6] = operator.signatures[0];
+    assert_eq!(chain.release(vault, &operator), refused(BAD_SIGNATURE));
+
     // The same signature with s in the upper half.
     let mut high = good.clone();
     let order = secp256k1::constants::CURVE_ORDER;
@@ -399,6 +422,111 @@ fn refuses_what_was_not_signed() {
     chain.svm.set_account(vault, real).unwrap();
 
     assert!(chain.release(vault, &good).is_ok());
+}
+
+/// Runs `data` with one of its accounts replaced at a time.
+fn swapped(
+    chain: &mut Chain,
+    accounts: &[AccountMeta],
+    data: &[u8],
+    others: &[(usize, AccountMeta)],
+) {
+    for (at, other) in others {
+        let mut accounts = accounts.to_vec();
+        accounts[*at] = other.clone();
+        let expected = match at {
+            0 => Err(InstructionError::MissingRequiredSignature),
+            5 => refused(GAP),
+            _ => refused(BAD_ACCOUNT),
+        };
+        let found = chain.run(accounts, data.to_vec());
+        assert_eq!(found, expected, "account {at} as {other:?}");
+    }
+}
+
+#[test]
+fn releases_only_with_the_accounts_that_belong_to_it() {
+    let mut chain = Chain::new();
+    let vault = chain.vector_vault();
+    let stranger = Address::new_from_array([8; 32]);
+    let good = Release::signed(&settings(), vault, [1; 32], [9; 32], 50_000);
+    let recipient = Address::new_from_array(good.recipient);
+    let mark = pda(&[b"paid", vault.as_ref(), &good.id]);
+    let another = pda(&[b"paid", vault.as_ref(), &[2; 32]]);
+    let right = chain.accounts(&[vault, recipient, mark]);
+
+    swapped(
+        &mut chain,
+        &right,
+        &good.data(),
+        &[
+            (0, AccountMeta::new(stranger, false)),
+            (1, AccountMeta::new_readonly(vault, false)),
+            (2, AccountMeta::new(stranger, false)),
+            (2, AccountMeta::new_readonly(recipient, false)),
+            (3, AccountMeta::new_readonly(mark, false)),
+            (4, AccountMeta::new_readonly(stranger, false)),
+        ],
+    );
+    let itself = Release::signed(&settings(), vault, [1; 32], mark.to_bytes(), 50_000);
+    assert_eq!(chain.release(vault, &itself), refused(BAD_ACCOUNT));
+
+    // A mark of the caller's choice would pay the same withdrawal again.
+    let marks = [stranger, another].map(|mark| (3, AccountMeta::new(mark, false)));
+    swapped(&mut chain, &right, &good.data(), &marks);
+    assert!(chain.release(vault, &good).is_ok());
+    swapped(&mut chain, &right, &good.data(), &marks);
+    // One that signs would even let the program take it over.
+    let own = Keypair::new();
+    let mut accounts = right.clone();
+    accounts[3] = AccountMeta::new(own.pubkey(), true);
+    let again = chain.run_signed(accounts, good.data(), &[&own]);
+    assert_eq!(again, refused(BAD_ACCOUNT));
+    assert_eq!(chain.lamports(recipient), 5_000_000);
+}
+
+#[test]
+fn sweeps_only_with_the_accounts_that_belong_to_it() {
+    let mut chain = Chain::new();
+    let settings = settings();
+    chain.create(&settings).unwrap();
+    let vault = settings.vault();
+    let (commit, stranger) = ([3; 32], Address::new_from_array([8; 32]));
+    let deposit = |commit: &Word| pda(&[b"deposit", vault.as_ref(), commit]);
+    let record = |commit: &Word, number: u32| {
+        pda(&[b"record", vault.as_ref(), commit, &number.to_le_bytes()])
+    };
+    for commit in [commit, [4; 32]] {
+        chain.give(deposit(&commit), 1_000_000);
+        chain.sweep(vault, commit, 0).unwrap();
+        chain.give(deposit(&commit), 1_000_000);
+    }
+    let mut fake = chain.svm.get_account(&vault).unwrap();
+    fake.owner = PROGRAM_OF_ANOTHER;
+    chain.svm.set_account(stranger, fake).unwrap();
+
+    let mut right = chain.accounts(&[vault, deposit(&commit), record(&commit, 1)]);
+    right.push(AccountMeta::new_readonly(record(&commit, 0), false));
+    let data = [&[1][..], &commit, &1_u32.to_le_bytes()].concat();
+    swapped(
+        &mut chain,
+        &right,
+        &data,
+        &[
+            (0, AccountMeta::new(stranger, false)),
+            (1, AccountMeta::new_readonly(vault, false)),
+            (1, AccountMeta::new(stranger, false)),
+            (2, AccountMeta::new(deposit(&[4; 32]), false)),
+            (2, AccountMeta::new_readonly(deposit(&commit), false)),
+            (3, AccountMeta::new(record(&commit, 2), false)),
+            (3, AccountMeta::new(record(&[4; 32], 1), false)),
+            (3, AccountMeta::new_readonly(record(&commit, 1), false)),
+            (4, AccountMeta::new_readonly(stranger, false)),
+            // The first record of another address.
+            (5, AccountMeta::new_readonly(record(&[4; 32], 0), false)),
+        ],
+    );
+    assert!(chain.run(right, data).is_ok());
 }
 
 #[test]

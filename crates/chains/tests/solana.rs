@@ -48,10 +48,13 @@ fn file(path: &str) -> String {
     std::fs::read_to_string(format!("{ROOT}/{path}")).unwrap()
 }
 
+/// The one that gets deployed, or the one that test.sh has just built.
+fn built() -> String {
+    std::env::var("VAULT_SO").unwrap_or_else(|_| format!("{ROOT}/vaults/solana/vault.so"))
+}
+
 async fn start() -> Validator {
     let program = file("vaults/solana/program-id.txt");
-    let built =
-        std::env::var("VAULT_SO").unwrap_or_else(|_| format!("{ROOT}/vaults/solana/vault.so"));
     let ledger = std::env::temp_dir().join(format!("toketoke-solana-{}", std::process::id()));
     // The websocket takes the port after the one for requests, so both come from below the ones handed out.
     let rpc = 20_000 + u16::try_from(std::process::id() % 5_000).unwrap() * 2;
@@ -66,7 +69,7 @@ async fn start() -> Validator {
             "--dynamic-port-range",
             &format!("{dynamic}-{}", dynamic + 29),
         ])
-        .args(["--bpf-program", program.trim(), &built])
+        .args(["--bpf-program", program.trim(), &built()])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -162,6 +165,21 @@ fn settings(network: [u8; 32], stellar: [u8; 32], gateway: [u8; 32]) -> Vec<u8> 
     settings
 }
 
+/// Puts the program on the cluster the way the README says. The validator takes any format for the program it starts
+/// with, and a public cluster refuses the old ones.
+fn deploy(validator: &Validator) {
+    let payer = validator.ledger.join("payer.json");
+    let key = SigningKey::from_bytes(&KEY).to_keypair_bytes();
+    std::fs::write(&payer, json!(key.to_vec()).to_string()).unwrap();
+    let done = Command::new("solana")
+        .args(["program", "deploy", "--final", "--url", &validator.url])
+        .args(["--keypair", payer.to_str().unwrap(), &built()])
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&done.stderr);
+    assert!(done.status.success(), "{error}");
+}
+
 /// Sends `Create` and gives the address of the vault, which the `solana` tool derives.
 async fn create(url: &str, program: &[u8; 32], settings: &[u8]) -> [u8; 32] {
     let derived = Command::new("solana")
@@ -246,6 +264,7 @@ async fn a_deposit_and_a_release() {
     let gateway = bytes(&case["gateway"]);
     let payer = SigningKey::from_bytes(&KEY).verifying_key().to_bytes();
     airdrop(url, &payer, 10 * SOL).await;
+    deploy(&validator);
     let vault = create(url, &program, &settings(network, stellar, gateway)).await;
     let route = Route {
         stellar,

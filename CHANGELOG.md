@@ -26,6 +26,7 @@ Described in [`docs/api/openapi.yaml`](docs/api/openapi.yaml). Read it before yo
 ### Changed
 
 - Transfers settle sooner. Guardians look at all networks at once and at new work within seconds, and the server follows its Stellar transaction every second. In the lab, with a deposit and a withdrawal of all four assets at the same time, a transfer took 48 seconds on average before and 31 after. On public networks the wait until a payment is final is still nearly all of the time.
+- The program of the Solana vault is built in the format SBPFv3, the only one that public clusters still take, so before it ran on local nodes only. Its source is the same, its bytes and its hash are new. To build it you need `cargo-build-sbf` 4.2 or newer.
 - For those who run a guardian: the relay takes only attestations that end at midnight or noon UTC, as those of `toketoke-guardian` always did.
 - The website names the wallet Varial, as Freighter is called since October 2026, uses its current library and says where to switch it to testnet.
 

@@ -19,7 +19,7 @@ forge|https://github.com/foundry-rs/foundry/releases/download/v1.5.1/foundry_v1.
 scarb|https://github.com/software-mansion/scarb/releases/download/v2.22.0/scarb-v2.22.0-x86_64-unknown-linux-gnu.tar.gz|f843978ef990c7a5cdee52a7914846d002c303fc910a0deaf6f99fba07cdc9c9
 snforge|https://github.com/foundry-rs/starknet-foundry/releases/download/v0.65.0/starknet-foundry-v0.65.0-x86_64-unknown-linux-gnu.tar.gz|fcc34cdaa18d3c8898d6413463bac9b8df012200052eea1ec62600dcf930d994
 starknet-devnet|https://github.com/0xSpaceShard/starknet-devnet/releases/download/v0.12.0/starknet-devnet-x86_64-unknown-linux-gnu.tar.gz|4d48daa0b48054d74ed48e69f4983d36f9df11ce9e3735158c35d3ffed8d99fd
-solana-test-validator|https://github.com/anza-xyz/agave/releases/download/v3.1.14/solana-release-x86_64-unknown-linux-gnu.tar.bz2|06f97c065cc977cbec2f13ffc9bc9d3b92fef485431fcb370a269de69532ef51
+solana-test-validator|https://github.com/anza-xyz/agave/releases/download/v4.4.2/solana-release-x86_64-unknown-linux-gnu.tar.bz2|165d29fa81f8a0bce57c647124e38b3e0f1a03fedbb29c2d197df1a780467b1b
 universal-sierra-compiler|https://github.com/software-mansion/universal-sierra-compiler/releases/download/v2.12.0/universal-sierra-compiler-v2.12.0-x86_64-unknown-linux-gnu.tar.gz|14a105dccd3abc1c542ba428cd3fd19824cc375b62fc3f213be925be7d21c042
-solana|https://github.com/anza-xyz/agave/releases/download/v3.1.14/solana-release-x86_64-unknown-linux-gnu.tar.bz2|06f97c065cc977cbec2f13ffc9bc9d3b92fef485431fcb370a269de69532ef51
-cargo-build-sbf|https://github.com/anza-xyz/agave/releases/download/v3.1.14/solana-release-x86_64-unknown-linux-gnu.tar.bz2|06f97c065cc977cbec2f13ffc9bc9d3b92fef485431fcb370a269de69532ef51
+solana|https://github.com/anza-xyz/agave/releases/download/v4.4.2/solana-release-x86_64-unknown-linux-gnu.tar.bz2|165d29fa81f8a0bce57c647124e38b3e0f1a03fedbb29c2d197df1a780467b1b
+cargo-build-sbf|https://github.com/anza-xyz/agave/releases/download/v4.4.2/solana-release-x86_64-unknown-linux-gnu.tar.bz2|165d29fa81f8a0bce57c647124e38b3e0f1a03fedbb29c2d197df1a780467b1b
