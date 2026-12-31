@@ -329,6 +329,59 @@
         "withdrawal_minimum": "10000"
       },
       "derivation": {}
+    },
+    {
+      "asset": "sol",
+      "kind": "solana",
+      "chain": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+      "chain_name": "Solana Devnet",
+      "name": "Solana",
+      "symbol": "SOL",
+      "decimals": 9,
+      "network": "ce59db5080fc2c6d3bcf7ca90712d3c2e5e6c28f27f0dfbb9953bdb0894c03ab",
+      "vault": "cef18ee30f76968609274430a3f2406b9e5c2b2bb14c2c2a9863ba0ea5256835",
+      "vault_address": "Evpd22DRcMoqsH1fchkhUcfAbiJ5jrguBC4Wq5oEKZdn",
+      "coin": "",
+      "start": 0,
+      "explorer": "https://explorer.solana.com",
+      "contracts": {
+        "gateway": "CAAX5QWRKUOSJIK3BEM5HIETAWV3AD2KXH45XZ65C4TEBIEAKHYOCSMB",
+        "issuer": "CCRV7YJMMCV33BD2V4IQKU3XS2X3KCNGT5PFXOS5CZ3KOUILZ7XZRLBN",
+        "token": "CCRQJIZULEPJIYCCKBBSZCOYZ3IA47MC6WFESLA4CQ3M7LH4S65WYHCB",
+        "operators": "CAXX5DNUAOICOYVQU4ZYSARN5YYXFPKW7PLP5CDNFL6WMT3764QJ54U7",
+        "cosigners": "CDKHWXMASJZ3IUJNQZLK2Q7UDKPWTAFHYHCY67DJSZTZE7WMSM5T3ODF"
+      },
+      "token_asset": "tkSOL:GDQTCHHK3MH53HTRQUNZB72HZMM26UBZZJVU3R2SQLRN6SRMA6OVIYGS",
+      "guardians": {
+        "operators": [
+          "02ef2169ce2eb6227b47145fd2eeabd1c8bb0229",
+          "3457d7e17154fd66c524203d2e6ed8732cdb6f73",
+          "419ee528c1fa2ebff055db378aa31b23997340a9",
+          "8090a2f610c61284efe87c34fbc3e1d514b09acc",
+          "b1d31fd78c5c924a4ddd6fa403a03ee9a75820a9",
+          "ba7563e8e72b806b7b7b0df791ec003e34566ca1",
+          "c80f3e188b104a6d55a8adc63075c734df0b73bd"
+        ],
+        "operator_quorum": 5,
+        "cosigners": [
+          "070d5a979089cd715eace310139570d439cd3cf3",
+          "307e662c2349955428954b0fe8eb47d3ec275831",
+          "51bf0df34ff5c0120055b781d87acea8342e5565"
+        ],
+        "cosigner_quorum": 2
+      },
+      "rules": {
+        "minimum": "100000",
+        "maximum": "125000000",
+        "burst": "500000000",
+        "per_day": "5000000000",
+        "fee_min": "25000",
+        "fee_ppm": "1000",
+        "withdrawal_minimum": "100000"
+      },
+      "derivation": {
+        "program": "Dft9afB6SAwRsXtWNzkZfA6WyTUH5EZjGxDrQF2jfTjv"
+      }
     }
   ],
   "transactions": {
@@ -362,6 +415,14 @@
     "eth: make the issuer contract admin of the asset": "15c9daea59a1db36ae71b275b2955d8dd0f5b813c19089aa8652ea77823a8bb0",
     "eth: lock the issuing account": "494265d083d996deedae7b9a7a60fa6b806c03e210055af247de17217464297d",
     "extend eth issuer": "bb86739fc89268ecb3ede19b040dd24d4c84e446f362725e2f027e8d4ddb1bc8",
-    "extend eth gateway": "aee982956c66c37de2ee7a24bee1c525b56e8cddc687f216da9816dfebd5700c"
+    "extend eth gateway": "aee982956c66c37de2ee7a24bee1c525b56e8cddc687f216da9816dfebd5700c",
+    "sol: create the asset contract": "7f6bfc33e89a4623a5c19703e8a859151e74a3d813370f35658dd5a09516da89",
+    "sol: treasury trusts the asset": "17e0a951a3ba67cfe274d41690d567d9138c62dfff2e3769bc4587f8a1d69145",
+    "create sol issuer": "3820c87b895a53dba8a7cfb00f1eab8ad66f11f9d5a1b0d30d88edb8e9af1b9c",
+    "create sol gateway": "00d4f2d9e6b2b5f5d27eb362921834497bff71caac12250d178bec2ccbb07c31",
+    "sol: make the issuer contract admin of the asset": "3122bcdd8c114cf2c745cb7e2290b40abfc44423967225ee790f080e7ffc08dd",
+    "sol: lock the issuing account": "5f4b92d2a5983b50632647f21ffc0b32f32be317557e9ff8af6f1ecdc17d5a97",
+    "extend sol issuer": "a165f1adeaf5f5edb72836731aff47464fc3fcfbeb2c261855e2cca0dc77ca2e",
+    "extend sol gateway": "33a810ea1f4244535b72f77df7c027f21e7bb71da9626d9771e413282610bf7b"
   }
 }

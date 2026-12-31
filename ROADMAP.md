@@ -25,7 +25,7 @@ They run on the public test networks, with [addresses and the first transfers](d
 
 | Missing | Why it matters |
 | --- | --- |
-| Fees that follow the price of gas | The smallest fee of a STRK withdrawal pays for a quarter of [what the payout costs](vaults/starknet/README.md#costs). Fees are fixed when a gateway is made |
+| Fees that follow the price of gas | The smallest fee of a STRK withdrawal pays for a quarter of [what the payout costs](vaults/starknet/README.md#costs), and so would that of an Ether withdrawal to a new address with gas at 1 gwei. Fees are fixed when a gateway is made |
 | Changing the guardian keys of a vault | A leaked or lost key stays one of its keys for good |
 | A way back | A deposit that is never credited stays in the vault, and so does everything if the guardians are gone |
 | Stellar checking those chains | Today it believes signatures. A light client, or a proof, would replace that trust |

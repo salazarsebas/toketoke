@@ -42,7 +42,7 @@ Moving a coin to another chain means trusting somebody with it for a while. Few 
 | --- | --- | --- | --- | --- | --- |
 | Bitcoin signet | BTC | tkBTC | 0.00005 to 3 | 30 minutes | It checks the Bitcoin chain itself, and 5 of 7 operators confirm |
 | Ethereum Sepolia | ETH | tkETH | 0.001 to 0.25 | 20 minutes | 5 of 7 operators and 2 of 3 co-signers sign |
-| Solana devnet | SOL | tkSOL | 0.01 to 12.5 | 2 minutes | 5 of 7 operators and 2 of 3 co-signers sign |
+| Solana devnet | SOL | tkSOL | 0.01 to 12.5 | 1 minute | 5 of 7 operators and 2 of 3 co-signers sign |
 | Starknet Sepolia | STRK | tkSTRK | 10 to 25,000 | 1 minute | 5 of 7 operators and 2 of 3 co-signers sign |
 
 Nearly all of that time is waiting until the other network can no longer undo the payment. The fee is 0.1 percent each way, with a small minimum. The tokens are ordinary Stellar assets with 7 decimals, so any Stellar wallet can hold them and any contract can use them.
