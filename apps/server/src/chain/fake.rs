@@ -28,6 +28,8 @@ pub struct Order {
 
 /// The height of the first block.
 const BASE: u64 = 1_000;
+/// The ledger of Stellar in which everything is read.
+pub const LEDGER: u64 = 7_000;
 const FEE_ADDRESS: &str = "tb1qfees";
 
 #[derive(Default)]
@@ -39,6 +41,8 @@ pub struct State {
     /// The coins the last approval could choose from.
     pub offered: Vec<Coin>,
     pub credited: BTreeSet<(Txid, u32)>,
+    /// Satoshis of tokens that exist.
+    pub issued: u64,
     pub withdrawals: BTreeMap<[u8; 32], Withdrawal>,
     pub orders: BTreeMap<Txid, Order>,
     pub events: Vec<Event>,
@@ -342,6 +346,7 @@ fn apply(s: &mut State, call: &Call) -> bool {
         Call::Credit { deposit, .. } => {
             let done = s.credited.insert((deposit.txid, deposit.vout));
             if done {
+                s.issued += deposit.sats;
                 s.effects
                     .push(format!("credit {}", hex::encode(deposit.txid)));
                 s.events.push(Event::Credited {
@@ -364,6 +369,7 @@ fn apply(s: &mut State, call: &Call) -> bool {
                 }
                 w.stage = Stage::Approved;
                 w.order = Some(order);
+                s.issued = s.issued.saturating_sub(w.sats);
             }
             s.orders.insert(
                 order,
@@ -457,6 +463,7 @@ impl Gateways for Fake {
         let gone: u64 = burned.map(|(_, b)| b.units).sum();
         let available = s.room.unwrap_or(u64::MAX);
         Ok(Issuer {
+            ledger: LEDGER,
             issued: made.sum::<u64>().saturating_sub(gone),
             available,
             remaining: available,
@@ -486,7 +493,7 @@ impl Chains for Fake {
     async fn bridge(&self) -> Result<Bridge> {
         let s = self.step();
         Ok(Bridge {
-            ledger: 100,
+            ledger: LEDGER,
             ledger_time: 1_700_000_000,
             bridge_contract: "C".to_owned() + &"A".repeat(55),
             bitcoin_client_contract: "CCLIENT".into(),
@@ -508,8 +515,10 @@ impl Chains for Fake {
             issue_total_remaining_sats: 10_000_000_000,
             payout_available_sats: 300_000_000,
             minimum_sats: 5_000,
+            smallest_coin_sats: 5_000,
             maximum_deposit_sats: 300_000_000,
             maximum_payout_sats: 300_000_000,
+            issued_sats: s.issued,
             large_payout_sats: 100_000_000,
             large_payout_wait_seconds: 21_600,
             fee_floor_sats: 500,

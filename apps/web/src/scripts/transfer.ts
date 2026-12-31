@@ -39,6 +39,7 @@ import { disagrees, disagreesText, pinned } from "../lib/token.ts";
 import {
   bitcoinProblem,
   looksSecret,
+  nothingMoves,
   readAmount,
   stellarProblem,
   vaultProblem,
@@ -412,7 +413,9 @@ function showRoute(): void {
   const paused = route.status === "paused";
   limits.textContent = [
     `${shown(route.minimum)} to ${shown(route.maximum)} ${unit()} per transfer.`,
-    paused ? "" : `${shown(route.available)} can move right now.`,
+    paused
+      ? ""
+      : `${nothingMoves(route) ? "None" : shown(route.available)} can move right now.`,
     routeStaleSince
       ? `Read before ${clock(routeStaleSince)}, unavailable since.`
       : "",

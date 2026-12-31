@@ -226,60 +226,6 @@
   },
   "routes": [
     {
-      "asset": "strk",
-      "kind": "starknet",
-      "chain": "starknet:SN_SEPOLIA",
-      "chain_name": "Starknet Sepolia",
-      "name": "Starknet Token",
-      "symbol": "STRK",
-      "decimals": 18,
-      "network": "00000000000000000000000000000000000000000000534e5f5345504f4c4941",
-      "vault": "037fcafae5d752fd43074ca3a443408d5d86ebfc085c5bc5728780b6792ac5a8",
-      "vault_address": "0x037fcafae5d752fd43074ca3a443408d5d86ebfc085c5bc5728780b6792ac5a8",
-      "coin": "04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
-      "start": 20480536,
-      "explorer": "https://sepolia.voyager.online",
-      "contracts": {
-        "gateway": "CDEVKWF6ABW5TXOQWV5WD3C6JWEWSTTVGHOWQ7MFRBZAWCMA5KTCASO2",
-        "issuer": "CDO6QTY3JTFOHQXSIB6LERAXNAYJVPKSMOGIYUTL45PXENO2X4BLCPWX",
-        "token": "CBE7V4RRP4NMX4L3S2DNQWX6CIKSINOVGPW7TOF6UBEGVU7BX24NHHPP",
-        "operators": "CAXX5DNUAOICOYVQU4ZYSARN5YYXFPKW7PLP5CDNFL6WMT3764QJ54U7",
-        "cosigners": "CDKHWXMASJZ3IUJNQZLK2Q7UDKPWTAFHYHCY67DJSZTZE7WMSM5T3ODF"
-      },
-      "token_asset": "tkSTRK:GBJ3IJKZR4NE6NLIJAHSCYFKKX33Z7M2CHTI3YBWDH6ICCTNRR7G6MPZ",
-      "guardians": {
-        "operators": [
-          "02ef2169ce2eb6227b47145fd2eeabd1c8bb0229",
-          "3457d7e17154fd66c524203d2e6ed8732cdb6f73",
-          "419ee528c1fa2ebff055db378aa31b23997340a9",
-          "8090a2f610c61284efe87c34fbc3e1d514b09acc",
-          "b1d31fd78c5c924a4ddd6fa403a03ee9a75820a9",
-          "ba7563e8e72b806b7b7b0df791ec003e34566ca1",
-          "c80f3e188b104a6d55a8adc63075c734df0b73bd"
-        ],
-        "operator_quorum": 5,
-        "cosigners": [
-          "070d5a979089cd715eace310139570d439cd3cf3",
-          "307e662c2349955428954b0fe8eb47d3ec275831",
-          "51bf0df34ff5c0120055b781d87acea8342e5565"
-        ],
-        "cosigner_quorum": 2
-      },
-      "rules": {
-        "minimum": "100000000",
-        "maximum": "250000000000",
-        "burst": "1000000000000",
-        "per_day": "10000000000000",
-        "fee_min": "5000000",
-        "fee_ppm": "1000",
-        "withdrawal_minimum": "100000000"
-      },
-      "derivation": {
-        "class_hash": "0x06f423be542d86cb4ab99146c4095fcd3ba37ee42bc26d3bd7a53da1ca77de56",
-        "coin": "0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d"
-      }
-    },
-    {
       "asset": "eth",
       "kind": "ethereum",
       "chain": "eip155:11155111",
@@ -334,7 +280,7 @@
       "asset": "sol",
       "kind": "solana",
       "chain": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
-      "chain_name": "Solana Devnet",
+      "chain_name": "Solana devnet",
       "name": "Solana",
       "symbol": "SOL",
       "decimals": 9,
@@ -381,6 +327,60 @@
       },
       "derivation": {
         "program": "Dft9afB6SAwRsXtWNzkZfA6WyTUH5EZjGxDrQF2jfTjv"
+      }
+    },
+    {
+      "asset": "strk",
+      "kind": "starknet",
+      "chain": "starknet:SN_SEPOLIA",
+      "chain_name": "Starknet Sepolia",
+      "name": "Starknet Token",
+      "symbol": "STRK",
+      "decimals": 18,
+      "network": "00000000000000000000000000000000000000000000534e5f5345504f4c4941",
+      "vault": "037fcafae5d752fd43074ca3a443408d5d86ebfc085c5bc5728780b6792ac5a8",
+      "vault_address": "0x037fcafae5d752fd43074ca3a443408d5d86ebfc085c5bc5728780b6792ac5a8",
+      "coin": "04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+      "start": 20480536,
+      "explorer": "https://sepolia.voyager.online",
+      "contracts": {
+        "gateway": "CDEVKWF6ABW5TXOQWV5WD3C6JWEWSTTVGHOWQ7MFRBZAWCMA5KTCASO2",
+        "issuer": "CDO6QTY3JTFOHQXSIB6LERAXNAYJVPKSMOGIYUTL45PXENO2X4BLCPWX",
+        "token": "CBE7V4RRP4NMX4L3S2DNQWX6CIKSINOVGPW7TOF6UBEGVU7BX24NHHPP",
+        "operators": "CAXX5DNUAOICOYVQU4ZYSARN5YYXFPKW7PLP5CDNFL6WMT3764QJ54U7",
+        "cosigners": "CDKHWXMASJZ3IUJNQZLK2Q7UDKPWTAFHYHCY67DJSZTZE7WMSM5T3ODF"
+      },
+      "token_asset": "tkSTRK:GBJ3IJKZR4NE6NLIJAHSCYFKKX33Z7M2CHTI3YBWDH6ICCTNRR7G6MPZ",
+      "guardians": {
+        "operators": [
+          "02ef2169ce2eb6227b47145fd2eeabd1c8bb0229",
+          "3457d7e17154fd66c524203d2e6ed8732cdb6f73",
+          "419ee528c1fa2ebff055db378aa31b23997340a9",
+          "8090a2f610c61284efe87c34fbc3e1d514b09acc",
+          "b1d31fd78c5c924a4ddd6fa403a03ee9a75820a9",
+          "ba7563e8e72b806b7b7b0df791ec003e34566ca1",
+          "c80f3e188b104a6d55a8adc63075c734df0b73bd"
+        ],
+        "operator_quorum": 5,
+        "cosigners": [
+          "070d5a979089cd715eace310139570d439cd3cf3",
+          "307e662c2349955428954b0fe8eb47d3ec275831",
+          "51bf0df34ff5c0120055b781d87acea8342e5565"
+        ],
+        "cosigner_quorum": 2
+      },
+      "rules": {
+        "minimum": "100000000",
+        "maximum": "250000000000",
+        "burst": "1000000000000",
+        "per_day": "10000000000000",
+        "fee_min": "5000000",
+        "fee_ppm": "1000",
+        "withdrawal_minimum": "100000000"
+      },
+      "derivation": {
+        "class_hash": "0x06f423be542d86cb4ab99146c4095fcd3ba37ee42bc26d3bd7a53da1ca77de56",
+        "coin": "0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d"
       }
     }
   ],

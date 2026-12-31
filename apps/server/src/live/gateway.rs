@@ -6,9 +6,10 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use stellar_xdr::ScVal;
-use toketoke_chains::bridge;
+use toketoke_chains::bridge::{self, IssuerState};
 use toketoke_chains::gateway::{self, Gateway};
-use toketoke_chains::stellar::{Http, rpc};
+use toketoke_chains::scval::FromScVal;
+use toketoke_chains::stellar::{Http, read::read, rpc};
 use tokio::sync::Mutex;
 
 use super::{EVENTS_PER_PAGE, Live, entry, from_read, refused, unreachable};
@@ -185,8 +186,11 @@ impl Gateways for Live {
         let ask = async { entry(&self.ask(issuer, "rules", vec![]).await?, "ceiling") };
         // Its rules are set when it is made, and nothing can change them.
         let ceiling: i128 = self.ceilings.or(issuer, Duration::MAX, ask).await?;
-        let state = self.views().issuer_state(issuer).await.map_err(from_read)?;
+        let state = read(&self.rpc, issuer, "state", vec![]).await;
+        let (ledger, state) = state.map_err(from_read)?;
+        let state = IssuerState::from_scval(&state).map_err(unreachable)?;
         Ok(Issuer {
+            ledger: u64::from(ledger),
             issued: units(state.issued),
             available: units(state.available),
             remaining: units(ceiling - state.issued),

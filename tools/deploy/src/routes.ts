@@ -18,6 +18,7 @@ import {
   type Environment,
   GROUPS,
   type Kind,
+  NETWORKS,
   REGISTRY_RULES,
   type RouteSettings,
 } from "./config.ts";
@@ -109,7 +110,8 @@ export async function deployRoutes(d: Deployment): Promise<RouteRecord[]> {
       d.save();
     }
   }
-  return Object.values(d.records);
+  // In one order, whichever network came first: the website shows them like this.
+  return NETWORKS.flatMap(({ asset }) => d.records[asset] ?? []);
 }
 
 const salt = (d: Deployment, name: string) =>

@@ -59,10 +59,10 @@ It reads the keys from the bridge contract through a Stellar RPC you choose and 
 ## 6. Count the reserve without believing us
 
 ```sh
-API_URL=... BRIDGE_ID=C... bun count-reserve.ts
+API_URL=... DEPLOYMENT=../deployments/testnet.json bun count-reserve.ts
 ```
 
-It asks a Bitcoin explorer and the bridge contract about every coin, adds up the ones on which both agree, and compares the sum with the tokens that exist and the withdrawals that wait. The server only says at which addresses to look, so it can hide a coin and cannot invent one. The last line is `COVERED` or `SHORT`, and the exit code is 0 or 1.
+For Bitcoin it asks an explorer and the bridge contract about every coin, adds up the ones on which both agree, and compares the sum with the tokens that exist and the withdrawals that wait. The server only says at which addresses to look, so it can hide a coin and cannot invent one. For the vaults on Ethereum, Solana and Starknet it asks a public node what each holds and does not need the server. Every asset ends with `COVERED` or `SHORT`, and the exit code is 1 if one of them is short. `BRIDGE_ID=C...` instead of the file counts Bitcoin alone.
 
 ## Ethereum, Solana and Starknet
 

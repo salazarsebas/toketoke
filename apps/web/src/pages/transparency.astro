@@ -1,13 +1,13 @@
 ---
+import CountIt from "../components/CountIt.astro";
 import Mark from "../components/Mark.astro";
 import Shell from "../layouts/Shell.astro";
 import { LAB } from "../lib/network.ts";
 import { explorerUrl, NETWORKS, tokens } from "../lib/networks.ts";
 
-declare const __SETTINGS__: { bridge: string };
 const command = `git clone https://github.com/salazarsebas/toketoke
 cd toketoke && bun install && cd examples
-API_URL=${Astro.site!.origin} BRIDGE_ID=${__SETTINGS__.bridge} bun count-reserve.ts`;
+API_URL=${Astro.site!.origin} DEPLOYMENT=../deployments/testnet.json bun count-reserve.ts`;
 const contract = (id: string) => `https://stellar.expert/explorer/testnet/contract/${id}`;
 ---
 <Shell title="Reserves, supply and keys | toketoke" desc="How much of each coin toketoke holds, how much of its token exists, what is owed, the surplus, the addresses and the keys, and what you have to trust." here="/transparency/">
@@ -51,11 +51,7 @@ const contract = (id: string) => `https://stellar.expert/explorer/testnet/contra
               <div id="addresses"><p class="soft mt-s">Reading the addresses…</p></div>
             </div>
             {!LAB && (
-              <div class="card stack-gap">
-                <h2>Count it yourself</h2>
-                <p class="prose">You do not have to believe these numbers. This asks a Bitcoin explorer and the bridge contract about every coin of the reserve, and compares the sum with the tokens that exist. We only say at which addresses to look.</p>
-                <div class="code"><header><span>With git and bun</span><button type="button" class="copy" data-copy={command}><span>Copy</span></button></header><pre tabindex="0" role="group" aria-label="Commands that count the reserve">{command}</pre></div>
-              </div>
+              <CountIt {command}>You do not have to believe these numbers. This asks a Bitcoin explorer and the bridge contract about every coin of the reserve, and compares the sum with the tokens that exist. We only say at which addresses to look.</CountIt>
             )}
             <div class="card">
               <h2>What you have to trust</h2>
@@ -79,6 +75,9 @@ const contract = (id: string) => `https://stellar.expert/explorer/testnet/contra
                 <dt>Token contract</dt><dd><a href={contract(n.route.contracts.token)} rel="noreferrer">{n.route.contracts.token}</a></dd>
               </dl>
             </div>
+            {!LAB && (
+              <CountIt {command}>You do not have to believe these numbers. This counts every reserve. For this one it asks a public node of {n.chainName} what the vault holds and Stellar how many tokens exist. It does not ask us.</CountIt>
+            )}
             <div class="card">
               <h2>What you have to trust</h2>
               <p class="prose mt-s">Stellar cannot check {n.chainName}. It believes {n.route.guardians.operator_quorum} of {n.route.guardians.operators.length} operators and {n.route.guardians.cosigner_quorum} of {n.route.guardians.cosigners.length} co-signers about what arrived, and the vault believes them about what to pay. If both groups are compromised, the reserve can be stolen, but no more than the daily limit of the vault each day. On this test network one party runs all of them. Nobody independent has audited the code.</p>

@@ -334,7 +334,7 @@ components:
           $ref: '#/components/schemas/Amount'
           description: 'In source units. A deposit: smallest amount sent. A withdrawal: the smallest amount whose payout after the fee reaches the smallest payout, 5,000 sats on Bitcoin.'
         maximum: { $ref: '#/components/schemas/Amount', description: Largest single transfer, in source units. }
-        available: { $ref: '#/components/schemas/Amount', description: 'What the limits leave right now, in source units. Zero while it is paused.' }
+        available: { $ref: '#/components/schemas/Amount', description: 'What can move right now, in source units: what the limits leave, and for a withdrawal no more than the reserve can pay. Zero while it is paused.' }
         fee: { $ref: '#/components/schemas/FeeSchedule' }
         source_confirmations: { type: integer, minimum: 1 }
         destination_confirmations: { type: integer, minimum: 1 }
@@ -618,7 +618,7 @@ components:
           required: [amount, height, observed_at, addresses]
           properties:
             amount: { $ref: '#/components/schemas/Amount' }
-            height: { type: integer }
+            height: { type: integer, description: Block of the external chain. }
             observed_at: { type: string, format: date-time }
             addresses: { type: array, items: { type: string } }
         issued:
@@ -626,7 +626,7 @@ components:
           required: [amount, height, observed_at, contract]
           properties:
             amount: { $ref: '#/components/schemas/Amount' }
-            height: { type: integer }
+            height: { type: integer, description: Ledger of Stellar. }
             observed_at: { type: string, format: date-time }
             contract: { type: string, description: Token contract on Stellar. }
         in_transit:

@@ -214,6 +214,33 @@ async fn withdrawals_open_once_the_fee_wallet_was_read() {
 }
 
 #[tokio::test]
+async fn a_withdrawal_can_be_as_large_as_the_reserve_pays() {
+    let Some(t) = start("reserve").await else {
+        return;
+    };
+    for (issued, available) in [
+        (0, "0"),
+        // 5,500 would leave 1,000, and the bridge makes no coin that small.
+        (6_000, "0"),
+        (10_499, "0"),
+        (10_500, "5500"),
+        (150_000, "145000"),
+        // Here the limit of the bridge is what counts.
+        (900_000_000, "300000000"),
+    ] {
+        t.chains.state().issued = issued;
+        t.run("scan").await;
+        t.run("snapshot").await;
+        let status = t.get("/v1/status").await.1["directions"][1].clone();
+        assert_eq!(status["status"], "open", "{status}");
+        assert_eq!(status["available"]["units"], available, "{issued} issued");
+    }
+    // The routes say the same in the decimals of Stellar.
+    let route = t.get("/v1/routes").await.1["data"][1].clone();
+    assert_eq!(route["available"]["units"], "30000000", "{route}");
+}
+
+#[tokio::test]
 async fn an_empty_fee_wallet_is_said_and_not_a_loss() {
     let Some(t) = start("unfunded").await else {
         return;

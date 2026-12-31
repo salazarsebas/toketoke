@@ -427,6 +427,7 @@ impl Live {
             issue_total_remaining_sats: sats(ceiling - issuer.issued),
             payout_available_sats: satoshis(limits.payout),
             minimum_sats: satoshis(config.min_amount),
+            smallest_coin_sats: satoshis(config.min_coin),
             maximum_deposit_sats: sats(burst),
             maximum_payout_sats: satoshis(config.window_sats),
             large_payout_sats: satoshis(config.large_sats),

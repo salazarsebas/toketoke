@@ -428,7 +428,7 @@ pub async fn reserves(app: &App) -> Result<Vec<Value>, Problem> {
             "status": status,
             "locked": { "amount": external(s.held), "height": s.height, "observed_at": at,
                         "addresses": [d.vault_address] },
-            "issued": { "amount": route.amount(s.issued, STELLAR_DECIMALS), "height": s.height, "observed_at": at,
+            "issued": { "amount": route.amount(s.issued, STELLAR_DECIMALS), "height": s.ledger, "observed_at": at,
                         "contract": d.contracts.token },
             "in_transit": { "deposits": external(s.coming), "withdrawals": external(s.leaving) },
         }));

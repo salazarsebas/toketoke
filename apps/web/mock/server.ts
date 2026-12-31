@@ -222,7 +222,7 @@ async function api(request: Request, url: URL): Promise<Response> {
       return problem(
         422,
         "amount_above_maximum",
-        faults.lure || "The limits leave less than this right now.",
+        faults.lure || "Less than this can move right now.",
       );
     if (faults.create === "rate_limited")
       return problem(429, "rate_limited", "Too many requests. Wait an hour.", {

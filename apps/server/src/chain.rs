@@ -56,6 +56,9 @@ pub struct Bridge {
     pub issue_total_remaining_sats: u64,
     pub payout_available_sats: u64,
     pub minimum_sats: u64,
+    /// What a payout leaves in the vault is nothing or at least this.
+    #[serde(default)]
+    pub smallest_coin_sats: u64,
     pub maximum_deposit_sats: u64,
     pub maximum_payout_sats: u64,
     pub large_payout_sats: u64,
@@ -362,6 +365,8 @@ pub struct Stops {
 /// What the issuer of a route's token has created, may create now and may still ever create, in units.
 #[derive(Debug, Clone, Copy)]
 pub struct Issuer {
+    /// The ledger of Stellar it was read in.
+    pub ledger: u64,
     pub issued: u64,
     pub available: u64,
     pub remaining: u64,

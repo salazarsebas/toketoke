@@ -74,7 +74,7 @@ export const NETWORKS = [
     name: "Solana",
     symbol: "SOL",
     decimals: 9,
-    testnet: ["Solana Devnet", "https://explorer.solana.com"],
+    testnet: ["Solana devnet", "https://explorer.solana.com"],
     local: "Local Solana",
     lastAddress: 2n ** 256n - 1n,
     rules: rules(100_000n, 500_000_000n, 5_000_000_000n, 25_000n),

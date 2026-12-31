@@ -48,7 +48,7 @@ export function members(guardians: NetworkStatus["guardians"], keys: boolean) {
         " ",
         h(
           "span",
-          { class: "soft" },
+          { class: "soft under" },
           m.role === "operator" ? "operator" : "co-signer",
         ),
       ];
@@ -64,7 +64,7 @@ export function members(guardians: NetworkStatus["guardians"], keys: boolean) {
         : "not yet";
       const key = /^0[23][0-9a-f]{64}$/.test(m.key ?? "")
         ? [
-            h("span", { class: "mono break" }, m.key),
+            h("span", { class: "mono break key" }, m.key),
             " ",
             copyButton(m.key!, "Copy"),
           ]
