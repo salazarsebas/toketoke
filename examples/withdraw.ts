@@ -1,7 +1,10 @@
-// Stellar testnet to Bitcoin signet. The key stays in this script and only ever signs the
-// call that the SDK built from your own inputs.
+// Out of Stellar testnet: to Bitcoin signet, or to the network of a vault. The key stays in
+// this script and only ever signs the call that the SDK built from your own inputs.
 //
 //   API_URL=... BRIDGE_ID=C... STELLAR_SECRET=S... BTC_RECIPIENT=tb1q... bun withdraw.ts 0.0001
+//   API_URL=... DEPLOYMENT=testnet.json STELLAR_SECRET=S... RECIPIENT=0x... bun withdraw.ts 0.01 eth
+import { readFileSync } from "node:fs";
+
 import {
   Contract,
   Keypair,
@@ -10,7 +13,7 @@ import {
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
-import { chains, parseAmount, Toketoke } from "toketoke";
+import { chains, parseAmount, type PinnedRoute, Toketoke } from "toketoke";
 
 function env(name: string, fallback?: string): string {
   const value = process.env[name] ?? fallback;
@@ -18,22 +21,32 @@ function env(name: string, fallback?: string): string {
   return value;
 }
 
+const [amount = "0.0001", asset = "btc"] = process.argv.slice(2);
+const file = process.env["DEPLOYMENT"];
+const deployment = file
+  ? (JSON.parse(readFileSync(file, "utf8")) as { routes: PinnedRoute[] })
+  : undefined;
+const route = deployment?.routes.find((r) => r.asset === asset);
+if (asset !== "btc" && !route)
+  throw new Error(`set DEPLOYMENT to a file with a route for ${asset}`);
+
 const key = Keypair.fromSecret(env("STELLAR_SECRET"));
 const server = new rpc.Server(
   env("RPC_URL", "https://soroban-testnet.stellar.org"),
 );
 const toketoke = new Toketoke({
   baseUrl: env("API_URL", "http://localhost:8080"),
-  bridge: env("BRIDGE_ID"),
+  // From the documentation, never from the API.
+  ...(route ? { routes: deployment!.routes } : { bridge: env("BRIDGE_ID") }),
 });
 
 const { id, instructions } = await toketoke.createTransfer({
-  asset: "btc",
+  asset,
   source_chain: chains.stellarTestnet,
-  destination_chain: chains.bitcoinSignet,
-  amount: parseAmount(process.argv[2] ?? "0.0001", 7),
+  destination_chain: route?.chain ?? chains.bitcoinSignet,
+  amount: parseAmount(amount, 7),
   sender: key.publicKey(),
-  recipient: env("BTC_RECIPIENT"),
+  recipient: env(route ? "RECIPIENT" : "BTC_RECIPIENT"),
 });
 if (instructions?.type !== "invoke_stellar_contract")
   throw new Error("nothing to sign");

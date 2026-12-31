@@ -341,6 +341,7 @@ const XLM = chains.stellarTestnet;
 
 function network(): Json {
   const direction = (name: string) => ({
+    asset: "btc",
     direction: name,
     status: "open",
     since: null,

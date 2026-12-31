@@ -1,9 +1,19 @@
-// Bitcoin signet to Stellar testnet.
+// Into Stellar testnet: bitcoin from signet, or the coin of a vault.
 //
 //   API_URL=... BRIDGE_ID=C... STELLAR_RECIPIENT=G... BTC_REFUND=tb1q... bun deposit.ts 0.0001
+//   API_URL=... DEPLOYMENT=testnet.json STELLAR_RECIPIENT=G... bun deposit.ts 0.01 eth
 //
-// The recipient needs a trustline for tkBTC. BTC_REFUND is any ordinary address of yours.
-import { chains, formatAmount, parseAmount, Toketoke } from "toketoke";
+// The recipient needs a trustline for the token. BTC_REFUND is any ordinary address of yours.
+// DEPLOYMENT is the deployment file from the documentation, never from the API.
+import { readFileSync } from "node:fs";
+
+import {
+  chains,
+  formatAmount,
+  parseAmount,
+  type PinnedRoute,
+  Toketoke,
+} from "toketoke";
 
 function env(name: string, fallback?: string): string {
   const value = process.env[name] ?? fallback;
@@ -11,29 +21,50 @@ function env(name: string, fallback?: string): string {
   return value;
 }
 
+const [amount = "0.0001", asset = "btc"] = process.argv.slice(2);
+const file = process.env["DEPLOYMENT"];
+const deployment = file
+  ? (JSON.parse(readFileSync(file, "utf8")) as {
+      stellar: { passphrase: string };
+      routes: PinnedRoute[];
+    })
+  : undefined;
+const route = deployment?.routes.find((r) => r.asset === asset);
+if (asset !== "btc" && !route)
+  throw new Error(`set DEPLOYMENT to a file with a route for ${asset}`);
+
 const toketoke = new Toketoke({
   baseUrl: env("API_URL", "http://localhost:8080"),
-  bridge: env("BRIDGE_ID"), // from the documentation, never from the API
   rpc: env("RPC_URL", "https://soroban-testnet.stellar.org"),
+  ...(deployment && {
+    routes: deployment.routes,
+    passphrase: deployment.stellar.passphrase,
+  }),
+  // From the documentation, never from the API.
+  ...(!route && { bridge: env("BRIDGE_ID") }),
 });
 
 const { id, instructions } = await toketoke.createTransfer({
-  asset: "btc",
-  source_chain: chains.bitcoinSignet,
+  asset,
+  source_chain: route?.chain ?? chains.bitcoinSignet,
   destination_chain: chains.stellarTestnet,
-  amount: parseAmount(process.argv[2] ?? "0.0001", 8),
+  amount: parseAmount(amount, route?.decimals ?? 8),
   recipient: env("STELLAR_RECIPIENT"),
-  refund_address: env("BTC_REFUND"),
+  ...(!route && { refund_address: env("BTC_REFUND") }),
 });
-if (instructions?.type !== "send_to_address")
+if (
+  instructions?.type !== "send_to_address" &&
+  instructions?.type !== "send_to_vault"
+)
   throw new Error("no address to send to");
 
 console.log(
-  `Send ${formatAmount(instructions.amount)} signet BTC to ${instructions.address}`,
+  `Send ${formatAmount(instructions.amount)} ${asset.toUpperCase()} to ${instructions.address}`,
 );
-// If nobody credits the deposit, your refund key takes it back: put these lines in a file
-// and give it to take-back.ts.
-console.log(`Deposit address: ${instructions.address}
+// If nobody credits a bitcoin deposit, your refund key takes it back: put these lines in a
+// file and give it to take-back.ts.
+if (instructions.type === "send_to_address")
+  console.log(`Deposit address: ${instructions.address}
 Return address:  ${env("BTC_REFUND")}
 Witness script:  ${instructions.witnessScript}`);
 

@@ -20,6 +20,7 @@ import type {
   TransferPage as WirePage,
   TransferRequest,
 } from "./types.ts";
+import type { PinnedRoute } from "./vaults.ts";
 import {
   type ContractCall,
   transferSalt,
@@ -31,9 +32,16 @@ export interface Options {
   baseUrl: string;
   /**
    * The bridge contract. Take it from the documentation, never from the API. Needed to
-   * create transfers.
+   * create transfers of bitcoin.
    */
   bridge?: string;
+  /**
+   * The routes of the other assets: `routes` of the deployment file, from the documentation,
+   * never from the API.
+   */
+  routes?: PinnedRoute[];
+  /** Of the Stellar network that the gateways of `routes` are on. Default: testnet. */
+  passphrase?: string;
   /**
    * The Bitcoin chain of this bridge. Default `signet`. A client refuses addresses of the
    * other one.
@@ -41,7 +49,7 @@ export interface Options {
   bitcoinNetwork?: BitcoinNetwork;
   /**
    * Stellar RPC endpoints you choose. The vault's keys are read here, straight from the
-   * bridge contract. Needed to create deposits, unless you pin `vault`.
+   * contracts. Needed to create deposits, unless they are bitcoin and you pin `vault`.
    */
   rpc?: string | string[];
   /** Pin the vault yourself instead of reading it. You then follow key changes by hand. */
@@ -82,6 +90,17 @@ export type Instructions =
       operators: { threshold: number; total: number };
       cosigners: { threshold: number; total: number };
     } & DepositAddressResult)
+  | {
+      /** A deposit into a vault. Any wallet of that network can send it. */
+      type: "send_to_vault";
+      chain: string;
+      address: string;
+      /** Hex. What the address stands for. */
+      commit: string;
+      amount: Amount;
+      /** The smallest deposit the vault takes. */
+      minimum: Amount;
+    }
   | ({ type: "invoke_stellar_contract" } & ContractCall);
 
 export interface CreatedTransfer extends Transfer {
@@ -183,12 +202,10 @@ export class Toketoke {
       expectedId?: string;
     } = {},
   ): Promise<CreatedTransfer> {
-    const { bridge } = this.#options;
-    if (!bridge) throw new RangeError("set `bridge` to create transfers");
-    const decimals =
-      request.destination_chain === chains.stellarTestnet ? 8 : 7;
-    if (request.amount.decimals !== decimals)
-      throw new RangeError(`the amount needs ${decimals} decimals`);
+    const check =
+      request.asset === "btc"
+        ? this.#bitcoin(request, options)
+        : await this.#account(request, options);
     const transfer = await this.#send<WireTransfer>("POST", "/v1/transfers", {
       ...options,
       body: request,
@@ -204,7 +221,7 @@ export class Toketoke {
     }
     return {
       ...safe(transfer),
-      instructions: await this.#check(bridge, request, transfer, options),
+      instructions: await check(transfer),
     };
   }
 
@@ -293,6 +310,30 @@ export class Toketoke {
         { ...options, query, hold },
       ),
     );
+  }
+
+  #bitcoin(request: TransferRequest, options: CallOptions) {
+    const { bridge } = this.#options;
+    if (!bridge) throw new RangeError("set `bridge` to create transfers");
+    const decimals =
+      request.destination_chain === chains.stellarTestnet ? 8 : 7;
+    if (request.amount.decimals !== decimals)
+      throw new RangeError(`the amount needs ${decimals} decimals`);
+    return (transfer: WireTransfer) =>
+      this.#check(bridge, request, transfer, options);
+  }
+
+  /** The same for an asset of a network with accounts, which is loaded only now. */
+  async #account(request: TransferRequest, options: CallOptions) {
+    const { routes = [], rpc, passphrase } = this.#options;
+    const { checkTransfer } = await import("./vaults/transfer.ts");
+    return checkTransfer(request, {
+      routes,
+      ...(rpc && { rpc }),
+      ...(passphrase && { passphrase }),
+      fetch: this.#fetch,
+      ...(options.signal && { signal: options.signal }),
+    });
   }
 
   async #check(
