@@ -16,7 +16,7 @@ use toketoke_chains::{
     stellar::Network,
 };
 use toketoke_guardian::{
-    Identity, Journal, Live, Policy, Refusal,
+    Identity, Journal, Live, Policy, Refusal, Role,
     deposit::{self, Home},
     payout,
     relay::{Attestation, Server, Signatures, Work},
@@ -84,7 +84,7 @@ impl Guardian {
 
     async fn pass(&mut self, work: &Work) {
         for wanted in &work.deposits {
-            if !self.keys.iter().any(|(i, _)| i.attestation.is_some()) {
+            if !self.keys.iter().any(|(i, _)| i.role == Role::Operator) {
                 break;
             }
             let item = format!("deposit {}:{}", wanted.txid, wanted.vout);
@@ -110,7 +110,7 @@ impl Guardian {
             };
             let mut outcome = Vec::new();
             for (identity, journal) in &mut self.keys {
-                if identity.attestation.is_none() {
+                if identity.role != Role::Operator {
                     continue;
                 }
                 match deposit::sign(identity, journal, &self.home, &self.policy, &facts, now) {
