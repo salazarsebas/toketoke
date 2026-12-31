@@ -27,6 +27,7 @@
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.webp">
   <img src="docs/images/home.webp" alt="The front page of the website: move native BTC, ETH, SOL and STRK into Stellar">
 </picture>
+<p align="center"><sub>The website with <a href="#try-it">invented data</a>. There is no public server yet.</sub></p>
 
 > [!IMPORTANT]
 > toketoke runs on test networks only. The coins have no value, and nobody independent has audited the code.
