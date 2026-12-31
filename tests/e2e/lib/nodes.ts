@@ -75,7 +75,7 @@ async function start(
   return { url, stop };
 }
 
-/** A block a second, and final two blocks later instead of sixty-four. */
+/** The rules of Sepolia. A block a second, and final two blocks later instead of sixty-four. */
 export async function anvil(): Promise<Node> {
   const port = await free();
   return start(
@@ -84,6 +84,8 @@ export async function anvil(): Promise<Node> {
       "anvil",
       "--port",
       `${port}`,
+      "--hardfork",
+      "amsterdam",
       "--block-time",
       "1",
       "--slots-in-an-epoch",

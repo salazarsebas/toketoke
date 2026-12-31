@@ -34,13 +34,16 @@ const TIP: u128 = 100_000_000;
 const MAX_FEE: u128 = 20_000_000_000;
 /// The most gas we pay for. A sweep writes an event for each deposit. A release runs whatever code the recipient has,
 /// which without a limit could cost us more than the withdrawal is worth.
+///
+/// On Sepolia, where new state costs more since EIP-8037, a release takes 211,000 gas, and 399,000 to an address that
+/// nobody has used. Before that upgrade it is 120,000 and 146,000.
 const SWEEP_GAS: u64 = 5_000_000;
-const RELEASE_GAS: u64 = 400_000;
+const RELEASE_GAS: u64 = 600_000;
 /// The vault passes on all the gas it has. Of `RELEASE_GAS`, less the margin of `prepare` and the work of the release
-/// itself, about this much is left for the recipient.
+/// itself, at least this much is left for the recipient.
 const RECIPIENT_GAS: u64 = 200_000;
 /// What the account should have, in millionths of an Ether: two releases at the highest fee, and some more.
-const FUNDS: u64 = 20_000;
+const FUNDS: u64 = 30_000;
 
 const DEPOSIT: &str = "Deposit(uint256,bytes32,uint256)";
 const GUARDIANS: &str = "Guardians(address[],uint256,address[],uint256)";

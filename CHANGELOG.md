@@ -30,6 +30,10 @@ Described in [`docs/api/openapi.yaml`](docs/api/openapi.yaml). Read it before yo
 - For those who run a guardian: the relay takes only attestations that end at midnight or noon UTC, as those of `toketoke-guardian` always did.
 - The website names the wallet Varial, as Freighter is called since October 2026, uses its current library and says where to switch it to testnet.
 
+### Fixed
+
+- A withdrawal of Ether to an address that nobody has used is now paid on Ethereum Sepolia. Since the last upgrade of that network a new account takes more gas than the server was ready to pay, so the withdrawal waited for ever. The account that pays for payouts should hold 0.03 ETH instead of 0.02.
+
 ## Testnet release, 31 December 2026
 
 The first release: bitcoin from signet to Stellar testnet and back. Its addresses are in [`deployments/`](deployments/README.md).

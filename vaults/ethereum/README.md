@@ -43,17 +43,24 @@ Sepolia. A transaction of ours whose fee limit is below what blocks ask for is n
 spends its nonce on a transfer of nothing to our own account, with a higher fee. Once that is final, the first
 transaction reports `Dead` and is prepared again.
 
-## Gas, as measured on anvil
+## Gas
 
-| Call                                 | Gas     |
-| ------------------------------------ | ------- |
-| first sweep of a vault               | 83,841  |
-| later sweep                          | 66,741  |
-| release, 5 + 2 signatures            | 118,444 |
+Sepolia has the rules of the Glamsterdam upgrade, where every byte of new state is charged
+([EIP-8037](https://eips.ethereum.org/EIPS/eip-8037)). Mainnet will follow. Measured on 31 December 2026:
+
+| Call                                                | Before the upgrade | On Sepolia |
+| --------------------------------------------------- | ------------------ | ---------- |
+| payment to a deposit address, by whoever sends it   | 21,000             | 204,600    |
+| first sweep of a vault                              | 83,841             | 145,861    |
+| later sweep                                         | 66,741             | 47,929     |
+| release, 5 + 2 signatures                           | 118,444            | 208,044    |
+| release to an address that nobody has used          | 146,000, estimated | 399,000, estimated |
+
+The server pays for at most 600,000 gas in a release. Anvil 1.11 knows these rules, and the client's test runs with them.
 
 ## How to test
 
-Needs Foundry, `jq` and Rust.
+Needs Foundry 1.11 or newer, `jq` and Rust.
 
 ```sh
 vaults/ethereum/test.sh           # format, artifact.json, forge test, and the client against its own anvil
