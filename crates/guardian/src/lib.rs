@@ -15,7 +15,7 @@ use toketoke_chains::btc;
 
 pub use identity::{Identity, Role};
 pub use journal::Journal;
-pub use pace::{Item, Outcome, Pace};
+pub use pace::{Item, Outcome, Pace, turns};
 pub use policy::Policy;
 pub use view::{Gate, Ledger, Live, LiveGate};
 

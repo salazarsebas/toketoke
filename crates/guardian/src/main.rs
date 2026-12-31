@@ -24,6 +24,7 @@ use toketoke_guardian::{
     payout,
     relay::{self, Attestation, RouteAttestation, RouteSignature, Server, Signatures, Work},
     route::{self, Limits, Overrides, Served, Wanted},
+    turns,
 };
 use tokio::{
     sync::{Mutex, watch},
@@ -200,7 +201,7 @@ impl Guardian {
             let name = format!("payout {order}");
             Item::new(&name, order, || self.payout(order))
         });
-        pace.round(deposits.chain(payouts).collect()).await;
+        pace.round(turns(deposits, payouts).collect()).await;
     }
 
     async fn vault(&self, way: &Way, work: &Work, pace: &mut Pace) {
@@ -215,7 +216,7 @@ impl Guardian {
             let name = format!("{} withdrawal {}", wanted.asset, wanted.id);
             Item::new(&name, wanted, || self.release(way, wanted))
         });
-        pace.round(credits.chain(releases).collect()).await;
+        pace.round(turns(credits, releases).collect()).await;
     }
 
     /// Names the vaults that the server has and the settings do not.

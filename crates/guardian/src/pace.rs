@@ -13,9 +13,10 @@ use crate::relay::line;
 
 /// Pause between two questions to the server. They cost the chains nothing, so what is new is seen soon.
 const ASK: Duration = Duration::from_secs(3);
-/// Looks within the longest pause, whatever the server names. It cannot bring more than about ten things a minute to
-/// Stellar, so nobody waits for this, and one that makes things up cannot use up what our nodes allow.
-const LOOKS: usize = 40;
+/// Looks within the longest pause, whatever the server names. So many can also be saved up. The server cannot bring
+/// more than about ten things a minute to Stellar, so nobody waits for this, and one that makes things up cannot use up
+/// what our nodes allow.
+const LOOKS: u32 = 40;
 
 /// What came of a look, for the log. `Ok` if every key signed and the server took it.
 pub type Outcome = Result<String, String>;
@@ -46,6 +47,22 @@ impl<'a> Item<'a> {
     }
 }
 
+/// One of these, one of those, and so on, so that however many there are of one kind, the other gets its turn.
+pub fn turns<T>(
+    these: impl IntoIterator<Item = T>,
+    those: impl IntoIterator<Item = T>,
+) -> impl Iterator<Item = T> {
+    let (mut next, mut other) = (these.into_iter().fuse(), those.into_iter().fuse());
+    let mut turn = false;
+    std::iter::from_fn(move || {
+        turn = !turn;
+        match turn {
+            true => next.next().or_else(|| other.next()),
+            false => other.next().or_else(|| next.next()),
+        }
+    })
+}
+
 struct Seen {
     next: Instant,
     pause: Duration,
@@ -59,8 +76,8 @@ struct Seen {
 pub struct Pace {
     longest: Duration,
     seen: HashMap<[u8; 32], Seen>,
-    /// When the count of looks began, and how many there were.
-    looks: (Instant, usize),
+    /// Every look costs its share of the longest pause. This much was left at that time.
+    left: (Duration, Instant),
 }
 
 impl Pace {
@@ -68,7 +85,7 @@ impl Pace {
         Pace {
             longest,
             seen: HashMap::new(),
-            looks: (Instant::now(), 0),
+            left: (longest, Instant::now()),
         }
     }
 
@@ -90,21 +107,29 @@ impl Pace {
         }
     }
 
-    /// What is due, the new first and then what has waited longest. What is not named any more is forgotten.
+    /// What is due, in turn something new and what has waited longest. What is not named any more is forgotten.
     fn due<'a>(&mut self, named: Vec<Item<'a>>, now: Instant) -> Vec<Item<'a>> {
-        let mut keys = HashSet::new();
-        let next = |seen: &HashMap<_, Seen>, item: &Item| seen.get(&item.key).map(|s| s.next);
-        let mut due: Vec<_> = named
-            .into_iter()
-            .filter(|item| keys.insert(item.key) && next(&self.seen, item).is_none_or(|n| now >= n))
-            .collect();
-        self.seen.retain(|key, _| keys.contains(key));
-        due.sort_by_key(|item| next(&self.seen, item));
-        if now >= self.looks.0 + self.longest {
-            self.looks = (now, 0);
+        let (mut keys, mut new, mut again) = (HashSet::new(), Vec::new(), Vec::new());
+        for item in named {
+            match self.seen.get(&item.key).map(|seen| seen.next) {
+                _ if !keys.insert(item.key) => {}
+                None => new.push(item),
+                Some(next) if now >= next => again.push((next, item)),
+                Some(_) => {}
+            }
         }
-        due.truncate(LOOKS - self.looks.1);
-        self.looks.1 += due.len();
+        self.seen.retain(|key, _| keys.contains(key));
+        again.sort_by_key(|(next, _)| *next);
+
+        let (left, at) = self.left;
+        let mut left = (left + now.saturating_duration_since(at)).min(self.longest);
+        let due = turns(new, again.into_iter().map(|(_, item)| item))
+            .map_while(|item| {
+                left = left.checked_sub(self.longest / LOOKS)?;
+                Some(item)
+            })
+            .collect();
+        self.left = (left, now);
         due
     }
 
@@ -191,32 +216,64 @@ mod tests {
         assert_eq!(due(&mut pace, &both, now), both[1..]);
     }
 
-    #[test]
-    fn a_server_that_makes_things_up_gets_only_so_many_looks() {
-        let (mut pace, start) = (Pace::new(LONGEST), Instant::now());
-        for stretch in 1..=20u32 {
-            // It goes on naming all that was refused, and names as much again that is new.
-            let named = names(0..stretch as usize * LOOKS);
-            let mut looks = 0;
-            for second in 0..20 {
-                let now = start + LONGEST * stretch + Duration::from_secs(second);
-                for name in due(&mut pace, &named, now) {
-                    pace.looked(item(&name).key, false, "", now);
-                    looks += 1;
-                }
+    /// The names that get a look, second by second, when the server names these and all is refused.
+    fn flood(
+        pace: &mut Pace,
+        seconds: u32,
+        named: impl Fn(usize) -> Vec<String>,
+    ) -> Vec<Vec<String>> {
+        let start = Instant::now() + LONGEST;
+        let looks = (0..seconds).map(|second| {
+            let now = start + Duration::from_secs(second.into());
+            let looks = due(pace, &named(second as usize), now);
+            for name in &looks {
+                pace.looked(item(name).key, false, "", now);
             }
-            assert_eq!(looks, LOOKS);
-        }
+            looks
+        });
+        looks.collect()
     }
 
     #[test]
-    fn what_is_new_goes_first_and_then_what_has_waited_longest() {
+    fn a_server_that_makes_things_up_gets_only_so_many_looks() {
+        // It goes on naming all that was refused, and every second a hundred things more.
+        let looks = flood(&mut Pace::new(LONGEST), 100, |second| {
+            names(0..100 * (second + 1))
+        });
+        let counts: Vec<_> = looks.iter().map(Vec::len).collect();
+        assert_eq!((counts[0], &counts[1..]), (40, &[2; 99][..]));
+    }
+
+    #[test]
+    fn whatever_comes_in_what_is_there_already_gets_its_look() {
+        let mut pace = Pace::new(LONGEST);
+        pace.looked(item("honest").key, false, "", Instant::now());
+        let looks = flood(&mut pace, 100, |second| {
+            let mut named = names(100 * second..100 * (second + 1));
+            named.push("honest".into());
+            named
+        });
+        let looked = looks.iter().flatten().filter(|name| *name == "honest");
+        // At once, after 6 and 12 seconds, and then every 20.
+        assert_eq!(looked.count(), 7);
+    }
+
+    #[test]
+    fn in_turn_something_new_and_what_has_waited_longest() {
         let (mut pace, now) = (Pace::new(LONGEST), Instant::now());
         pace.looked(item("late").key, true, "", now);
         pace.looked(item("early").key, false, "", now);
-        let named = ["late", "early", "new", "new"].map(String::from);
+        let named = ["late", "early", "new", "new", "newer"].map(String::from);
         let order = due(&mut pace, &named, now + LONGEST);
-        assert_eq!(order, ["new", "early", "late"]);
+        assert_eq!(order, ["new", "early", "newer", "late"]);
+    }
+
+    #[test]
+    fn each_kind_gets_its_turn() {
+        let order = |a: &[u8], b: &[u8]| turns(a.to_vec(), b.to_vec()).collect::<Vec<_>>();
+        assert_eq!(order(&[1, 2, 3, 4], &[8, 9]), [1, 8, 2, 9, 3, 4]);
+        assert_eq!(order(&[1], &[7, 8, 9]), [1, 7, 8, 9]);
+        assert_eq!(order(&[], &[7]), [7]);
     }
 
     #[tokio::test]
