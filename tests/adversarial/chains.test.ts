@@ -103,7 +103,8 @@ test("a deposit that leaves the chain after it was attested mints nothing", asyn
   const coins = await f.bitcoin.wallet<
     { txid: string; vout: number; amount: number }[]
   >("listunspent", [101]);
-  const coin = coins[0]!;
+  // A block reward, not one of the small coins that payments leave behind.
+  const coin = coins.find((c) => c.amount >= 1)!;
   const spend = async (to: string, fee: number) => {
     const raw = await f.bitcoin.wallet("createrawtransaction", [
       [{ txid: coin.txid, vout: coin.vout, sequence: 0xfffffffd }],
