@@ -4,6 +4,11 @@ The program of an operator or a co-signer. It calls out and nobody calls in. It 
 at, believes nothing it is told, reads both chains from two sources each, and signs what passes every check. If it does
 not sign, it prints why.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../docs/diagrams/guardian-checks-dark.svg">
+  <img src="../../docs/diagrams/guardian-checks.svg" alt="The server says what is new and is not believed. The guardian makes every check twice, once with each pair of servers. Only if both arrive at the same result and its journal has nothing against it does it sign.">
+</picture>
+
 A check is made once with each pair of sources (one Stellar RPC server and one Bitcoin server). Both pairs have to pass
 and arrive at the same result. The two Stellar servers have to give the same time within a minute, the earlier one is
 used, and it has to be within 10 minutes of this machine's clock.
