@@ -2,6 +2,11 @@
 
 Five contracts on Stellar. None of them can be upgraded and none has an administrator. A new version is a new deployment. Four carry the Bitcoin route. The fifth, `gateway`, carries the routes of Ethereum, Solana and Starknet, once per asset, each with an `issuer` of its own.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../docs/diagrams/contracts-calls-dark.svg">
+  <img src="../docs/diagrams/contracts-calls.svg" alt="The bridge asks bitcoin-client whether a deposit is proven and the registry of the operators whether it is signed. A gateway asks the registries of both groups. Each has an issuer of its own that creates and burns one token. Watchers and council can stop and resume them.">
+</picture>
+
 **`bitcoin-client`** follows the Bitcoin chain with the most work, from a checkpoint that is fixed at deployment. It checks the link, the proof of work, the difficulty and the time of every header, and on signet the signature of the block. Anybody may call `submit`. A competing branch arrives in one call and has to carry more work than what it replaces. `verify` says whether a transaction is in the chain and how deep. It trusts its checkpoint, including the time at which the difficulty period began, and whoever makes the blocks: miners on mainnet, two known signers on signet. It cannot see whether a block's transactions are valid. A reorganization is limited by the number of headers that fit in one transaction.
 
 **`guardian-registry`** is deployed twice with the same code: for the seven operators, of whom five make a quorum, and, when there are routes, for the three co-signers, of whom two do. It knows its set and threshold. `check` answers whether a quorum signed a given transfer. Anybody may ask, and it records nothing, so nobody can use up an attestation. A quorum may replace the set with `rotate`. Each guardian may `resign`. The council may `revoke` a key as long as more than a quorum remains, and may announce new guardians and install them after a delay with `recover`, unless the current ones show in the meantime that they still work. It trusts the quorum to read Bitcoin correctly, and the council not to abuse a long silence of the guardians.

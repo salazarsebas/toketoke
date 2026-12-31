@@ -1,10 +1,15 @@
 # Crates
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../docs/diagrams/crates-map-dark.svg">
+  <img src="../docs/diagrams/crates-map.svg" alt="Guardian and server use toketoke-chains. It uses toketoke-bitcoin and toketoke-attestation, which stand alone. The contracts on Stellar use toketoke-bitcoin.">
+</picture>
+
 | Crate | What it is for | Uses |
 | --- | --- | --- |
 | [`toketoke-attestation`](attestation) | The message a guardian signs, byte by byte | nothing of ours |
 | [`toketoke-bitcoin`](bitcoin) | Headers, proofs, scripts and payouts. No allocation and no `std`, because the contracts run it too | nothing of ours |
-| [`toketoke-chains`](chains) | Reads and writes Bitcoin (Esplora or a node) and Stellar (RPC), with a typed view of the bridge contract | `bitcoin` |
+| [`toketoke-chains`](chains) | Reads and writes Stellar, Bitcoin, Ethereum, Solana and Starknet, with typed views of our contracts and one interface for all vaults | `attestation`, `bitcoin` |
 | [`toketoke-guardian`](guardian) | The program of operators and co-signers: what it checks and what it signs | the three above |
 
 A crate only uses those above it in this list. Nothing here depends on the server, and the server does not depend on the guardian, so a guardian can be built, read and run without it.

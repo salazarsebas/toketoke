@@ -4,6 +4,11 @@ A native program (`pinocchio`, no Anchor) that holds SOL for toketoke. Many vaul
 address that its settings give, and nobody owns any of them. The client is `crates/chains/src/solana.rs`, the
 deployment `tools/deploy/src/vaults/solana.ts`.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../docs/diagrams/vault-release-dark.svg">
+  <img src="../../docs/diagrams/vault-release.svg" alt="Before a vault pays it checks that 5 of 7 operators and 2 of 3 co-signers signed, that the message is meant for it, that the id was never paid and that enough may leave now.">
+</picture>
+
 ## Instructions
 
 The first byte of the data says which one. All numbers are little-endian.
@@ -27,6 +32,11 @@ A sweep takes all of up to `maximum`, also what is below one unit. Of more it ta
 so that what stays is always a deposit of its own.
 
 ## Accounts
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../docs/diagrams/solana-accounts-dark.svg">
+  <img src="../../docs/diagrams/solana-accounts.svg" alt="Sweep moves coins from a deposit address into the vault and writes a record. Release pays the recipient from the vault and leaves a paid mark for the id of the withdrawal.">
+</picture>
 
 | Account | Seeds | Data |
 | --- | --- | --- |

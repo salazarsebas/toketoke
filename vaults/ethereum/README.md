@@ -3,6 +3,11 @@
 `src/Vault.sol` holds the Ether that is tkETH on Stellar. It has no owner, no upgrade and no pause. Amounts are units
 of the token, which has 7 decimals: 1 unit is 10^11 wei.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../docs/diagrams/vault-release-dark.svg">
+  <img src="../../docs/diagrams/vault-release.svg" alt="Before a vault pays it checks that 5 of 7 operators and 2 of 3 co-signers signed, that the message is meant for it, that the id was never paid and that enough may leave now.">
+</picture>
+
 ## What it does
 
 - **Deposit address.** CREATE2 from the vault with the commit as salt and the 22 bytes `PUSH20 <vault> SELFDESTRUCT` as
