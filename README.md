@@ -51,7 +51,7 @@ infrastructure/up.sh            # own Bitcoin node, new keys, new contracts on t
 infrastructure/up.sh down lab   # stop, keep keys and data
 ```
 
-It starts the server, the database and all ten guardians; the website is on `http://localhost:8080`. The first start takes about ten minutes. The site shows the commands that pay a deposit and mine blocks, so a transfer takes about two minutes. More in the [runbook](docs/operations/RUNBOOK.md). The end-to-end tests are in [`tests/e2e`](tests/e2e), and [`ci/e2e.sh`](ci/e2e.sh) runs them.
+It starts the server, the database and all ten guardians; the website is on `http://localhost:8080`. The first start takes about ten minutes. The site shows the commands that pay a deposit and mine blocks, so a transfer takes about two minutes. More in the [runbook](docs/operations/RUNBOOK.md). The [end-to-end tests](tests/README.md) run the same system and break it on purpose.
 
 To make a transfer on signet against a running server, see the [quickstart](docs/api/README.md).
 

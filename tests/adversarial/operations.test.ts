@@ -10,10 +10,9 @@ import {
 } from "@stellar/stellar-sdk";
 
 import { Keys } from "../../tools/deploy/src/keys.ts";
-import { load } from "../../tools/deploy/src/wasm.ts";
 import { chain, type Fixture, fixture } from "../e2e/lib/fixture.ts";
 import { inclusion } from "../e2e/lib/proof.ts";
-import { SERVER, server } from "../e2e/lib/stack.ts";
+import { contracts, SERVER, server } from "../e2e/lib/stack.ts";
 import * as user from "../e2e/lib/user.ts";
 
 const SATS = 1_000_000n;
@@ -250,7 +249,7 @@ test("a refund called directly on Stellar is paid out by the bridge", async () =
     if (wanted && tip.height >= proof.height + 2) break;
     await Bun.sleep(3000);
   }
-  const wasm = load(process.env.E2E_WASM_DIR!);
+  const wasm = await contracts();
   const args = wasm.bridge.args("refuse", {
     terms: {
       ...wanted!.terms,

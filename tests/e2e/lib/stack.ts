@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { configDir, writePrivate } from "../../../tools/deploy/src/keys.ts";
+import { build, load } from "../../../tools/deploy/src/wasm.ts";
 import { DATA } from "./regtest.ts";
 
 export const REPOSITORY = resolve(import.meta.dir, "../../..");
@@ -79,6 +80,10 @@ export async function deployLab(bitcoinUrl: string, fresh: boolean) {
   );
   return JSON.parse(readFileSync(output, "utf8")) as Deployment;
 }
+
+/** The contracts that `deployLab` put on the network, for their interface. */
+export const contracts = async () =>
+  load(process.env.E2E_WASM_DIR ?? (await build(REPOSITORY)));
 
 export interface Deployment {
   stellar: { passphrase: string; rpc: string };
