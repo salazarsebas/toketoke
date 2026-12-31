@@ -12,12 +12,15 @@ import {
   BTC,
   create,
   type Faults,
+  gatewayEntry,
   ISSUER,
   type Json,
   noFaults,
   quote,
   reserves,
+  ROUTES,
   routes,
+  seed,
   status,
 } from "./data.ts";
 
@@ -95,7 +98,9 @@ async function rpc(request: Request): Promise<Response> {
         latestLedger: 2,
       });
     }
-    const known = ledgerEntry();
+    const known =
+      ROUTES.map((r) => gatewayEntry(r, faults)).find((e) => e.key === key) ??
+      ledgerEntry();
     return reply({
       entries:
         key === known.key ? [{ ...known, lastModifiedLedgerSeq: 1 }] : [],
@@ -198,8 +203,12 @@ async function api(request: Request, url: URL): Promise<Response> {
   if (route === "GET /v1/assets") return json({ data: assets(faults) });
   if (route === "GET /v1/routes") {
     const wanted = url.searchParams.get("direction");
+    const asset = url.searchParams.get("asset");
     return json({
-      data: routes(faults).filter((r) => !wanted || r.direction === wanted),
+      data: routes(faults).filter(
+        (r) =>
+          (!wanted || r.direction === wanted) && (!asset || r.asset === asset),
+      ),
     });
   }
   if (route === "GET /v1/reserves") return json({ data: reserves(faults) });
@@ -271,7 +280,12 @@ async function api(request: Request, url: URL): Promise<Response> {
       hash: lookup[2],
       result: list.length ? "tracked" : "not_seen",
       transfers: list,
-      chain_height: chain === BTC ? 231906 : 4181963,
+      chain_height:
+        chain === BTC
+          ? 231906
+          : chain === "stellar:testnet"
+            ? 4181963
+            : 7412880,
       checked_at: new Date().toISOString(),
     });
   }
@@ -281,7 +295,9 @@ async function api(request: Request, url: URL): Promise<Response> {
 /** Lets a test arrange what comes next. */
 async function control(request: Request, path: string): Promise<Response> {
   const body = (await request.json().catch(() => ({}))) as Json;
-  if (path === "/__mock/reset") {
+  if (path === "/__mock/seed") {
+    for (const t of await seed()) byId.set(t.id, t);
+  } else if (path === "/__mock/reset") {
     faults = noFaults();
     byKey.clear();
     byId.clear();
@@ -329,20 +345,25 @@ export function start(port = 8788) {
 function horizon(): Response {
   if (faults.down.some((p) => p === "/horizon")) return json({}, 500);
   if (faults.account === "missing") return json({ status: 404 }, 404);
-  const line = {
-    asset_code: "tkBTC",
-    asset_issuer: ISSUER,
-    balance: "0.2497500",
-  };
+  const lines = ["tkBTC", ...ROUTES.map((r) => `tk${r.symbol}`)].map(
+    (code) => ({
+      asset_code: code,
+      asset_issuer: ISSUER,
+      balance: code === "tkSTRK" ? "1200.0000000" : "0.2497500",
+    }),
+  );
   return json({
     balances: [
       { asset_type: "native", balance: "100.0000000" },
-      ...(faults.account === "ready" ? [line] : []),
+      ...(faults.account === "ready" ? lines : []),
     ],
   });
 }
 
-if (import.meta.main)
-  console.log(
-    `mock site and API on ${start(Number(process.argv[2] ?? 8788)).url}`,
-  );
+if (import.meta.main) {
+  const { url } = start(Number(process.argv[2] ?? 8788));
+  // `bun mock/server.ts 8788 seed` starts with a transfer of every asset in every state.
+  if (process.argv[3] === "seed")
+    await fetch(new URL("/__mock/seed", url), { method: "POST" });
+  console.log(`mock site and API on ${url}`);
+}

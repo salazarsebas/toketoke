@@ -25,7 +25,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 async function fillDeposit(page: Page, amount = "0.001", to = USER) {
-  await page.goto("/");
+  await page.goto("/transfer/");
   await expect(page.locator("#amt-limits")).toContainText("per transfer");
   await page.getByLabel("You send").fill(amount);
   await page.getByLabel("Your own Bitcoin address").fill(REFUND);
@@ -134,13 +134,13 @@ for (const [fault, message] of [
     await expect(page.locator("#form-problem")).toContainText(message, {
       timeout: 20_000,
     });
-    await expect(page).toHaveURL("/");
+    await expect(page).toHaveURL("/transfer/");
     await expect(page.locator("#address")).toHaveCount(0);
   });
 }
 
 test("what the form refuses", async ({ page, request }) => {
-  await page.goto("/");
+  await page.goto("/transfer/");
   await expect(page.locator("#amt-limits")).toContainText("per transfer");
   const amount = page.getByLabel("You send");
   for (const [text, said] of [
@@ -170,7 +170,7 @@ test("what the form refuses", async ({ page, request }) => {
 });
 
 test("rescue key has to be saved first", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/transfer/");
   await expect(page.locator("#amt-limits")).toContainText("per transfer");
   await page.getByLabel("You send").fill("0.001");
   await page.getByLabel("Recipient on Stellar").fill(USER);
@@ -375,8 +375,8 @@ for (const [name, extension, message] of [
 ] as const) {
   test(`connecting: Varial is ${name}`, async ({ page }) => {
     if (extension) await varial(page, extension);
-    await page.goto("/");
-    await page.getByRole("button", { name: "Connect a wallet" }).click();
+    await page.goto("/transfer/");
+    await page.getByRole("button", { name: "Connect wallet" }).click();
     await expect(page.locator("#wallet-problem")).toContainText(message, {
       timeout: 10_000,
     });
@@ -470,7 +470,6 @@ test("links that lead nowhere, and an API that is down", async ({
   });
   for (const path of [
     "/",
-    "/overview/",
     "/transparency/",
     "/assets/",
     "/assets/tkbtc/",
@@ -484,7 +483,7 @@ test("links that lead nowhere, and an API that is down", async ({
   }
 });
 
-test("overview, transparency, assets and search show what the API says", async ({
+test("home, reserves, assets and search show what the API says", async ({
   page,
   request,
 }) => {
@@ -501,18 +500,20 @@ test("overview, transparency, assets and search show what the API says", async (
     },
   });
   await control(request, "faults", { stopped: true });
-  await page.goto("/overview/");
-  await expect(page.locator("#state")).toContainText(
-    "Not everything is working",
-  );
-  await expect(page.locator("#state")).toContainText("Stopped by");
-  await expect(page.locator("#state")).toContainText("has stopped this");
-  await expect(page.locator("#state")).not.toContainText("Can move right now");
+  await page.goto("/");
+  const state = page.locator("#state");
+  const bitcoin = state.locator('[data-asset="btc"]');
+  await expect(state).toContainText("Not everything is working");
+  await expect(bitcoin).toContainText("Stopped by");
+  await expect(bitcoin).toContainText("has stopped this");
+  await expect(bitcoin).not.toContainText("Can move right now");
   await expect(page.locator("#recent")).toContainText("Bitcoin seen");
-  await expect(page.locator("#signers")).toContainText("Mock operator 3");
-  await expect(page.locator("#signers")).toContainText("co-signer");
+  await expect(state).toContainText("Mock operator 3");
+  await expect(state).toContainText("co-signer");
   await page.goto("/transparency/");
-  await expect(page.locator("#reserve")).toContainText("0.01500000 BTC");
+  await expect(page.locator('[data-panel="btc"]')).toContainText(
+    "0.01500000 BTC",
+  );
   await expect(page.locator("#trust")).toContainText(
     "Nobody independent has audited the code.",
   );
@@ -526,9 +527,9 @@ test("overview, transparency, assets and search show what the API says", async (
   await page.goto("/activity/");
   const search = page.getByLabel("Transfer id, address or transaction hash");
   for (const [text, said] of [
-    [USER, "Bitcoin to Stellar"],
-    ["4f3a".repeat(16), "Bitcoin to Stellar"],
-    ["00".repeat(32), "Not seen on either chain"],
+    [USER, "Bitcoin signet to Stellar"],
+    ["4f3a".repeat(16), "Bitcoin signet to Stellar"],
+    ["00".repeat(32), "Not seen on any chain"],
     ["hello", "not a transfer id"],
   ] as const) {
     await search.fill(text);
@@ -630,7 +631,7 @@ test("without a copy, a wrong witness script of the server is refused", async ({
 
 test("a browser that keeps nothing says so", async ({ page }) => {
   await page.addInitScript(() => {
-    if (location.pathname !== "/transfer/") return;
+    if (!location.search) return;
     Storage.prototype.setItem = () => {
       throw new DOMException("full");
     };
@@ -651,7 +652,7 @@ test("a form that cannot keep anything stays", async ({ page }) => {
   await fillDeposit(page);
   await submit(page);
   await expect(page.locator("#form-problem")).toContainText("keeps nothing");
-  await expect(page).toHaveURL("/");
+  await expect(page).toHaveURL("/transfer/");
 });
 
 test("the server's words are not shown", async ({ page, request }) => {
@@ -661,7 +662,7 @@ test("the server's words are not shown", async ({ page, request }) => {
     stopped: true,
     lure: LURE,
   });
-  await page.goto("/");
+  await page.goto("/transfer/");
   await expect(page.locator("#relies")).toContainText("Send nothing");
   await expect(page.locator("#go-note")).toContainText("closed right now");
   await expect(page.locator("main")).not.toContainText("tb1qattacker");
@@ -710,7 +711,7 @@ test("another token, other ids and other keys are warned about", async ({
     other_keys: true,
     account: "ready",
   });
-  await page.goto("/");
+  await page.goto("/transfer/");
   await expect(page.locator("#server-warning")).toContainText("another token");
   // The check still reads the account against the pinned issuer.
   await page.getByLabel("Recipient on Stellar").fill(USER);
@@ -826,7 +827,7 @@ test("an unknown outcome waits, and can be signed again once expired", async ({
 test("the rescue key can be copied, and nothing is listed before it arrives", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/transfer/");
   await page.getByRole("button", { name: /make a rescue key/ }).click();
   await expect(page.getByText(/^c[1-9A-HJ-NP-Za-km-z]{51}$/)).toBeHidden();
   await page.getByRole("button", { name: "Show the key" }).click();
@@ -837,3 +838,109 @@ test("the rescue key can be copied, and nothing is listed before it arrives", as
   await expect(page.locator("#list")).toContainText("No transfer yet");
   await expect(page.locator("#list")).toContainText("once something has");
 });
+
+/* The networks with a vault. */
+
+const THERE = {
+  eth: "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
+  sol: "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T",
+  strk: `0x04${"a3f4".repeat(16).slice(2)}`,
+};
+const VAULTS = ["eth", "sol", "strk"] as const;
+
+async function startVaultDeposit(page: Page, asset: string) {
+  await page.goto(`/transfer/?asset=${asset}`);
+  await expect(page.locator("#amt-limits")).toContainText("per transfer");
+  await expect(page.locator("#back")).toBeHidden();
+  await page.getByLabel("You send").fill("10");
+  if (asset === "eth") await page.getByLabel("You send").fill("0.01");
+  if (asset === "sol") await page.getByLabel("You send").fill("0.5");
+  await page.getByLabel("Recipient on Stellar").fill(USER);
+  await submit(page);
+}
+
+async function startVaultWithdrawal(page: Page, asset: keyof typeof THERE) {
+  await page.goto(`/withdraw/?asset=${asset}`);
+  await expect(page.locator("#amt-limits")).toContainText("per transfer");
+  await page
+    .getByRole("button", { name: "Connect your Stellar wallet" })
+    .click();
+  await expect(page.locator("#sender")).toContainText("You have");
+  await page
+    .getByLabel("You send")
+    .fill(asset === "strk" ? "10" : asset === "sol" ? "0.05" : "0.01");
+  await page.getByLabel(/^Recipient on/).fill(THERE[asset]);
+  await page.getByRole("button", { name: "Check and continue" }).click();
+}
+
+for (const asset of VAULTS) {
+  test(`${asset}: a deposit shows an address with no way back`, async ({
+    page,
+  }) => {
+    const errors = watch(page);
+    await startVaultDeposit(page, asset);
+    await expect(page.locator("#address")).toBeVisible();
+    await expect(page.locator("#view")).toContainText("no automatic way back");
+    await expect(recoveryButton(page)).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test(`${asset}: a withdrawal is checked and signed`, async ({ page }) => {
+    const errors = watch(page);
+    await varial(page);
+    await startVaultWithdrawal(page, asset);
+    const panel = page.getByRole("group", { name: "You are about to sign" });
+    await expect(panel).toContainText("gateway.withdraw");
+    await sign(page);
+    await expect(page.locator("#view")).toContainText(
+      "You signed and sent it",
+      {
+        timeout: 20_000,
+      },
+    );
+    expect(errors).toEqual([]);
+  });
+
+  for (const fault of [
+    "wrong_address",
+    "wrong_amount",
+    "other_vault",
+  ] as const) {
+    test(`${asset} deposit refused: ${fault}`, async ({ page, request }) => {
+      await control(
+        request,
+        "faults",
+        fault === "other_vault" ? { other_vault: true } : { create: fault },
+      );
+      await startVaultDeposit(page, asset);
+      await expect(page.locator("#form-problem")).not.toBeEmpty({
+        timeout: 20_000,
+      });
+      await expect(page).toHaveURL(`/transfer/?asset=${asset}`);
+      await expect(page.locator("#address")).toHaveCount(0);
+    });
+  }
+
+  for (const fault of [
+    "wrong_contract",
+    "wrong_recipient",
+    "wrong_function",
+    "wrong_call",
+  ] as const) {
+    test(`${asset} withdrawal never offered: ${fault}`, async ({
+      page,
+      request,
+    }) => {
+      await control(request, "faults", { create: fault });
+      await varial(page);
+      await startVaultWithdrawal(page, asset);
+      await expect(page.locator("#form-problem")).not.toBeEmpty({
+        timeout: 20_000,
+      });
+      await expect(page).toHaveURL(`/withdraw/?asset=${asset}`);
+      await expect(
+        page.getByRole("button", { name: "Sign in my wallet" }),
+      ).toHaveCount(0);
+    });
+  }
+}

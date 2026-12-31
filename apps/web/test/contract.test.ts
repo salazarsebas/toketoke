@@ -7,6 +7,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import { parse } from "yaml";
 
 import {
+  ASSETS,
   assets,
   BTC,
   create,
@@ -16,6 +17,7 @@ import {
   reserves,
   routes,
   sats,
+  seed,
   status,
   USER,
   XLM,
@@ -57,4 +59,22 @@ test("the reference lists every endpoint", () => {
   expect(found.schemas.length).toBe(
     Object.keys(spec.components.schemas).length,
   );
+});
+
+test("what the mock says about every network fits the contract", async () => {
+  for (const t of await seed())
+    if (t.asset === "btc" && t.direction === "withdrawal")
+      check("TransferDetail", { ...t, next_action: null });
+  for (const asset of ASSETS)
+    check(
+      "Quote",
+      quote({
+        asset,
+        source_chain: XLM,
+        destination_chain: routes(noFaults()).find(
+          (r) => r.asset === asset && r.direction === "withdrawal",
+        )!.destination_chain,
+        amount: { units: "10000000", decimals: 7 },
+      }),
+    );
 });

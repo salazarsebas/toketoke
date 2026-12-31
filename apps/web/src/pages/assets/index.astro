@@ -1,21 +1,41 @@
 ---
-import { BITCOIN_NAME } from "../../lib/network.ts";
+import Mark from "../../components/Mark.astro";
 import Shell from "../../layouts/Shell.astro";
+import { NETWORKS } from "../../lib/networks.ts";
+
+const names = new Intl.ListFormat("en-GB").format(NETWORKS.map((n) => n.token));
 ---
-<Shell title="Assets | toketoke" desc="The one asset toketoke issues, tkBTC on Stellar testnet, and how to tell it from a token with the same name." here="/assets/">
-  <section class="closed out page-head"><div class="wide">
+<Shell title="Assets | toketoke" desc={`What toketoke issues on Stellar testnet: ${names}, and how to tell them from tokens with the same name.`} here="/assets/">
+  <div class="wide page-head">
     <h1>Assets</h1>
-    <p class="prose">toketoke issues one token, tkBTC, which stands for test bitcoin held on {BITCOIN_NAME}. A token that is not on this page was not issued by toketoke.</p>
-  </div></section>
-  <section class="closed out"><div class="wide" id="assets"><p class="soft">Reading the assets…</p></div></section>
-  <section class="closed out"><div class="wide">
-    <h2>Is yours the real one?</h2>
-    <div class="field" id="real-field">
-      <label for="real">Paste an asset as CODE:ISSUER, an issuer or a token contract</label>
-      <div class="box mono"><input id="real" autocomplete="off" spellcheck="false" aria-describedby="real-note"></div>
-      <div id="real-note" aria-live="polite"></div>
+    <p class="prose">toketoke issues {names} on Stellar testnet. A token that is not on this page was not issued by toketoke.</p>
+  </div>
+  <section class="wide closed">
+    <div id="assets"></div>
+    <div class="card">
+      <table class="table stacks" role="table" aria-label="Assets">
+        <thead role="rowgroup"><tr role="row">{["Asset", "Stands for", "Held", "Issued on Stellar"].map((t) => <th role="columnheader" scope="col">{t}</th>)}</tr></thead>
+        <tbody role="rowgroup">{NETWORKS.map((n) => (
+          <tr role="row" data-asset={n.id}>
+            <th role="rowheader" scope="row"><a class="coin" href={`/assets/${n.token.toLowerCase()}/`}><Mark name={n.id} on="stellar" /><span class={`sym ${n.id}`}>{n.token}</span></a></th>
+            <td role="cell" data-th="Stands for"><span>{n.name} ({n.symbol}) on {n.chainName}</span></td>
+            <td role="cell" data-th="Held"><span class="mono held">…</span></td>
+            <td role="cell" data-th="Issued"><span class="mono issued">…</span></td>
+          </tr>
+        ))}</tbody>
+      </table>
     </div>
-  </div></section>
+  </section>
+  <section class="wide closed">
+    <div class="card">
+      <h2>Is yours the real one?</h2>
+      <div class="field mt-s" id="real-field">
+        <label for="real">Paste an asset as CODE:ISSUER, an issuer or a token contract</label>
+        <div class="box mono"><input id="real" autocomplete="off" spellcheck="false" aria-describedby="real-note"></div>
+        <div id="real-note" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
   <script>
     import "../../scripts/assets.ts";
   </script>

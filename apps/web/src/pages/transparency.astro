@@ -1,35 +1,108 @@
 ---
+import Mark from "../components/Mark.astro";
 import Shell from "../layouts/Shell.astro";
 import { LAB } from "../lib/network.ts";
+import { explorerUrl, NETWORKS, tokens } from "../lib/networks.ts";
 
 declare const __SETTINGS__: { bridge: string };
 const command = `git clone https://github.com/salazarsebas/toketoke
 cd toketoke && bun install && cd examples
 API_URL=${Astro.site!.origin} BRIDGE_ID=${__SETTINGS__.bridge} bun count-reserve.ts`;
+const contract = (id: string) => `https://stellar.expert/explorer/testnet/contract/${id}`;
 ---
-<Shell title="Reserve, supply and keys | toketoke" desc="How much bitcoin toketoke holds, how much tkBTC exists, what is owed, the surplus, the addresses and the keys, and what you have to trust." here="/transparency/">
-  <section class="closed out page-head"><div class="wide">
-    <h1>Held and issued</h1>
-    <p class="prose">What is locked on Bitcoin, what exists on Stellar, and who can move it.</p>
-  </div></section>
-  <section class="closed out"><div class="wide" id="reserve"><p class="soft">Counting…</p></div></section>
-  {!LAB && (
-    <section class="closed out"><div class="wide stack-gap">
-      <h2>Count it yourself</h2>
-      <p class="prose">You do not have to believe these numbers. This asks a Bitcoin explorer and the bridge contract about every coin of the reserve, and compares the sum with the tokens that exist. We only say at which addresses to look.</p>
-      <div class="code"><header><span>With git and bun</span><button type="button" class="copy" data-copy={command}><span>Copy</span></button></header><pre tabindex="0" role="group" aria-label="Commands that count the reserve">{command}</pre></div>
-    </div></section>
-  )}
-  <section class="closed out"><div class="wide">
-    <h2>What you have to trust</h2>
-    <p class="trust" id="trust">Five of seven operators and two of three co-signers release the reserve together. If both groups are compromised, it can be stolen. If they disappear, a third group can return it after about six months. No single key can close the way out. On this test network, one party runs all of them, so it shows that the software works and says nothing about decentralization. Nobody independent has audited the code.</p>
-  </div></section>
-  <section class="closed out"><div class="wide">
-    <h2>The thirteen keys</h2>
-    <p class="prose">Seven operators, three co-signers and three recovery holders. A signer is one computer or person with one key.</p>
-    <div id="keys"><p class="soft mt">Reading the keys…</p></div>
-    <div id="recovery"></div>
-  </div></section>
+<Shell title="Reserves, supply and keys | toketoke" desc="How much of each coin toketoke holds, how much of its token exists, what is owed, the surplus, the addresses and the keys, and what you have to trust." here="/transparency/">
+  <div class="wide page-head">
+    <h1>Reserves</h1>
+    <p class="prose">What is held on each network, what exists on Stellar, and who can move it.</p>
+  </div>
+  <section class="wide closed">
+    <div class="card">
+      <div id="stale"></div>
+      <table class="table stacks" role="table" aria-label="Held and issued">
+        <thead role="rowgroup"><tr role="row">{["Network", "Held", "Issued", "Covered"].map((t) => <th role="columnheader" scope="col">{t}</th>)}</tr></thead>
+        <tbody role="rowgroup">{NETWORKS.map((n) => (
+          <tr role="row" data-asset={n.id}>
+            <th role="rowheader" scope="row"><span class="coin"><Mark name={n.id} />{n.chainName}</span></th>
+            <td role="cell" data-th="Held"><span class="mono held">…</span></td>
+            <td role="cell" data-th="Issued"><span class="mono issued">…</span></td>
+            <td role="cell" data-th="Covered"><span class="badge verdict">Reading</span></td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="wide closed">
+    {NETWORKS.length > 1 && (
+      <div class="tabs wrap" role="group" aria-label="Details of">
+        {NETWORKS.map((n, i) => <button type="button" class="tab" aria-pressed={String(i === 0)} data-pick={n.id}><span class="coin"><Mark name={n.id} />{n.symbol}</span></button>)}
+      </div>
+    )}
+    {NETWORKS.map((n, i) => (
+      <div class="panels" data-panel={n.id} hidden={i > 0}>
+        <div class="card">
+          <h2 class="card-head">{n.symbol}: reserve and supply</h2>
+          <div class="figures-of"><p class="soft">Counting…</p></div>
+        </div>
+        {!n.route ? (
+          <>
+            <div class="card">
+              <h2>Where the coins are</h2>
+              <div id="addresses"><p class="soft mt-s">Reading the addresses…</p></div>
+            </div>
+            {!LAB && (
+              <div class="card stack-gap">
+                <h2>Count it yourself</h2>
+                <p class="prose">You do not have to believe these numbers. This asks a Bitcoin explorer and the bridge contract about every coin of the reserve, and compares the sum with the tokens that exist. We only say at which addresses to look.</p>
+                <div class="code"><header><span>With git and bun</span><button type="button" class="copy" data-copy={command}><span>Copy</span></button></header><pre tabindex="0" role="group" aria-label="Commands that count the reserve">{command}</pre></div>
+              </div>
+            )}
+            <div class="card">
+              <h2>What you have to trust</h2>
+              <p class="prose mt-s" id="trust">Five of seven operators and two of three co-signers release the reserve together. If both groups are compromised, it can be stolen. If they disappear, a third group can return it after about six months. No single key can close the way out. On this test network, one party runs all of them, so it shows that the software works and says nothing about decentralization. Nobody independent has audited the code.</p>
+            </div>
+            <div class="card">
+              <h2>The thirteen keys</h2>
+              <p class="prose mt-s">Seven operators, three co-signers and three recovery holders. A signer is one computer or person with one key.</p>
+              <div id="keys"><p class="soft mt">Reading the keys…</p></div>
+              <div id="recovery"></div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div class="card">
+              <h2>Where the coins are</h2>
+              <p class="prose mt-s">In a vault contract on {n.chainName}. It has no owner and cannot be changed, paused or upgraded.</p>
+              <dl class="rows mt-s">
+                <dt>Vault</dt><dd>{explorerUrl(n, "address", n.route.vault_address) ? <a href={explorerUrl(n, "address", n.route.vault_address)} rel="noreferrer">{n.route.vault_address}</a> : n.route.vault_address}</dd>
+                <dt>Gateway on Stellar</dt><dd><a href={contract(n.route.contracts.gateway)} rel="noreferrer">{n.route.contracts.gateway}</a></dd>
+                <dt>Token contract</dt><dd><a href={contract(n.route.contracts.token)} rel="noreferrer">{n.route.contracts.token}</a></dd>
+              </dl>
+            </div>
+            <div class="card">
+              <h2>What you have to trust</h2>
+              <p class="prose mt-s">Stellar cannot check {n.chainName}. It believes {n.route.guardians.operator_quorum} of {n.route.guardians.operators.length} operators and {n.route.guardians.cosigner_quorum} of {n.route.guardians.cosigners.length} co-signers about what arrived, and the vault believes them about what to pay. If both groups are compromised, the reserve can be stolen, but no more than the daily limit of the vault each day. On this test network one party runs all of them. Nobody independent has audited the code.</p>
+              <dl class="rows mt-s">
+                <dt>Smallest deposit</dt><dd>{tokens(n.route.rules.minimum)} {n.symbol}</dd>
+                <dt>Largest release at once</dt><dd>{tokens(n.route.rules.maximum)} {n.symbol}</dd>
+                <dt>Released a day, at most</dt><dd>{tokens(n.route.rules.per_day)} {n.symbol}</dd>
+              </dl>
+            </div>
+            <div class="card">
+              <h2>The guardians' keys</h2>
+              <p class="prose mt-s">The names by which the vault on {n.chainName} knows them, fixed when it was made.</p>
+              <table class="table stacks mt" role="table" aria-label={`Keys of the ${n.symbol} vault`}>
+                <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Signer</th><th role="columnheader" scope="col">Key</th></tr></thead>
+                <tbody role="rowgroup">{[...n.route.guardians.operators.map((k, j) => [`Operator ${j + 1}`, k]), ...n.route.guardians.cosigners.map((k, j) => [`Co-signer ${j + 1}`, k])].map(([who, key]) => (
+                  <tr role="row"><th role="rowheader" scope="row">{who}</th><td role="cell" data-th="Key"><span class="mono break">{key}</span></td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
+    ))}
+  </section>
   <script>
     import "../scripts/transparency.ts";
   </script>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="312" height="260" fill="none" stroke="#000">
+  <defs><rect id="c" width="43" height="43" rx="9"/></defs>
+  <use href="#c" x="4.5" y="4.5"/><use href="#c" x="56.5" y="4.5"/><use href="#c" x="108.5" y="4.5"/><use href="#c" x="160.5" y="4.5"/><use href="#c" x="212.5" y="4.5"/><use href="#c" x="264.5" y="4.5"/>
+  <use href="#c" x="4.5" y="56.5"/><rect x="56.5" y="56.5" width="95" height="43" rx="21"/><path d="M104 57H78a21 21 0 0 0 0 42h26z" fill="#000" fill-opacity=".35" stroke="none"/><use href="#c" x="160.5" y="56.5"/><use href="#c" x="212.5" y="56.5"/><use href="#c" x="264.5" y="56.5"/>
+  <use href="#c" x="4.5" y="108.5"/><use href="#c" x="56.5" y="108.5"/><use href="#c" x="108.5" y="108.5"/><use href="#c" x="160.5" y="108.5"/><use href="#c" x="212.5" y="108.5"/><use href="#c" x="264.5" y="108.5"/>
+  <use href="#c" x="4.5" y="160.5"/><use href="#c" x="56.5" y="160.5"/><use href="#c" x="108.5" y="160.5"/><rect x="160.5" y="160.5" width="95" height="43" rx="21"/><path d="M208 161h26a21 21 0 0 1 0 42h-26z" fill="#000" fill-opacity=".35" stroke="none"/><use href="#c" x="264.5" y="160.5"/>
+  <use href="#c" x="4.5" y="212.5"/><use href="#c" x="56.5" y="212.5"/><use href="#c" x="108.5" y="212.5"/><use href="#c" x="160.5" y="212.5"/><use href="#c" x="212.5" y="212.5"/><use href="#c" x="264.5" y="212.5"/>
+</svg>

@@ -4,7 +4,7 @@ import { api } from "../lib/api.ts";
 import { byId, fill, h, note, task } from "../lib/dom.ts";
 import { clock, count } from "../lib/format.ts";
 import { live, unavailable } from "../lib/live.ts";
-import { BITCOIN } from "../lib/network.ts";
+import { NETWORKS } from "../lib/networks.ts";
 import { kind } from "../lib/search.ts";
 import { chainLabel, transfers } from "../lib/views.ts";
 
@@ -93,11 +93,17 @@ async function search(): Promise<void> {
         transfers(page.data, "No transfer touches this address."),
       );
     }
-    const hash = v.toLowerCase();
-    const answers = await Promise.all(
-      [BITCOIN, chains.stellarTestnet].map((c) =>
-        api().lookupTransaction(c, hash),
+    // Solana's signatures tell capitals apart, the hex hashes do not.
+    const hex = /^(0x)?[0-9a-fA-F]+$/.test(v);
+    const hash = hex ? v.toLowerCase() : v;
+    const asked = [
+      ...NETWORKS.filter((n) => hex !== (n.route?.kind === "solana")).map(
+        (n) => n.chain,
       ),
+      ...(/^[0-9a-f]{64}$/.test(hash) ? [chains.stellarTestnet] : []),
+    ];
+    const answers = await Promise.all(
+      asked.map((c) => api().lookupTransaction(c, hash)),
     );
     const list = answers.flatMap((a) => a.transfers);
     if (list.length) return fill(found, transfers(list, ""));
@@ -112,7 +118,7 @@ async function search(): Promise<void> {
           {},
           unrelated
             ? `This transaction is on ${chainLabel(unrelated.chain)} and belongs to no transfer.`
-            : "Not seen on either chain yet. A new transaction takes a moment to show up.",
+            : "Not seen on any chain yet. A new transaction takes a moment to show up.",
         ),
         h(
           "p",

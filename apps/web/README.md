@@ -2,7 +2,7 @@
 
 Static pages built with Astro and a little TypeScript, no framework in the browser. The server of the bridge serves them, and they talk to its API, to a Stellar RPC and to the Varial wallet, which was called Freighter until October 2026.
 
-![The transfer page](../../docs/images/transfer.webp)
+![The transfer page](../../docs/images/address.webp)
 
 ## Run it
 
@@ -29,7 +29,7 @@ bun run --cwd apps/web build     # writes apps/web/dist
 | `PUBLIC_RPC` | the one in the deployment file | The Stellar RPC that the browser asks |
 | `PUBLIC_HORIZON` | `https://horizon-testnet.stellar.org` | The Horizon server that the browser asks |
 
-The contracts, the token and the recovery keys are fixed when the site is built. A page never takes them from the API. A missing deployment file stops the build.
+The contracts, the tokens, the recovery keys and the networks beside Bitcoin (`routes` of the deployment file) are fixed when the site is built. Without `routes` the site shows Bitcoin alone. A page never takes them from the API. A missing deployment file stops the build.
 
 ## What the browser checks itself
 
@@ -41,6 +41,10 @@ A page has to stay honest when the server behind it is not:
 - It explains states and errors in its own words and does not show sentences or links that the server sends.
 
 The state of a transfer does come from the API. The page says so and links both transactions, so that anybody can look for themselves.
+
+## Look
+
+`styles/tokens.css` has the colours and type, `styles/toketoke.css` the base parts, with their class names listed at its top. The marks of the assets are in `src/lib/marks.ts`, the networks the site knows in `src/lib/networks.ts`.
 
 ## Tests
 

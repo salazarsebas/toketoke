@@ -1,0 +1,159 @@
+[
+  {
+    "asset": "eth",
+    "kind": "ethereum",
+    "chain": "eip155:11155111",
+    "chain_name": "Ethereum Sepolia",
+    "name": "Ether",
+    "symbol": "ETH",
+    "decimals": 18,
+    "network": "0000000000000000000000000000000000000000000000000000000000aa36a7",
+    "vault": "00000000000000000000000096af7a1210a0e77081a20f4897f8ee8fda05bce7",
+    "vault_address": "0x96aF7a1210a0E77081A20f4897F8Ee8FDa05bCe7",
+    "coin": "",
+    "start": 1,
+    "explorer": "https://sepolia.etherscan.io",
+    "derivation": {},
+    "rules": {
+      "minimum": "10000",
+      "maximum": "2500000",
+      "burst": "10000000",
+      "per_day": "100000000",
+      "fee_min": "1000",
+      "fee_ppm": "1000",
+      "withdrawal_minimum": "10000"
+    },
+    "contracts": {
+      "gateway": "CAQAA7DWTCQQRKLWTZTQWLZKUMXRYIKFCBBA6SQE6H7VFQUBCRHB54NL",
+      "issuer": "CDJJTSQQB2DEZZLB7BU7U6MUXAFSAL65FF2ZT73FO4NKPIDIKNR2GUF3",
+      "token": "CB6JITJIJAV4NOZHXNRZN7YYR3SLK7DFG3QOVA5KA2RWCJZMPNKH5ZF2",
+      "operators": "CB75UDDKP5HFVH34K5TISZ55DSDL6CRJMFD5OC6R5FGW2CLVHMKTYC2O",
+      "cosigners": "CBIMOPU25HBNPIWUG7TWR3Y2735O7RQYB4IXBAVJE3TBQ3GCQUQSU6C4"
+    },
+    "token_asset": "tkETH:GBUUWRJE746FJGQVTACYRSGA5B533O7AUVMVZOLHEVSD6DMGXIYWHCPR",
+    "guardians": {
+      "operators": [
+        "325edd4b21e91d3e79b8d1b17e554b9193cadd48",
+        "32773323f8f8e6e5ddcaeaca5edf852c0384edc3",
+        "32b557ff6d02e3c71459f7505c4b18e5c4b18778",
+        "44ccec27e116e9e62d80627961b048b889d4a7d3",
+        "65e25bb8ea82b1bb30a55d13b04f25d1cc46498e",
+        "e9173d57066122dece15b80f5805e87091636d20",
+        "ed2bdaa5e4dbc3923d2ccb658d221d07842382db"
+      ],
+      "operator_quorum": 5,
+      "cosigners": [
+        "4f6cc7840a77f21e30f3b56a4d7cd0e96c0a537f",
+        "8318b1381b18acc9190ac2f7e8e4b6179fc5e380",
+        "9d61a6424e895f0013b5a06f1a9eb2997bd7ebb8"
+      ],
+      "cosigner_quorum": 2
+    }
+  },
+  {
+    "asset": "sol",
+    "kind": "solana",
+    "chain": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+    "chain_name": "Solana devnet",
+    "name": "Solana",
+    "symbol": "SOL",
+    "decimals": 9,
+    "network": "ce59db5080fc2c6d3bcf7ca90712d3c2e5e6c28f27f0dfbb9953bdb0894c03ab",
+    "vault": "fa2fc3d06ad4c2260e4eb9616914a451efc7f3064101a2281869f2e623b8bc9b",
+    "vault_address": "HqdAk1qEfC4prhGwowUBitvrMxTZGFyoFjWwcCPoCXkE",
+    "coin": "",
+    "start": 1,
+    "explorer": "https://explorer.solana.com",
+    "derivation": {
+      "program": "7ceottdUAczJATfzv7iAhUF9DvitUVPxQofqTr5quti1"
+    },
+    "rules": {
+      "minimum": "100000",
+      "maximum": "125000000",
+      "burst": "500000000",
+      "per_day": "5000000000",
+      "fee_min": "25000",
+      "fee_ppm": "1000",
+      "withdrawal_minimum": "100000"
+    },
+    "contracts": {
+      "gateway": "CCQEHLU75S5RSGP65K6CIP34Y7JQIPOABTKYPXJJJSUVSJ2ZLBMQT4DR",
+      "issuer": "CCY634PD4XDTW72IEBXPTTZ3WMOJLPEKDMIA5WJNBCTSQBFH332XFF6G",
+      "token": "CA232MFFPBPLBYEZKTBAJ5CWLBPKZRGW2TDGXSQOL2ODYA2Z7PNRWZBM",
+      "operators": "CAODGVME6HS5G4EDUVNOOH6EKJM5N2R6JMD2EOBO2R6BNWY246WW3BXW",
+      "cosigners": "CCDSVVQBKNQQI6RKVSKTT7XJI6I3RK7Q4E5OMKQ73ZSMEERPMN6NALYH"
+    },
+    "token_asset": "tkSOL:GBUUWRJE746FJGQVTACYRSGA5B533O7AUVMVZOLHEVSD6DMGXIYWHCPR",
+    "guardians": {
+      "operators": [
+        "325edd4b21e91d3e79b8d1b17e554b9193cadd48",
+        "32773323f8f8e6e5ddcaeaca5edf852c0384edc3",
+        "32b557ff6d02e3c71459f7505c4b18e5c4b18778",
+        "44ccec27e116e9e62d80627961b048b889d4a7d3",
+        "65e25bb8ea82b1bb30a55d13b04f25d1cc46498e",
+        "e9173d57066122dece15b80f5805e87091636d20",
+        "ed2bdaa5e4dbc3923d2ccb658d221d07842382db"
+      ],
+      "operator_quorum": 5,
+      "cosigners": [
+        "4f6cc7840a77f21e30f3b56a4d7cd0e96c0a537f",
+        "8318b1381b18acc9190ac2f7e8e4b6179fc5e380",
+        "9d61a6424e895f0013b5a06f1a9eb2997bd7ebb8"
+      ],
+      "cosigner_quorum": 2
+    }
+  },
+  {
+    "asset": "strk",
+    "kind": "starknet",
+    "chain": "starknet:SN_SEPOLIA",
+    "chain_name": "Starknet Sepolia",
+    "name": "Starknet Token",
+    "symbol": "STRK",
+    "decimals": 18,
+    "network": "00000000000000000000000000000000000000000000534e5f5345504f4c4941",
+    "vault": "00ec371fee2262664e014b5cf0bb4fb6105c7aa755b391eb39f3f96098ee8049",
+    "vault_address": "0x00ec371fee2262664e014b5cf0bb4fb6105c7aa755b391eb39f3f96098ee8049",
+    "coin": "04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+    "start": 1,
+    "explorer": "https://sepolia.voyager.online",
+    "derivation": {
+      "class_hash": "0x910e9bf13580e717b04a9ba8a15ba3f11490ea0be20bb44a8891a0bb15b2c6"
+    },
+    "rules": {
+      "minimum": "100000000",
+      "maximum": "250000000000",
+      "burst": "1000000000000",
+      "per_day": "10000000000000",
+      "fee_min": "5000000",
+      "fee_ppm": "1000",
+      "withdrawal_minimum": "100000000"
+    },
+    "contracts": {
+      "gateway": "CBVRW6RLJ44HL5AQ33LAMJ4HBKHA43G2XY2J7AQBHCWSZVANF5ATIEKA",
+      "issuer": "CB5P6NPUPYNB4VZBUCYKADZAIMIGQXFRJLJQHGSQ7R4HRP72GDMKPEQE",
+      "token": "CAOT3XKVF4ELSSBEAUGO77IZDPCNR6TOE5IAY5TMEZNPZJUCAWDFN7YI",
+      "operators": "CA2D5MTAGXV5VUJNGXMG72IOVBHSEE7A4MV32DW2JWYDIJWVUHQF5T7I",
+      "cosigners": "CDZG2DDKNJM2DVKEKC2OD4LHNYYXWDXX573IFUBK467F2HH6O2XH6MGR"
+    },
+    "token_asset": "tkSTRK:GBUUWRJE746FJGQVTACYRSGA5B533O7AUVMVZOLHEVSD6DMGXIYWHCPR",
+    "guardians": {
+      "operators": [
+        "325edd4b21e91d3e79b8d1b17e554b9193cadd48",
+        "32773323f8f8e6e5ddcaeaca5edf852c0384edc3",
+        "32b557ff6d02e3c71459f7505c4b18e5c4b18778",
+        "44ccec27e116e9e62d80627961b048b889d4a7d3",
+        "65e25bb8ea82b1bb30a55d13b04f25d1cc46498e",
+        "e9173d57066122dece15b80f5805e87091636d20",
+        "ed2bdaa5e4dbc3923d2ccb658d221d07842382db"
+      ],
+      "operator_quorum": 5,
+      "cosigners": [
+        "4f6cc7840a77f21e30f3b56a4d7cd0e96c0a537f",
+        "8318b1381b18acc9190ac2f7e8e4b6179fc5e380",
+        "9d61a6424e895f0013b5a06f1a9eb2997bd7ebb8"
+      ],
+      "cosigner_quorum": 2
+    }
+  }
+]

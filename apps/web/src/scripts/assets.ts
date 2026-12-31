@@ -1,21 +1,19 @@
 import { api } from "../lib/api.ts";
 import { byId, fill, h, note } from "../lib/dom.ts";
-import { fixed } from "../lib/format.ts";
 import { live, unavailable } from "../lib/live.ts";
-import { NETWORK_LABEL } from "../lib/network.ts";
-import { DISAGREES, disagrees, judge, pinned } from "../lib/token.ts";
-import { table } from "../lib/views.ts";
+import { coins, NETWORKS } from "../lib/networks.ts";
+import { disagrees, disagreesText, judge, pinned } from "../lib/token.ts";
 
 const input = byId<HTMLInputElement>("real");
-const ours = pinned();
+const ours = NETWORKS.flatMap((n) => pinned(n.id) ?? []);
 
 function check(): void {
   const slot = byId("real-note");
   const field = byId("real-field");
   const answer = !input.value.trim()
     ? null
-    : ours
-      ? judge(input.value, ours)
+    : ours.length
+      ? judge(input.value, ...ours)
       : {
           ok: false,
           text: "This site was built without a token, so nothing can be compared.",
@@ -47,30 +45,28 @@ live(
   },
   (reading) => {
     const { value } = reading;
-    const reserve = value?.reserves?.find((r) => r.asset === "btc");
     fill(
       byId("assets"),
       unavailable(reading, "The assets are"),
-      value && ours && disagrees(value.assets, ours.reference, ours.contract)
-        ? note("bad", "stop", h("p", {}, DISAGREES))
-        : null,
-      ours
-        ? table(
-            "Assets",
-            ["Asset", "Stands for", "Held on Bitcoin", "Issued on Stellar"],
-            [
-              [
-                h("a", { href: "/assets/tkbtc/" }, ours.code),
-                `Bitcoin (BTC) on ${NETWORK_LABEL}`,
-                reserve ? `${fixed(reserve.locked.amount)} BTC` : "unavailable",
-                reserve
-                  ? `${fixed(reserve.issued.amount)} ${ours.code}`
-                  : "unavailable",
-              ],
-            ],
-          )
-        : h("p", { class: "soft" }, "This site lists no token."),
+      NETWORKS.map((n) => {
+        const t = pinned(n.id);
+        return value &&
+          t &&
+          disagrees(value.assets, t.reference, t.contract, n.id)
+          ? note("bad", "stop", h("p", {}, disagreesText(n.token)))
+          : null;
+      }),
     );
+    for (const n of NETWORKS) {
+      const reserve = value?.reserves?.find((r) => r.asset === n.id);
+      const row = document.querySelector(`tr[data-asset="${n.id}"]`)!;
+      row.querySelector(".held")!.textContent = reserve
+        ? `${coins(reserve.locked.amount)} ${n.symbol}`
+        : "unavailable";
+      row.querySelector(".issued")!.textContent = reserve
+        ? `${coins(reserve.issued.amount)} ${n.token}`
+        : "unavailable";
+    }
   },
   30_000,
 );

@@ -10,8 +10,8 @@ import { control } from "./helpers.ts";
 const BUDGET = 100;
 const PAGES = [
   "/",
+  "/transfer/",
   "/withdraw/",
-  "/overview/",
   "/transparency/",
   "/assets/",
   "/assets/tkbtc/",
@@ -39,7 +39,7 @@ test("JavaScript stays under the budget", async ({ page, request }) => {
     await weigh(path);
   }
   // A whole deposit, which also loads the QR code.
-  await page.goto("/");
+  await page.goto("/transfer/");
   await expect(page.locator("#amt-limits")).toContainText("per transfer");
   await page.getByLabel("You send").fill("0.001");
   await page.getByLabel("Your own Bitcoin address").fill(REFUND);

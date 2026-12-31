@@ -89,22 +89,6 @@ export const rows = (list: [Child, Child, "sum"?][], cls = "") =>
     ]),
   );
 
-/** An amount at full size. Hollow until it is final on its network. */
-export function amount(
-  value: string,
-  unit: string,
-  hollow = false,
-): HTMLElement {
-  const element = h(
-    "p",
-    { class: "amt shown" },
-    h("span", { class: hollow ? "hollow" : null }, value),
-    h("span", { class: "unit" }, unit),
-  );
-  element.style.setProperty("--chars", String(Math.max(10, value.length)));
-  return element;
-}
-
 export const copyButton = (value: string, label: string) =>
   h(
     "button",

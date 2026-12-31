@@ -6,11 +6,12 @@ import { control } from "./helpers.ts";
 
 export const PAGES = [
   "/",
+  "/transfer/",
   "/withdraw/",
-  "/overview/",
   "/transparency/",
   "/assets/",
   "/assets/tkbtc/",
+  "/assets/tketh/",
   "/activity/",
   "/developers/",
   "/developers/api/",
@@ -38,7 +39,7 @@ async function clean(page: Page, name: string) {
 }
 
 for (const scheme of ["light", "dark"] as const) {
-  for (const width of [360, 1440]) {
+  for (const width of [320, 1440]) {
     test(`axe, ${scheme}, ${width}`, async ({ page, request }) => {
       test.setTimeout(120_000);
       await control(request, "reset");
@@ -48,7 +49,7 @@ for (const scheme of ["light", "dark"] as const) {
         await page.goto(path);
         await clean(page, path);
       }
-      await page.goto("/");
+      await page.goto("/transfer/");
       await expect(page.locator("#amt-limits")).toContainText("per transfer");
       await page.getByLabel("You send").fill("0.001");
       await page.getByLabel("Your own Bitcoin address").fill(REFUND);
@@ -70,6 +71,19 @@ for (const scheme of ["light", "dark"] as const) {
       await page.reload();
       await expect(page.locator("#view h1")).toContainText("Counting");
       await clean(page, "confirming");
+      // A network with a vault: its form, its way back out and its address.
+      await page.goto("/withdraw/?asset=sol");
+      await clean(page, "withdraw sol");
+      await page.goto("/transfer/?asset=strk");
+      await expect(page.locator("#amt-limits")).toContainText("per transfer");
+      await page.getByRole("button", { name: /STRK/ }).first().click();
+      await clean(page, "picker");
+      await page.keyboard.press("Escape");
+      await page.getByLabel("You send").fill("10");
+      await page.getByLabel("Recipient on Stellar").fill(USER);
+      await page.getByRole("button", { name: "Get a deposit address" }).click();
+      await expect(page.locator("#address")).toBeVisible();
+      await clean(page, "strk address");
     });
   }
 }

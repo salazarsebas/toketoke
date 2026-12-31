@@ -1,8 +1,9 @@
 import { api } from "../lib/api.ts";
 import { byId, copyButton, fill, h, link, note, rows } from "../lib/dom.ts";
-import { fixed, percent } from "../lib/format.ts";
+import { percent } from "../lib/format.ts";
 import { live, unavailable } from "../lib/live.ts";
-import { DISAGREES, disagrees, pinned } from "../lib/token.ts";
+import { coins, net } from "../lib/networks.ts";
+import { disagrees, disagreesText, pinned } from "../lib/token.ts";
 import { explorer } from "../lib/views.ts";
 
 const address = (value: string) => [
@@ -11,7 +12,10 @@ const address = (value: string) => [
   copyButton(value, "Copy"),
 ];
 
-const t = pinned();
+const n = net(
+  document.querySelector<HTMLElement>("[data-token]")!.dataset.token!,
+)!;
+const t = pinned(n.id);
 
 live(
   async () => {
@@ -21,7 +25,10 @@ live(
         .listReserves()
         .catch(() => null),
     ]);
-    return { assets, reserve: reserves?.[0] ?? null };
+    return {
+      assets,
+      reserve: reserves?.find((r) => r.asset === n.id) ?? null,
+    };
   },
   (reading) => {
     const { value } = reading;
@@ -30,8 +37,8 @@ live(
       unavailable(reading, "The supply is"),
       t
         ? [
-            value && disagrees(value.assets, t.reference, t.contract)
-              ? note("bad", "stop", h("p", {}, DISAGREES))
+            value && disagrees(value.assets, t.reference, t.contract, n.id)
+              ? note("bad", "stop", h("p", {}, disagreesText(n.token)))
               : null,
             h("h2", {}, "The token"),
             rows([
@@ -42,7 +49,7 @@ live(
               [
                 "Supply",
                 value?.reserve
-                  ? `${fixed(value.reserve.issued.amount)} ${t.code}`
+                  ? `${coins(value.reserve.issued.amount)} ${t.code}`
                   : "unavailable",
               ],
             ]),
@@ -54,52 +61,54 @@ live(
                 "See it in an explorer",
               ),
             ),
-            h("h2", { class: "mt" }, "To hold it"),
+            h("h3", { class: "mt" }, "To hold it"),
             h(
               "p",
               { class: "prose" },
               "An account on Stellar has to accept a token before it can receive it. This is called a trustline. Add it in your wallet with the code and issuer above. Stellar locks 0.5 XLM while you hold it.",
             ),
           ]
-        : null,
+        : h("p", { class: "soft" }, "This site lists no token."),
     );
   },
   30_000,
 );
 
 live(
-  () => api().listRoutes({ asset: "btc" }),
+  () => api().listRoutes({ asset: n.id }),
   (reading) => {
     fill(
       byId("limits"),
       unavailable(reading, "Limits and fees are"),
-      (reading.value ?? []).map((r) => {
-        const unit = r.direction === "deposit" ? "BTC" : "tkBTC";
-        return [
-          h(
-            "h2",
-            { class: "mt" },
-            r.direction === "deposit"
-              ? "Bitcoin to Stellar"
-              : "Stellar to Bitcoin",
-          ),
-          rows([
-            ["State", r.status === "open" ? "Open" : "Closed right now"],
-            ["Smallest", `${fixed(r.minimum)} ${unit}`],
-            ["Largest", `${fixed(r.maximum)} ${unit}`],
-            ...(r.status === "open"
-              ? ([["Left right now", `${fixed(r.available)} ${unit}`]] as [
-                  string,
-                  string,
-                ][])
-              : []),
-            [
-              "Fee",
-              `${percent(r.fee.basis_points)}, at least ${fixed(r.fee.minimum)} ${r.direction === "deposit" ? "tkBTC" : "BTC"}`,
-            ],
-          ]),
-        ];
-      }),
+      (reading.value ?? [])
+        .filter((r) => r.asset === n.id)
+        .map((r) => {
+          const unit = r.direction === "deposit" ? n.symbol : n.token;
+          return [
+            h(
+              "h2",
+              { class: r.direction === "deposit" ? "" : "mt" },
+              r.direction === "deposit"
+                ? `${n.chainName} to Stellar`
+                : `Stellar to ${n.chainName}`,
+            ),
+            rows([
+              ["State", r.status === "open" ? "Open" : "Closed right now"],
+              ["Smallest", `${coins(r.minimum)} ${unit}`],
+              ["Largest", `${coins(r.maximum)} ${unit}`],
+              ...(r.status === "open"
+                ? ([["Left right now", `${coins(r.available)} ${unit}`]] as [
+                    string,
+                    string,
+                  ][])
+                : []),
+              [
+                "Fee",
+                `${percent(r.fee.basis_points)}, at least ${coins(r.fee.minimum)} ${r.direction === "deposit" ? n.token : n.symbol}`,
+              ],
+            ]),
+          ];
+        }),
     );
   },
   30_000,

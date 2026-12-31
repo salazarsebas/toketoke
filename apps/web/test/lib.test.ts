@@ -5,7 +5,7 @@ import { fixed, sats, short, span, when } from "../src/lib/format.ts";
 import { labCommands } from "../src/lib/lab.ts";
 import { rescueFile, rescueKey } from "../src/lib/rescue.ts";
 import { kind } from "../src/lib/search.ts";
-import { canCancel, describe as words, stepOf } from "../src/lib/states.ts";
+import { canCancel, describe as words, steps } from "../src/lib/states.ts";
 import { judge } from "../src/lib/token.ts";
 import {
   bitcoinProblem,
@@ -168,17 +168,58 @@ describe("states", () => {
       expect(new Set(titles).size).toBe(titles.length);
     }
   });
-  test("steps are numbered only while a transfer is on its way", () => {
-    const at = (status: "confirming" | "authorizing" | "completed") =>
-      stepOf({
-        direction: "withdrawal",
+  const names = { symbol: "ETH", token: "tkETH", network: "Ethereum Sepolia" };
+  const way = (
+    direction: "deposit" | "withdrawal",
+    status: "completed" | "on_hold" | "authorizing",
+  ) =>
+    steps(
+      {
+        direction,
         status,
-        step: status === "authorizing" ? "signing" : null,
+        step: null,
         reason: null,
-      });
-    expect(at("confirming")).toBe("Step 2 of 4");
-    expect(at("authorizing")).toBe("Step 3 of 4");
-    expect(at("completed")).toBeNull();
+        asset: "eth",
+        source_transaction: {},
+      },
+      names,
+    ).map((s) => `${s.status}:${s.at}`);
+  test("the steps are the ones the API names", () => {
+    expect(way("withdrawal", "authorizing")).toEqual([
+      "awaiting_funds:done",
+      "authorizing:now",
+      "settling:later",
+      "completed:later",
+    ]);
+    expect(way("deposit", "on_hold")[2]).toBe("authorizing:now");
+    expect(way("deposit", "completed").every((s) => s.endsWith("done"))).toBe(
+      true,
+    );
+  });
+  test("a vault offers no way back", () => {
+    for (const direction of ["deposit", "withdrawal"] as const)
+      for (const status of statuses) {
+        const w = words({
+          direction,
+          status,
+          step: null,
+          reason: null,
+          asset: "sol",
+        });
+        expect(w.title.startsWith("Done")).toBe(status === "completed");
+        expect(Object.values(w).join(" ")).not.toMatch(
+          /bitcoin|take .* back|refund/i,
+        );
+      }
+    expect(
+      words({
+        direction: "deposit",
+        status: "on_hold",
+        step: null,
+        reason: "below_minimum",
+        asset: "eth",
+      }).title,
+    ).toBe("Below the minimum, waiting for more");
   });
 
   test("an unknown reason is named by its code", () => {
