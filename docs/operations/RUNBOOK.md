@@ -63,7 +63,7 @@ The server turns a route on when the deployment file names it and both variables
 
 | Network | Server of the network | Key of our account there | It should hold at least |
 | --- | --- | --- | --- |
-| Ethereum | `ETH_RPC_URL` | `ETH_KEY` | 0.02 ETH |
+| Ethereum | `ETH_RPC_URL` | `ETH_KEY` | 0.03 ETH |
 | Solana | `SOL_RPC_URL` | `SOL_KEY` | 0.2 SOL |
 | Starknet | `STRK_RPC_URL` | `STRK_KEY` | 20 STRK |
 

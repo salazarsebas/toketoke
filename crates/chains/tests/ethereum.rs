@@ -46,9 +46,11 @@ impl Node {
             .local_addr()
             .unwrap()
             .port();
-        // Blocks keep coming, and the one before the last two counts as final.
+        // Blocks keep coming, and the one before the last two counts as final. The rules are those of Sepolia, where a
+        // new account or storage slot takes much more gas than before (EIP-8037).
         let process = Command::new("anvil")
             .args(["--port", &port.to_string(), "--block-time", "1"])
+            .args(["--hardfork", "amsterdam"])
             .args(["--slots-in-an-epoch", "1"])
             .stdout(Stdio::null())
             .spawn()
@@ -250,9 +252,11 @@ async fn coins_go_in_and_out() {
     assert_eq!(vault.held().await.unwrap(), 7_000_000);
     assert_eq!(vault.waiting(&[commit]).await.unwrap(), [0]);
 
+    // Nobody has used this address, so the release also pays for the new account.
+    let recipient = "0x00000000000000000000000000000000000aBCdE";
     let release = Release {
         id: [6; 32],
-        recipient: vault.parse_address(USER).unwrap(),
+        recipient: vault.parse_address(recipient).unwrap(),
         units: 5_000_000,
     };
     let digest = route.release(&release).digest();
@@ -274,11 +278,10 @@ async fn coins_go_in_and_out() {
         release: release.clone(),
         signatures,
     };
-    let before = node.balance(USER).await;
     let tx = vault.prepare(&call).await.unwrap();
     assert!(!vault.released(&release.id).await.unwrap());
     applied(&vault, &tx).await;
-    assert_eq!(node.balance(USER).await - before, 5_000_000 * UNIT);
+    assert_eq!(node.balance(recipient).await, 5_000_000 * UNIT);
     let receipt = node.call("eth_getTransactionReceipt", json!([tx.tx])).await;
     println!("release: {} gas", gas(&receipt));
     until(async || vault.released(&release.id).await.unwrap().then_some(())).await;
