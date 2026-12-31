@@ -182,27 +182,44 @@ export class Chain {
     return tx;
   }
 
-  /** Sends until the transaction is in a block, or its time is over. */
+  /** Sends until the transaction is in a block, or the ledger's time shows that it never will be. */
   private async settle(label: string, tx: Transaction) {
     const until = Number(tx.timeBounds!.maxTime);
-    const sent = await patient(async () => {
-      const reply = await this.server.sendTransaction(tx);
-      if (reply.status === "TRY_AGAIN_LATER") throw new Error(reply.status);
-      return reply;
-    });
-    if (sent.status === "ERROR") {
-      throw new Error(`${label}: ${sent.errorResult?.result.type}`);
+    const hash = Buffer.from(tx.hash()).toString("hex");
+    // Once the answer to a send got lost, a ledger may have the transaction, whatever the next send is told.
+    let lost = false;
+    let refusal: Error | undefined;
+    try {
+      const sent = await patient(async () => {
+        const reply = await this.server.sendTransaction(tx).catch((error) => {
+          lost = true;
+          throw error;
+        });
+        if (reply.status === "TRY_AGAIN_LATER") throw new Error(reply.status);
+        return reply;
+      });
+      if (sent.status === "ERROR")
+        refusal = new Error(`${label}: ${sent.errorResult?.result.type}`);
+    } catch (error) {
+      refusal = error instanceof Error ? error : new Error(said(error));
     }
+    if (refusal && !lost) throw refusal;
     for (let look = 1; ; look++) {
       await Bun.sleep(this.pause);
       const { status, latestLedgerCloseTime } = await patient(() =>
-        this.server.getTransaction(sent.hash),
+        this.server.getTransaction(hash),
       );
-      // A minute more for a network that closes no ledgers at all.
-      const over =
-        Number(latestLedgerCloseTime) > until || Date.now() / 1000 > until + 60;
-      if (status !== rpc.Api.GetTransactionStatus.NOT_FOUND || over)
-        return { hash: sent.hash, status };
+      if (status !== rpc.Api.GetTransactionStatus.NOT_FOUND)
+        return { hash, status };
+      if (Number(latestLedgerCloseTime) > until) {
+        if (refusal) throw refusal;
+        return { hash, status };
+      }
+      // The server may lag behind the network, so our clock can end the wait but proves nothing.
+      if (Date.now() / 1000 > until + 60)
+        throw new Error(
+          `${label}: the outcome of ${hash} is unknown. Look it up before you run this again.`,
+        );
       // A node drops what has waited for four ledgers. The same signed bytes count once, however often they are sent.
       if (look % LOOKS === 0)
         await this.server.sendTransaction(tx).catch(() => undefined);
