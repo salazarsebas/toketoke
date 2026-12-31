@@ -175,10 +175,11 @@ async fn transfer_of(app: &App, id: &[u8; 32], w: &Withdrawal) -> anyhow::Result
         )
         .await?;
     }
-    let id: Uuid = sqlx::query_scalar("SELECT id FROM transfers WHERE withdrawal_id = $1")
-        .bind(id.as_slice())
-        .fetch_one(&mut *tx)
-        .await?;
+    let id: Uuid =
+        sqlx::query_scalar("SELECT id FROM transfers WHERE withdrawal_id = $1 AND asset = 'btc'")
+            .bind(id.as_slice())
+            .fetch_one(&mut *tx)
+            .await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -291,10 +292,10 @@ pub async fn approve(app: &App) -> anyhow::Result<()> {
     // are found by the events, the newest ones are asked about as well.
     let open: Vec<(Uuid, Vec<u8>, bool)> = sqlx::query_as(
         "(SELECT id, withdrawal_id, COALESCE(expires_at < now(), false) FROM transfers \
-          WHERE direction = 'withdrawal' AND status IN ('on_hold','authorizing') AND withdrawal_id IS NOT NULL \
+          WHERE asset = 'btc' AND direction = 'withdrawal' AND status IN ('on_hold','authorizing') AND withdrawal_id IS NOT NULL \
           ORDER BY looked_at NULLS FIRST, id LIMIT 200) UNION ALL \
          (SELECT id, withdrawal_id, COALESCE(expires_at < now(), false) FROM transfers \
-          WHERE direction = 'withdrawal' AND status = 'awaiting_funds' AND withdrawal_id IS NOT NULL \
+          WHERE asset = 'btc' AND direction = 'withdrawal' AND status = 'awaiting_funds' AND withdrawal_id IS NOT NULL \
           AND (expires_at < now() OR created_at > now() - interval '1 hour') \
           ORDER BY looked_at NULLS FIRST, id LIMIT 20)",
     )

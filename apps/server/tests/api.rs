@@ -1,6 +1,10 @@
 //! Every answer is checked against the schemas of `docs/api/openapi.yaml`.
 
+#[allow(dead_code)]
 mod common;
+#[path = "common/routes.rs"]
+#[allow(dead_code)]
+mod routes;
 
 use axum::http::StatusCode;
 use common::{ACCOUNT, Test, start, start_with};
@@ -150,6 +154,66 @@ async fn a_lab_server_names_its_own_chain_and_links_no_explorer() {
     let signet = lookup.replace(chain, "bip122:00000008819873e925422c1ff0f99f7c");
     assert_eq!(t.get(&signet).await.0, 400);
     assert_eq!(toketoke_server::model::explorer(chain, &[0; 32]), None);
+}
+
+#[tokio::test]
+async fn answers_about_routes_match_the_openapi_file() {
+    let Some((t, networks)) = routes::start_routes("api_routes", &["eth"]).await else {
+        return;
+    };
+    t.run("scan").await;
+    t.run("snapshot").await;
+    let eth = &networks[0];
+    let status = check(&t, "/v1/status", named("NetworkStatus")).await;
+    assert_eq!(status["directions"][0]["asset"], "btc");
+    assert_eq!(status["directions"][2]["asset"], "eth");
+    assert_eq!(status["chains"][2]["chain"], "eip155:11155111");
+    let assets = check(&t, "/v1/assets", list("Asset")).await;
+    assert_eq!(assets["data"][1]["id"], "eth");
+    let found = check(&t, "/v1/routes?asset=eth", list("Route")).await;
+    assert_eq!(found["data"].as_array().map(Vec::len), Some(2));
+
+    let quote = |units: &str| {
+        json!({ "asset": "eth", "source_chain": "eip155:11155111", "destination_chain": "stellar:testnet",
+                "amount": { "units": units, "decimals": 18 } })
+    };
+    let body = Some(quote("2000000000000000000"));
+    let (status, body) = t.request("POST", "/v1/quotes", body, None).await;
+    assert_eq!(status, 422, "more than one deposit holds: {body}");
+    let body = Some(quote("100000000000000000"));
+    let (status, body) = t.request("POST", "/v1/quotes", body, None).await;
+    assert_eq!(status, 200, "{body}");
+    conforms(named("Quote"), &body);
+    assert_eq!(body["receive"], json!({ "units": "999000", "decimals": 7 }));
+    let body = Some(quote("100000000000000001"));
+    let (status, body) = t.request("POST", "/v1/quotes", body, None).await;
+    assert_eq!(
+        (status.as_u16(), &body["code"]),
+        (422, &json!("decimals_mismatch"))
+    );
+
+    let deposit = eth.deposit(&t, "in", ACCOUNT, 500_000).await;
+    conforms(named("Transfer"), &deposit);
+    conforms(named("SendToAddress"), &deposit["next_action"]);
+    let withdrawal = eth.withdrawal(&t, "out", 200_000).await;
+    conforms(named("Transfer"), &withdrawal);
+    conforms(named("InvokeStellarContract"), &withdrawal["next_action"]);
+    eth.vault.pay(routes::address(&deposit), 500_000);
+    routes::burn(&t, eth, &withdrawal, 200_000).await;
+    routes::settle(&t, &networks).await;
+    for transfer in [&deposit, &withdrawal] {
+        let id = transfer["id"].as_str().expect("an id");
+        let done = check(&t, &format!("/v1/transfers/{id}"), named("TransferDetail")).await;
+        assert_eq!(done["status"], "completed", "{done}");
+        let hash = done["source_transaction"]["hash"].as_str().expect("a hash");
+        let chain = done["source_chain"].as_str().expect("a chain");
+        let path = format!("/v1/transactions/{chain}/{hash}");
+        let found = check(&t, &path, named("TransactionLookup")).await;
+        assert_eq!(found["result"], "tracked");
+    }
+    check(&t, "/v1/transfers", named("TransferPage")).await;
+    let reserves = check(&t, "/v1/reserves", list("Reserve")).await;
+    assert_eq!(reserves["data"][1]["status"], "covered", "{reserves}");
 }
 
 #[tokio::test]

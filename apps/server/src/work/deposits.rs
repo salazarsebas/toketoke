@@ -121,7 +121,7 @@ async fn reserves(app: &App, bridge: &Bridge, tip: Tip) -> anyhow::Result<()> {
         async move {
             sqlx::query_scalar::<_, i64>(
                 "SELECT COALESCE(SUM(GREATEST(sent - fee, 0)), 0)::bigint FROM transfers \
-                 WHERE direction = $1 AND status = ANY(string_to_array($2, ',')) AND dest_tx IS NOT NULL \
+                 WHERE asset = 'btc' AND direction = $1 AND status = ANY(string_to_array($2, ',')) AND dest_tx IS NOT NULL \
                  AND NOT EXISTS (SELECT 1 FROM coins c WHERE c.spent_by = transfers.dest_tx)",
             )
             .bind(direction)

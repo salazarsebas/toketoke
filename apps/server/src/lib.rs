@@ -6,6 +6,7 @@ pub mod config;
 pub mod live;
 pub mod model;
 pub mod relay;
+pub mod routes;
 pub mod web;
 pub mod work;
 

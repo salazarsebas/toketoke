@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 
-use crate::App;
+use crate::{App, routes};
 
 /// Kind and seconds between two runs.
 const PERIODIC: [(&str, u64); 8] = [
@@ -30,14 +30,21 @@ const RELOCATE: (&str, u64) = ("relocate", 600);
 /// Longer than any pass should take. A dead worker's job comes back after it.
 const LEASE: Duration = Duration::from_secs(120);
 const IDLE: Duration = Duration::from_millis(500);
+/// For Bitcoin and Stellar. Each route adds one, so that a network that does not answer holds up nobody else.
 const LOOPS: usize = 3;
 
+/// The job of one route, one pass of it.
+const ROUTE: &str = "route:";
+const ROUTE_SECONDS: u64 = 5;
+
 pub async fn seed(app: &App) -> sqlx::Result<()> {
-    for (kind, _) in PERIODIC.iter().chain([&RELOCATE]) {
+    let routes = app.chains.routes().iter();
+    let kinds = PERIODIC.iter().chain([&RELOCATE]).map(|(k, _)| (*k).into());
+    for kind in kinds.chain(routes.map(|r| format!("{ROUTE}{}", r.asset()))) {
         sqlx::query(
             "INSERT INTO jobs (kind, dedup_key) VALUES ($1, $1) ON CONFLICT (dedup_key) DO NOTHING",
         )
-        .bind(*kind)
+        .bind::<String>(kind)
         .execute(&app.db)
         .await?;
     }
@@ -54,7 +61,12 @@ pub async fn step(app: &App) -> sqlx::Result<bool> {
         .iter()
         .chain([&RELOCATE])
         .find(|(k, _)| *k == job.kind);
-    let delay = Duration::from_secs(every.map_or(60, |(_, s)| *s));
+    let other = if job.kind.starts_with(ROUTE) {
+        ROUTE_SECONDS
+    } else {
+        60
+    };
+    let delay = Duration::from_secs(every.map_or(other, |(_, s)| *s));
     let error = result.err().map(|e| format!("{e:#}"));
     if let Some(error) = &error {
         tracing::warn!(job = %job.kind, %error, "job failed");
@@ -77,13 +89,19 @@ pub async fn run(app: &App, kind: &str) -> anyhow::Result<()> {
             .await
             .map(|_| ()),
         "relocate" => deposits::relocate(app).await,
-        other => anyhow::bail!("unknown job {other}"),
+        other => match other
+            .strip_prefix(ROUTE)
+            .and_then(|asset| routes::find(app.chains.routes(), asset))
+        {
+            Some(route) => routes::work::pass(app, route).await,
+            None => anyhow::bail!("unknown job {other}"),
+        },
     }
 }
 
 /// Runs until `stop` turns true. A pass that is running is finished first.
 pub async fn serve(app: App, stop: watch::Receiver<bool>) {
-    let loops: Vec<_> = (0..LOOPS)
+    let loops: Vec<_> = (0..LOOPS + app.chains.routes().len())
         .map(|_| {
             let (app, mut stop) = (app.clone(), stop.clone());
             tokio::spawn(async move {

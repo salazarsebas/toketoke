@@ -64,6 +64,22 @@ API_URL=... BRIDGE_ID=C... bun count-reserve.ts
 
 It asks a Bitcoin explorer and the bridge contract about every coin, adds up the ones on which both agree, and compares the sum with the tokens that exist and the withdrawals that wait. The server only says at which addresses to look, so it can hide a coin and cannot invent one. The last line is `COVERED` or `SHORT`, and the exit code is 0 or 1.
 
+## Ethereum, Solana and Starknet
+
+A server whose deployment file lists `routes` also moves ETH, SOL and STRK of their test networks. `GET /v1/assets` and `/v1/routes` say which. The requests are the same:
+
+```sh
+curl $API_URL/v1/transfers -H 'content-type: application/json' -d '{
+  "asset": "eth", "source_chain": "eip155:11155111", "destination_chain": "stellar:testnet",
+  "amount": { "units": "10000000000000000", "decimals": 18 }, "recipient": "G..." }'
+```
+
+A deposit answers with `send_to_address`. Send from any wallet: the address commits to your recipient, and what is sent there can only go into the vault. There is no refund address and nothing to take back. Your Stellar account needs a trustline to the token (`tkETH`, `tkSOL`, `tkSTRK`).
+
+The other way, the request has `sender` and `recipient` and the answer is one call, `gateway.withdraw`. It burns the tokens at once. **Unlike a bitcoin withdrawal it cannot be cancelled.**
+
+For these routes you trust more: Stellar does not check those chains itself. It believes a quorum of the operators and one of the co-signers that a deposit happened, and the same two groups can release what a vault holds, up to its daily limit.
+
 ## What you have to trust
 
 - **The guardians.** Five of seven operators and two of three co-signers release the reserve together. If both groups are compromised, it can be stolen. If they disappear, a third group can return it after about six months. No single key can close the way out.
@@ -74,4 +90,4 @@ It asks a Bitcoin explorer and the bridge contract about every coin, adds up the
 - **Our server, for information only.** It cannot redirect a deposit you computed or a call you built. It can be down, late or wrong about status, quotes, limits and reserves. Check those on both chains.
 - **Availability.** A watcher can stop new credits or payouts. Stops do not block `cancel`.
 
-Not in this release: contract upgrades, mainnet, any chain besides Stellar and Bitcoin, exchange memos, webhooks.
+Not in this release: contract upgrades, mainnet, any chain besides Stellar, Bitcoin and the routes above, exchange memos, webhooks.

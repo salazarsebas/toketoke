@@ -2,7 +2,7 @@
 //! the counters show whether anything was asked for twice.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
@@ -12,6 +12,8 @@ use super::{
     DepositState, Event, Fate, Member, OrderState, Output, Prepared, Result, Stage, Stop, Tip,
     Txid, Wallet, Withdrawal,
 };
+use super::{Burned, GatewayEvent, Gateways, GuardianSet, Issuer, Stops};
+use crate::routes::Route;
 
 #[derive(Default)]
 pub struct Order {
@@ -65,6 +67,20 @@ pub struct State {
     pub calls: u32,
     /// The answer to a sent transaction is lost once, after it was applied.
     pub lose_answer: bool,
+
+    /// What the gateways of the routes hold. Keys are the gateway's address and the id.
+    pub gateway_events: Vec<(String, GatewayEvent)>,
+    pub minted: BTreeSet<(String, [u8; 32])>,
+    pub burned: BTreeMap<(String, [u8; 32]), Burned>,
+    pub route_stops: Stops,
+    /// The guardian sets of the registries, by address. Version 1 is all there is.
+    pub registries: BTreeMap<String, GuardianSet>,
+    /// Room of every issuer of a route, unlimited unless a test says otherwise.
+    pub room: Option<u64>,
+    /// Accounts without the trustline of a route's token.
+    pub trustless: BTreeSet<String>,
+    /// The credits of routes that changed something.
+    pub route_credits: Vec<Call>,
 }
 
 impl State {
@@ -166,7 +182,7 @@ fn index(height: u64) -> usize {
 /// Virtual bytes a child is taken to pay for.
 const CHILD_SIZE: u64 = 400;
 
-pub struct Fake(pub Mutex<State>);
+pub struct Fake(pub Mutex<State>, pub Vec<Arc<Route>>);
 
 impl Default for Fake {
     fn default() -> Self {
@@ -174,7 +190,7 @@ impl Default for Fake {
         state.block(Vec::new());
         let funding = state.transaction(FEE_ADDRESS, 1_000_000);
         state.block(vec![funding]);
-        Self(Mutex::new(state))
+        Self(Mutex::new(state), Vec::new())
     }
 }
 
@@ -296,6 +312,19 @@ impl Fake {
 fn apply(s: &mut State, call: &Call) -> bool {
     match call {
         Call::Headers | Call::Relocate { .. } => false,
+        Call::RouteCredit { gateway, id, .. } => {
+            let done = s.minted.insert((gateway.clone(), *id));
+            if done {
+                s.effects.push(format!("route-credit {}", hex::encode(id)));
+                s.route_credits.push(call.clone());
+                let event = GatewayEvent::Credited {
+                    id: *id,
+                    tx: [5; 32],
+                };
+                s.gateway_events.push((gateway.clone(), event));
+            }
+            done
+        }
         Call::Credit { deposit, .. } => {
             let done = s.credited.insert((deposit.txid, deposit.vout));
             if done {
@@ -351,6 +380,90 @@ fn apply(s: &mut State, call: &Call) -> bool {
             }
             done
         }
+    }
+}
+
+#[async_trait]
+impl Gateways for Fake {
+    fn routes(&self) -> &[Arc<Route>] {
+        &self.1
+    }
+
+    async fn gateway_events(
+        &self,
+        gateway: &str,
+        cursor: Option<&str>,
+    ) -> Result<(Vec<GatewayEvent>, String)> {
+        let s = self.step();
+        let from: usize = cursor.and_then(|c| c.parse().ok()).unwrap_or(0);
+        let new = s.gateway_events.get(from..).unwrap_or_default();
+        let found = new.iter().filter(|(g, _)| g == gateway);
+        Ok((
+            found.map(|(_, e)| e.clone()).collect(),
+            s.gateway_events.len().to_string(),
+        ))
+    }
+
+    async fn gateway_credited(&self, gateway: &str, id: &[u8; 32]) -> Result<bool> {
+        Ok(self.step().minted.contains(&(gateway.into(), *id)))
+    }
+
+    async fn gateway_withdrawal(&self, gateway: &str, id: &[u8; 32]) -> Result<Option<Burned>> {
+        Ok(self.step().burned.get(&(gateway.into(), *id)).cloned())
+    }
+
+    async fn gateway_stops(&self, _: &str) -> Result<Stops> {
+        Ok(self.step().route_stops)
+    }
+
+    async fn current_set(&self, _: &str) -> Result<u32> {
+        drop(self.step());
+        Ok(1)
+    }
+
+    async fn guardian_set(&self, registry: &str, version: u32) -> Result<GuardianSet> {
+        let set = self.step().registries.get(registry).cloned();
+        set.filter(|_| version == 1)
+            .ok_or_else(|| super::ChainError::Refused("no such set".into()))
+    }
+
+    async fn issuer(&self, issuer: &str) -> Result<Issuer> {
+        let s = self.step();
+        let route = self
+            .1
+            .iter()
+            .map(|r| &r.deployment.contracts)
+            .find(|c| c.issuer == issuer);
+        let ours = |gateway: &String| route.is_some_and(|c| c.gateway == *gateway);
+        let made = s.route_credits.iter().map(|call| match call {
+            Call::RouteCredit { gateway, units, .. } if ours(gateway) => *units,
+            _ => 0,
+        });
+        let burned = s.burned.iter().filter(|((gateway, _), _)| ours(gateway));
+        let gone: u64 = burned.map(|(_, b)| b.units).sum();
+        let available = s.room.unwrap_or(u64::MAX);
+        Ok(Issuer {
+            issued: made.sum::<u64>().saturating_sub(gone),
+            available,
+            remaining: available,
+        })
+    }
+
+    async fn holder(&self, address: &str, _: &str) -> Result<AccountState> {
+        Ok(AccountState {
+            exists: true,
+            trusts_token: !self.step().trustless.contains(address),
+        })
+    }
+}
+
+impl Fake {
+    /// A call of `withdraw` on a gateway.
+    pub fn burn(&self, gateway: &str, id: [u8; 32], burned: Burned) {
+        let mut s = self.state();
+        s.burned.insert((gateway.into(), id), burned);
+        let event = GatewayEvent::Withdrawn { id, tx: [6; 32] };
+        s.gateway_events.push((gateway.into(), event));
     }
 }
 
