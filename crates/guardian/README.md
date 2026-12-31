@@ -41,7 +41,7 @@ A record is named by its txid. Everything about it is read from the bridge.
 6. No payment is above 3 BTC, a record pays no more than 6 BTC, and a payment of 1 BTC or more was requested at least 6
    hours ago.
 7. Every input is a coin the bridge reserved for this record, with the value and the script Bitcoin shows for it, and 3
-   confirmations.
+   confirmations, or 100 if it is a block reward.
 8. A refund returns one deposit, whole, to the key named in its address. Checks 5 and 6 do not apply to it.
 9. Every vault that the record spends from or pays to is one of the `vaults` in the settings, and nothing goes from a
    newer one to an older one.

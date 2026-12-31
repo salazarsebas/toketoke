@@ -186,11 +186,9 @@ pub async fn plan<L: Ledger, B: btc::Chain>(
             return Err(Refusal::WrongCoin);
         }
         let have = crate::depth(bitcoin, &at.txid).await?;
-        if have < policy.confirmations {
-            return Err(Refusal::Unconfirmed {
-                have,
-                need: policy.confirmations,
-            });
+        let need = policy.needed(&previous);
+        if have < need {
+            return Err(Refusal::Unconfirmed { have, need });
         }
         if order.refund {
             // A refund returns one deposit, whole, to the key its address names.

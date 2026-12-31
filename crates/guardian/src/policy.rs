@@ -2,6 +2,7 @@
 //! published values of the test network.
 
 use serde::{Deserialize, Serialize};
+use toketoke_chains::btc::bitcoin::{Transaction, constants::COINBASE_MATURITY};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -31,6 +32,17 @@ pub struct Policy {
     /// Fee the bridge may keep of a withdrawal: millionths, and at least `fee_min_units` of the token.
     pub fee_ppm: i64,
     pub fee_min_units: i64,
+}
+
+impl Policy {
+    /// Confirmations before an output of this transaction counts. Bitcoin lets nobody spend a block reward earlier, and
+    /// a payout that needs one would wait.
+    pub fn needed(&self, tx: &Transaction) -> u32 {
+        match tx.is_coinbase() {
+            true => self.confirmations.max(COINBASE_MATURITY),
+            false => self.confirmations,
+        }
+    }
 }
 
 impl Default for Policy {

@@ -602,10 +602,16 @@ fn outpoint(at: OutPoint) -> [u8; 36] {
 
 /// One withdrawal of 100,000 units paid from one coin, with the transaction written as the bridge writes it.
 fn with_payout(coin_sats: u64, units: i64, seed: u8) -> (World, Txid) {
+    let funding = paying(vault_script(&world().vault).to_p2wsh(), coin_sats, seed);
+    with_payout_of(funding, units)
+}
+
+/// The same from the first output of this transaction.
+fn with_payout_of(funding: Transaction, units: i64) -> (World, Txid) {
     let mut w = world();
     let fee = w.config.fee(units);
     let sats = (units - fee) * 10;
-    let funding = paying(vault_script(&w.vault).to_p2wsh(), coin_sats, seed);
+    let coin_sats = funding.output[0].value.to_sat();
     let coin = OutPoint {
         txid: funding.compute_txid(),
         vout: 0,
@@ -721,6 +727,18 @@ async fn five_operators_and_two_cosigners_finish_a_payout() {
     let child = payout::pay_for_parent(&signed, &[coin], &fee_key, 5).unwrap();
     let paid = 100_000 - child.output[0].value.to_sat();
     assert!(paid >= 5 * u64::try_from(signed.vsize() + child.vsize()).unwrap());
+}
+
+#[tokio::test]
+async fn a_payout_does_not_spend_a_young_block_reward() {
+    let mut reward = paying(vault_script(&world().vault).to_p2wsh(), 1_000_000, 100);
+    reward.input[0].previous_output = OutPoint::null();
+    let (w, txid) = with_payout_of(reward, 10_000);
+    let refusal = Refusal::Unconfirmed {
+        have: 11,
+        need: 100,
+    };
+    assert_eq!(build(&w, &w, txid).await.err(), Some(refusal));
 }
 
 #[tokio::test]
