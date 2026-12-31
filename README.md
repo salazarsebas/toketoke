@@ -1,27 +1,151 @@
-# toketoke
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/wordmark-dark.svg">
+    <img src="docs/images/wordmark.svg" alt="toketoke" width="360">
+  </picture>
+</p>
 
-A bridge between Bitcoin signet and Stellar testnet. You send signet bitcoin to an address and receive tkBTC, a token on Stellar. You give tkBTC back and receive signet bitcoin. Every step can be checked on the two chains.
+<p align="center"><b>Move native BTC, ETH, SOL and STRK into Stellar and back, and check every step yourself.</b></p>
 
-**Test networks only. The coins have no value. Nobody independent has audited the code.**
+<p align="center">
+  <a href="https://github.com/salazarsebas/toketoke/actions/workflows/ci.yml"><img src="https://github.com/salazarsebas/toketoke/actions/workflows/ci.yml/badge.svg?branch=main" alt="Checks on main"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0a7260" alt="License: Apache 2.0"></a>
+  <a href="#what-works-today"><img src="https://img.shields.io/badge/networks-test%20only-8a4b00" alt="Test networks only"></a>
+  <a href="SECURITY.md"><img src="https://img.shields.io/badge/independent%20audit-none%20yet-8a4b00" alt="No independent audit yet"></a>
+</p>
 
-![A deposit from Bitcoin to Stellar on the website](docs/images/transfer.webp)
+<p align="center">
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#what-you-have-to-trust">What you have to trust</a> ·
+  <a href="#what-works-today">What works today</a> ·
+  <a href="#try-it">Try it</a> ·
+  <a href="#build-on-it">Build on it</a> ·
+  <a href="#where-to-go-next">Documents</a>
+</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.webp">
+  <img src="docs/images/home.webp" alt="The front page of the website: move native BTC, ETH, SOL and STRK into Stellar">
+</picture>
+<p align="center"><sub>The website with <a href="#try-it">invented data</a>. There is no public server yet.</sub></p>
+
+> [!IMPORTANT]
+> toketoke runs on test networks only. The coins have no value, and nobody independent has audited the code.
+
+## What it is
+
+toketoke is a bridge between Stellar and four other networks. You send a coin from any wallet to an address made for your transfer, and its token arrives in your Stellar account. You give the token back, and the coin arrives at the address you name. You need no account with us, and for a deposit you connect no wallet on the other network.
+
+Moving a coin to another chain means trusting somebody with it for a while. Few bridges say plainly who that is. This one says who could take the coins, how many, and what happens if they disappear, and then gives you the means to check it.
+
+| Network | You send | You get on Stellar | Per transfer | Usual time | How Stellar knows about a deposit |
+| --- | --- | --- | --- | --- | --- |
+| Bitcoin signet | BTC | tkBTC | 0.00005 to 3 | 30 minutes | It checks the Bitcoin chain itself, and 5 of 7 operators confirm |
+| Ethereum Sepolia | ETH | tkETH | 0.001 to 0.25 | 20 minutes | 5 of 7 operators and 2 of 3 co-signers sign |
+| Solana devnet | SOL | tkSOL | 0.01 to 12.5 | 2 minutes | 5 of 7 operators and 2 of 3 co-signers sign |
+| Starknet Sepolia | STRK | tkSTRK | 10 to 25,000 | 3 minutes | 5 of 7 operators and 2 of 3 co-signers sign |
+
+Nearly all of that time is waiting until the other network can no longer undo the payment. The fee is 0.1 percent each way, with a small minimum. The tokens are ordinary Stellar assets with 7 decimals, so any Stellar wallet can hold them and any contract can use them.
+
+## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/overview-dark.svg">
+  <img src="docs/diagrams/overview.svg" alt="Coins are locked on Bitcoin, Ethereum, Solana and Starknet. Seven operators and three co-signers read and sign. Contracts on Stellar create the tokens. A server carries messages and holds no key to the reserve.">
+</picture>
+
+- **Vaults** hold the coins: a script on Bitcoin, a contract on Ethereum, Solana and Starknet. A vault pays only what both groups of guardians have signed.
+- **Guardians** are ten programs in two groups, seven operators and three co-signers. Each reads the chains through servers of its own choice and signs only what it has seen there.
+- **Contracts on Stellar** check the signatures, create a token once per deposit, and burn it before a coin leaves.
+- **The server** runs the website and the API, and carries messages between the others. It holds no key to the reserve. While it is down, transfers wait.
+
+### Into Stellar
+
+1. You name your Stellar account. The server answers with a deposit address, and your browser computes the same address again before it shows it.
+2. You pay that address from any wallet.
+3. When the payment is final, the guardians read it from the chain and sign.
+4. A contract on Stellar checks the signatures and creates the token in your account. The same deposit never counts twice.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/into-stellar-dark.svg">
+  <img src="docs/diagrams/into-stellar.svg" alt="The steps of a deposit from Ethereum, Solana or Starknet, from asking for an address to the token in your account">
+</picture>
+
+### Out of Stellar
+
+1. You sign one transaction in your Stellar wallet. It names the amount and the address that is to be paid.
+2. The token is burned, and the withdrawal is written down on Stellar.
+3. Both groups read that record and sign the payout.
+4. Anybody can hand the signatures to the vault. It pays your address, once.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/out-of-stellar-dark.svg">
+  <img src="docs/diagrams/out-of-stellar.svg" alt="The steps of a withdrawal to Ethereum, Solana or Starknet, from your signature to the coins at your address">
+</picture>
+
+Bitcoin works a little differently. A deposit needs a proof from the block headers besides the signatures. For a payout, Stellar first records the exact Bitcoin transaction, and that is the only one the guardians sign. Until it is recorded, you can cancel. The diagrams of Bitcoin are in [cross-chain flows](docs/architecture/CROSS_CHAIN_FLOWS.md).
+
+### A deposit address that can do one thing
+
+The address stands for your Stellar account, the token and one transfer. Change any of them, and it is a different address. Whatever is paid there can only move into the vault and become your token, whoever sets it in motion.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/deposit-address-dark.svg">
+  <img src="docs/diagrams/deposit-address.svg" alt="How a deposit address is computed from your account, and why only the vault can take what is paid there">
+</picture>
+
+So you do not have to believe the address that a server shows you. The website and the SDK compute it from your own account and from contracts they were built for, and refuse to show another one.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/address-dark.webp">
+  <img src="docs/images/address.webp" alt="A deposit of ETH on the website: the address, its QR code, the result of the check, where the money is and what happens next">
+</picture>
+
+## What you have to trust
+
+toketoke is not trustless. Two groups of signers hold the reserve, and this is what they could do:
+
+| | Bitcoin | Ethereum, Solana and Starknet |
+| --- | --- | --- |
+| Who confirms a deposit | A contract on Stellar, from Bitcoin's block headers, and 5 of 7 operators | 5 of 7 operators and 2 of 3 co-signers. Stellar cannot check these chains |
+| Who can move the coins | 5 of 7 operators together with 2 of 3 co-signers | The same two groups |
+| If both groups are compromised | They can steal the whole reserve | They can take what the vault lets through: 1 ETH, 50 SOL or 100,000 STRK at once, and ten times that in a day |
+| If they disappear | You take back your own deposit after about a month if it was never credited. A third group can return the reserve after about six months | There is no way back yet |
+| Who can change the contracts | Nobody | Nobody |
+
+**On the test networks one party runs all of these keys.** That shows that the software works and says nothing about decentralization.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/who-can-do-what-dark.svg">
+  <img src="docs/diagrams/who-can-do-what.svg" alt="A table of who can take coins, create unbacked tokens, stop transfers, change contracts or fees, and redirect coins">
+</picture>
+
+The [threat model](THREAT_MODEL.md) goes through the cases one by one, including those we do not protect against.
+
+## What is different here
+
+- **Any wallet can pay.** A deposit is a plain transfer to an address, on all four networks. There is nothing to connect and no approval to sign.
+- **The browser checks the server.** If an address does not belong to your account, it is not shown.
+- **No master key.** The contracts have no owner and cannot be upgraded. One guardian that sees something wrong can stop withdrawals for a day, and then cannot do it again for a week.
+- **Limits in the contracts.** How much can be created on Stellar in a day is fixed there, and so is what leaves the vaults of Ethereum, Solana and Starknet. A Bitcoin script cannot limit what its signers take, which is why it needs more than signatures to create tkBTC.
+- **You can count the reserve yourself.** [`count-reserve.ts`](examples/count-reserve.ts) asks a Bitcoin explorer and the contracts, and does not need our server to be honest.
+- **A way back that needs nobody.** A bitcoin deposit that was never credited returns to you with your own key, using [`take-back.ts`](examples/take-back.ts) and none of our servers.
+- **Trouble is part of the design.** Every state of a transfer says where the money is, what happens next and what you can do. Nothing is called complete before it is.
 
 ## What works today
 
-| Part | State |
-| --- | --- |
-| [Contracts](contracts/README.md): signet light client, operator registry, bridge, token issuer | On Stellar testnet, [addresses and explorer links](deployments/README.md). The code on chain has the [hashes](contracts/hashes.txt) that CI gets when it builds the source again |
-| [Guardian](crates/guardian/README.md): the program of operators and co-signers | Works in both directions |
-| [Server](apps/server/README.md): API, relay, worker | Works in both directions. There is no public address yet, you run your own |
-| [Website](apps/web/README.md) and [TypeScript SDK](packages/sdk/README.md) | Deposit and withdrawal, for signet or a regtest chain of your own |
-| Whole system on one machine | `infrastructure/up.sh`: deposits and withdrawals from the website, with a private Bitcoin and contracts of your own on Stellar testnet |
-| Signet | The light client follows the chain. Nobody has moved signet coins through this deployment yet |
+| Part | Bitcoin | Ethereum, Solana and Starknet |
+| --- | --- | --- |
+| Contracts | On Stellar testnet, with [addresses and explorer links](deployments/README.md) | Written and tested, not yet on their public test networks |
+| Whole system, both directions | Tested with a Bitcoin chain of our own | Tested with a local node of each network and Stellar testnet |
+| On the public test network | The light client follows signet. Nobody has moved signet coins through it yet | Not yet |
+| Website, API and SDK | Deposit and withdrawal | Deposit and withdrawal |
 
-There are no webhooks, no user accounts and no upgrade key.
+There is no public server yet, so you run your own, which takes one command. There are no webhooks and no tokens other than the four native coins. The [roadmap](ROADMAP.md) lists what is missing.
 
-## Try it in five minutes
+## Try it
 
-You need [bun](https://bun.sh). This shows the website with invented data. No money, real or test, moves.
+**The website with invented data**, in two minutes. You need [bun](https://bun.sh). No money moves, real or test.
 
 ```sh
 git clone https://github.com/salazarsebas/toketoke
@@ -30,66 +154,90 @@ bun install
 bun run --cwd apps/web mock      # open http://localhost:8788
 ```
 
-The deposit example and the address check run against the same kind of stand-in:
+**The whole system on your machine.** You need Docker with Compose and Buildx, and a connection to Stellar testnet.
 
 ```sh
-cd examples && bun run test
+infrastructure/up.sh             # a node of each network, new keys, new contracts
+infrastructure/up.sh down lab    # stop, and keep keys and data
 ```
 
-With [rustup](https://rustup.rs), the rules of the bridge run as tests (the first build takes longer):
+This starts the server, the database, ten guardians and a private node of Bitcoin, Ethereum, Solana and Starknet. The website is on `http://localhost:8080`. Make a deposit there, and pay the address it shows:
 
 ```sh
-cargo test --manifest-path contracts/Cargo.toml
+infrastructure/pay.sh ADDRESS AMOUNT
 ```
 
-## Run the whole system
+A withdrawal is signed in Varial, the Stellar wallet that used to be called Freighter, set to Test Net.
 
-With Docker, Compose and Buildx, and a connection to Stellar testnet:
+The [runbook](docs/operations/RUNBOOK.md) says more, and the [quickstart](docs/api/README.md) goes through a transfer on Bitcoin signet.
 
-```sh
-infrastructure/up.sh            # own Bitcoin node, new keys, new contracts on testnet
-infrastructure/up.sh down lab   # stop, keep keys and data
+**The rules as tests.** With [rustup](https://rustup.rs), `cargo test --manifest-path contracts/Cargo.toml` runs what the contracts allow and refuse.
+
+## Build on it
+
+**TypeScript.** The [SDK](packages/sdk/README.md) runs in browsers, Node and bun. It computes every address itself and fails instead of returning one it could not check. It is not on npm yet, so use it from this repository.
+
+```ts
+import { chains, parseAmount, Toketoke } from "toketoke";
+import deployment from "./deployment.json" with { type: "json" };
+
+const toketoke = new Toketoke({
+  baseUrl: "http://localhost:8080",
+  rpc: "https://soroban-testnet.stellar.org",
+  routes: deployment.routes, // from the file of the deployment, never from the API
+});
+
+const { id, instructions } = await toketoke.createTransfer({
+  asset: "eth",
+  source_chain: chains.ethereumSepolia,
+  destination_chain: chains.stellarTestnet,
+  amount: parseAmount("0.01", 18),
+  recipient: "G...",
+});
+if (instructions?.type === "send_to_vault") show(instructions.address); // computed here
+const transfer = await toketoke.waitForTransfer(id);
 ```
 
-It starts the server, the database and all ten guardians; the website is on `http://localhost:8080`. The first start takes about ten minutes. The site shows the commands that pay a deposit and mine blocks, so a transfer takes about two minutes. More in the [runbook](docs/operations/RUNBOOK.md). The [end-to-end tests](tests/README.md) run the same system and break it on purpose.
+**HTTP.** The [API](docs/api/README.md) has eight paths, described in [OpenAPI](docs/api/openapi.yaml): assets, routes, quotes, transfers, transactions, reserves and status. It needs no key.
 
-To make a transfer on signet against a running server, see the [quickstart](docs/api/README.md).
+**Rust.** Two of the [crates](crates/README.md) stand alone. [`toketoke-bitcoin`](crates/bitcoin/README.md) checks headers, proofs, scripts and payouts without allocation, so a Stellar contract can use it. [`toketoke-attestation`](crates/attestation/README.md) builds the messages the guardians sign.
 
-## How it works
+## What is in this repository
 
-```mermaid
-sequenceDiagram
-  participant U as You
-  participant B as Bitcoin signet
-  participant G as Guardians
-  participant S as Stellar testnet
-  U->>B: pay your deposit address
-  G->>S: attest the deposit
-  S->>S: check proof and 5 of 7 signatures, create tkBTC
-  S->>U: tkBTC
-  U->>S: request a withdrawal
-  S->>S: burn and record the exact Bitcoin transaction
-  G->>B: sign it, 5 of 7 and 2 of 3
-  B->>U: bitcoin
-  S->>S: check the proof of the payout
-```
+| Folder | What it holds | Written in |
+| --- | --- | --- |
+| [`contracts`](contracts/README.md) | The contracts on Stellar: Bitcoin light client, guardian registry, bridge, gateway, issuer | Rust, Soroban |
+| [`vaults`](vaults) | The vaults on [Ethereum](vaults/ethereum/README.md), [Solana](vaults/solana/README.md) and [Starknet](vaults/starknet/README.md) | Solidity, Rust, Cairo |
+| [`crates`](crates/README.md) | Bitcoin rules, attestation messages, clients of the chains, and the guardian program | Rust |
+| [`apps/server`](apps/server/README.md) | API, relay and worker in one small program, with PostgreSQL | Rust |
+| [`apps/web`](apps/web/README.md) | The website | Astro, TypeScript |
+| [`packages/sdk`](packages/sdk/README.md), [`examples`](examples) | The client for integrators, and small programs that use it | TypeScript |
+| [`tools`](tools) | Deployment, and the program that draws the diagrams | TypeScript |
+| [`tests`](tests/README.md) | The whole system with real programs, and attacks on it | TypeScript |
+| [`infrastructure`](infrastructure) | The lab on one machine, images and hosting | Docker, shell |
 
-## What you have to trust
+## How it is checked
 
-Five of seven operators and two of three co-signers release the reserve together. If both groups are compromised, it can be stolen. If they disappear, a third group can return it after about six months. No single key can close the way out. On this test network, one party runs all of them, so it shows that the software works and says nothing about decentralization. Nobody independent has audited the code.
+- Every change runs the tests of each part, a deposit and a withdrawal of each asset through the real programs, a search for secrets and known vulnerabilities, and the accessibility rules on every page.
+- CI builds the Stellar contracts again and compares them with the [hashes](contracts/hashes.txt) in this repository. The deployed ones carry the same hashes, so you can tell that they come from this source.
+- The [adversarial tests](tests/README.md) kill the server at every step, erase deposits with a reorganization, feed the guardians lies and steal the relayer's key. After each, the books have to agree with both chains.
+- The code has had AI-assisted security reviews, and we followed up on each finding. That finds mistakes. It is not an audit.
 
-The [threat model](THREAT_MODEL.md) goes through the cases one by one.
+Found something? [SECURITY.md](SECURITY.md) says how to report it in private.
 
 ## Where to go next
 
 | | |
 | --- | --- |
-| [Vision](VISION.md) | What we are trying to do |
-| [Architecture](ARCHITECTURE.md) | The parts and how they fit |
-| [API and quickstart](docs/api/README.md), [examples](examples) | For integrators |
+| [Vision](VISION.md) | What we are trying to do, and what we do not claim |
+| [Architecture](ARCHITECTURE.md), [flows](docs/architecture/CROSS_CHAIN_FLOWS.md), [guardians](docs/architecture/GUARDIAN_NETWORK.md), [accounting](docs/architecture/ASSET_ACCOUNTING.md) | The parts and how they fit |
+| [Threat model](THREAT_MODEL.md) | Who could do what, and what limits the damage |
 | [Decisions](docs/decisions/README.md) | Why it is built this way |
-| [Feasibility](docs/research/TECHNICAL_FEASIBILITY.md), [experiments](docs/experiments/README.md) | What we tested first, and what broke |
-| [Other systems](docs/research/COMPETITIVE_ANALYSIS.md) | How bridges work and how they have failed |
+| [API and quickstart](docs/api/README.md), [examples](examples) | For integrators |
+| [Runbook](docs/operations/RUNBOOK.md), [deployment](docs/architecture/DEPLOYMENT.md), [monitoring](docs/operations/MONITORING.md) | For whoever runs it |
+| [Feasibility](docs/research/TECHNICAL_FEASIBILITY.md), [experiments](docs/experiments/README.md), [other systems](docs/research/COMPETITIVE_ANALYSIS.md) | What we tried first, and how other bridges work and have failed |
 | [Changelog](CHANGELOG.md), [roadmap](ROADMAP.md) | What is there and what is missing |
 
-[CONTRIBUTING.md](CONTRIBUTING.md) says how to propose a change, [SECURITY.md](SECURITY.md) how to report a vulnerability in private. Licensed under the [Apache License 2.0](LICENSE).
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to propose a change. Licensed under the [Apache License 2.0](LICENSE).
+
+toketoke is independent software and is not affiliated with the Stellar Development Foundation or with any of the networks it connects.

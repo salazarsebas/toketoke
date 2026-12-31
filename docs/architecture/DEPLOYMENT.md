@@ -10,7 +10,11 @@
 
 Public addresses of the deployment are in [`deployments/`](../../deployments/). The API is described in [`docs/api/`](../api/README.md), the server's settings in [its README](../../apps/server/README.md), the guardian's in [its README](../../crates/guardian/README.md), and running it all in the [runbook](../operations/RUNBOOK.md).
 
-A guardian needs two Stellar RPC servers and two Bitcoin servers run by different people. Guardians should not all use the same ones.
+With the routes of Ethereum, Solana and Starknet there are also, per network, a vault there and on Stellar a gateway, an issuer and a token, plus one registry of co-signers for all gateways. The server has an account on each network that pays for `sweep` and `release` (`<ASSET>_RPC_URL`, `<ASSET>_KEY`). That account holds no coins of the reserve and has no rights on a vault. Each guardian holds a message key besides its other keys.
+
+The whole-system test passed for all three networks in both directions on 31 December 2026, with local nodes of Ethereum, Solana and Starknet and the contracts on the public Stellar testnet. None of them is deployed on a public test network of its own, and `deployments/testnet.json` names no routes. The lab of `infrastructure/up.sh` has a node and a vault of each.
+
+A guardian needs two Stellar RPC servers and two Bitcoin servers run by different people, and two servers of each network it has a route for. Guardians should not all use the same ones.
 
 `infrastructure/up.sh` starts everything on one machine. A hosting definition for Railway is in `.railway/railway.ts`.
 
@@ -21,6 +25,8 @@ A guardian needs two Stellar RPC servers and two Bitcoin servers run by differen
 3. Deploy `issuer` and `bridge`. Their addresses are fixed into each other.
 4. Make `issuer` the administrator of the asset and set the issuing account's key weight to 0.
 5. Write the public addresses to `deployments/`.
+
+A route is deployed when `<ASSET>_RPC_URL` names a node of its network (`ETH_RPC_URL`, `SOL_RPC_URL`, `STRK_RPC_URL`): the co-signers' registry first, then per route the asset, the vault (made for the address the gateway will have), the issuer and the gateway, and at last the issuing account is locked.
 
 A new version is a new deployment with a new token. Nothing is upgraded in place.
 

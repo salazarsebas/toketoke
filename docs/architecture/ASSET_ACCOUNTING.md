@@ -4,6 +4,8 @@
 
 Bitcoin counts in satoshis (8 decimals). tkBTC has 7 decimals, so its smallest unit is 10 satoshis.
 
+tkETH, tkSOL and tkSTRK have 7 decimals too. Their vaults count in the same units as the tokens: 1 unit is 10^11 wei, 100 lamports or 10^11 fri. What is below one unit is not credited. The rest of this page is about Bitcoin unless it says otherwise.
+
 ## The books
 
 The `bridge` contract keeps a list of the Bitcoin outputs (coins) behind the token. It learns about each one from an inclusion proof, or from a payout it wrote itself. From that list:
@@ -57,3 +59,46 @@ The miner fee of a payout is not paid by the reserve. A separate child transacti
 [`count-reserve.ts`](../../examples/count-reserve.ts) does this from the outside. It believes the explorer and the two Stellar servers you name, and our server only for the list of addresses.
 
 The answer lags behind reality by the confirmations needed and by the time until somebody reports a spend. It shows a shortfall. It does not prevent one, and it is not a proof of reserves in any audited sense.
+
+## Ethereum, Solana and Starknet
+
+Each vault holds one coin and has one token. The books are two chains read side by side:
+
+```
+held >= issued + coming + leaving
+```
+
+| Term | Meaning |
+| --- | --- |
+| `held` | What the vault holds, in units, read on its network |
+| `issued` | Tokens created and not burned, from the issuer of that token, collected fees included |
+| `coming` | Deposits the vault recorded whose tokens do not exist yet |
+| `leaving` | Withdrawals whose tokens are burned and that the vault has not paid |
+
+`/v1/reserves` reports these per asset, as `covered`, `short` or `unknown`. No contract enforces this equation: Stellar cannot read the vault. A guardian refuses to attest a deposit if the tokens for it would be more than the vault holds.
+
+| Operation | held | issued | Tokens |
+| --- | --- | --- | --- |
+| `sweep` | + what was at the address | | None yet. It counts as `coming` |
+| `credit` | | + the deposit | The recipient gets it less the fee, the fee stays in the gateway |
+| `withdraw` | | - the payout | The payout is burned at once, the fee stays in the gateway |
+| `release` | - the payout | | None |
+
+`gateway.collect` sends the fees to the treasury, and anybody can call it.
+
+### Fees and limits of the test settings
+
+The fee is 0.10% in each direction, at least the value below. All settings are fixed when the vault and the gateway are made.
+
+| Value | tkETH | tkSOL | tkSTRK |
+| --- | --- | --- | --- |
+| Smallest deposit and smallest payout | 0.001 | 0.01 | 10 |
+| Smallest fee | 0.0001 | 0.0025 | 0.5 |
+| Largest deposit (a larger one is split) and largest payout | 0.25 | 12.5 | 25,000 |
+| Created by the issuer: at once, a day | 1 and 10 | 50 and 500 | 100,000 and 1,000,000 |
+| Created by the issuer: in total | 100 | 5,000 | 10,000,000 |
+| Paid out by the vault: at once, refilled a day | 1 and 10 | 50 and 500 | 100,000 and 1,000,000 |
+
+One transfer takes at most a quarter of the bucket, so that the ones before it do not make it wait. The deploy tool refuses numbers that do not fit together (`checkRules`).
+
+They come from [`tools/deploy/src/config.ts`](../../tools/deploy/src/config.ts) and [`routes.ts`](../../tools/deploy/src/routes.ts).

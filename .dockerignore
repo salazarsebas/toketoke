@@ -10,6 +10,7 @@
 !examples
 !tests/package.json
 !tools/deploy/package.json
+!tools/diagrams/package.json
 !deployments
 !docs/api
 !package.json

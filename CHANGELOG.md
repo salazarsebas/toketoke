@@ -4,6 +4,25 @@ What changes for those who use toketoke or build on it, newest first. A change t
 
 ## After the testnet release
 
+### Added
+
+- Ether, SOL and STRK as tkETH, tkSOL and tkSTRK, in both directions: a vault on each network and a gateway on Stellar, with new contracts and new addresses. Stellar cannot check these networks and believes 5 of 7 operators and 2 of 3 co-signers, see the [threat model](THREAT_MODEL.md). The whole-system test passed for all three networks in both directions on 31 December 2026, with local nodes of Ethereum, Solana and Starknet and the contracts on the public Stellar testnet. They are not on a public test network of Ethereum, Solana or Starknet yet.
+- The website offers all four assets: deposits, withdrawals and a choice of network.
+- The lab (`infrastructure/up.sh`) runs a node of Ethereum, Solana and Starknet too.
+- TypeScript SDK: transfers of the three assets with `routes` pinned from the deployment file, a new instruction `send_to_vault`, and `vaultAddress`, `readGateway`, `gatewayWithdrawal` and `parseAddress`. It now has runtime dependencies, the hashes and curves of `@noble` and `@scure`.
+- The crates [`toketoke-bitcoin`](crates/bitcoin) and [`toketoke-attestation`](crates/attestation) 0.1.0 are ready for crates.io, with a workflow that sends later versions without a stored key. They are not published yet.
+
+### Changed in the API
+
+Described in [`docs/api/openapi.yaml`](docs/api/openapi.yaml). Read it before you update a client.
+
+- `/v1/assets`, `/v1/routes`, `/v1/reserves` and `/v1/status` also list the assets and chains of the routes a server serves.
+- `directions[]` in `/v1/status` has one deposit and one withdrawal per asset, and names it in `asset`. `available` and `maximum` are in that asset's decimals, 8 for bitcoin. A client that takes the first entry of a direction has to filter by asset.
+- New values of `reason`: `chain_unread`, `fee_account_low` and `vault_refused`.
+- A withdrawal to a recipient that cannot receive, such as a contract on Ethereum that rejects Ether or a program or sysvar on Solana, is refused with `recipient_cannot_receive` before any token is burned.
+- A deposit on a route has `derivation.type` `vault` with `salt` and `commit`, no `version`, and a null `refund_address`. A `refund_address` in the request is not allowed.
+- A token on another chain has `kind` `token`. Transaction ids of those chains are written as their explorers write them.
+
 ### Changed
 
 - The website names the wallet Varial, as Freighter is called since October 2026, uses its current library and says where to switch it to testnet.
