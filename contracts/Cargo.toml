@@ -2,7 +2,7 @@
 # are deployed.
 [workspace]
 resolver = "3"
-members = ["bitcoin-client", "bridge", "guardian-registry", "issuer"]
+members = ["bitcoin-client", "bridge", "gateway", "guardian-registry", "issuer"]
 
 [workspace.package]
 version = "0.1.0"

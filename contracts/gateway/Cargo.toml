@@ -1,0 +1,26 @@
+[package]
+name = "gateway"
+description = "Creates and burns the token of a vault on a network with accounts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+ed25519-dalek = "2.2"
+guardian-registry = { path = "../guardian-registry" }
+issuer = { path = "../issuer" }
+proptest = "1.7"
+sha2 = "0.10.9"
+soroban-sdk = { workspace = true, features = ["testutils"] }
+
+[lints]
+workspace = true
