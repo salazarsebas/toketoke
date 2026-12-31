@@ -1,0 +1,117 @@
+//! The server's side of the conversation. A guardian calls out, nobody calls in, and nothing here is believed: it only
+//! says where to look. Txids are written as Bitcoin tools show them.
+
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use toketoke_chains::{
+    bridge::Terms,
+    btc::bitcoin::{OutPoint, Txid},
+};
+
+#[derive(Debug, Default, Deserialize)]
+pub struct Work {
+    #[serde(default)]
+    pub deposits: Vec<Deposit>,
+    /// Txids of payouts that lack signatures.
+    #[serde(default)]
+    pub orders: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Deposit {
+    pub txid: String,
+    pub vout: u32,
+    pub terms: WireTerms,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct WireTerms {
+    pub version: u32,
+    pub to: String,
+    pub salt: u32,
+    /// Hex, 20 bytes.
+    pub refund: String,
+}
+
+impl Deposit {
+    /// `None` if it is not written as agreed.
+    pub fn parse(&self) -> Option<(OutPoint, Terms)> {
+        let txid: Txid = self.txid.parse().ok()?;
+        let mut refund = [0; 20];
+        hex::decode_to_slice(&self.terms.refund, &mut refund).ok()?;
+        let terms = Terms {
+            version: self.terms.version,
+            to: self.terms.to.clone(),
+            salt: self.terms.salt,
+            refund,
+        };
+        Some((
+            OutPoint {
+                txid,
+                vout: self.vout,
+            },
+            terms,
+        ))
+    }
+}
+
+#[derive(Serialize)]
+pub struct Attestation<'a> {
+    pub txid: &'a str,
+    pub vout: u32,
+    pub guardian_set: u32,
+    pub expiry: u64,
+    pub key: String,
+    pub signature: String,
+}
+
+#[derive(Serialize)]
+pub struct Signatures<'a> {
+    pub order: &'a str,
+    pub key: String,
+    pub signatures: Vec<String>,
+}
+
+pub struct Server {
+    http: reqwest::Client,
+    url: String,
+}
+
+impl Server {
+    pub fn new(url: &str) -> Self {
+        Server {
+            http: reqwest::Client::new(),
+            url: url.trim_end_matches('/').into(),
+        }
+    }
+
+    pub async fn work(&self) -> Result<Work, String> {
+        let request = self.http.get(format!("{}/relay/v1/work", self.url));
+        let response = request.timeout(Duration::from_secs(30)).send().await;
+        let response = response
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(toketoke_chains::reason)?;
+        response.json().await.map_err(toketoke_chains::reason)
+    }
+
+    pub async fn hand_in<T: Serialize>(&self, what: &str, body: &T) -> Result<(), String> {
+        let request = self
+            .http
+            .post(format!("{}/relay/v1/{what}", self.url))
+            .json(body);
+        let response = request
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await
+            .map_err(toketoke_chains::reason)?;
+        let status = response.status();
+        match status.is_success() {
+            true => Ok(()),
+            false => Err(format!(
+                "{status}: {}",
+                response.text().await.unwrap_or_default()
+            )),
+        }
+    }
+}

@@ -1,0 +1,133 @@
+# toketoke-guardian
+
+The program of an operator or a co-signer. It calls out and nobody calls in. It asks the server what there is to look
+at, believes nothing it is told, reads both chains from two sources each, and signs what passes every check. If it does
+not sign, it prints why.
+
+A check is made once with each pair of sources (one Stellar RPC server and one Bitcoin server). Both pairs have to pass
+and arrive at the same result. The two Stellar servers have to give the same time within a minute, the earlier one is
+used, and it has to be within 10 minutes of this machine's clock.
+
+## Before an operator attests a deposit
+
+1. The bridge is set up for the Bitcoin network this guardian is on.
+2. No watcher has stopped credits.
+3. The bridge recorded no loss, its coins cover tokens and open payouts, and the issuer has created no more than the
+   books say.
+4. The vault of the deposit is one of the `vaults` in the settings, and it asks for at least 5 operators and 2
+   co-signers.
+5. The guardian reads the Bitcoin transaction itself and builds the deposit address from the terms. The output pays
+   exactly that address.
+6. The amount is between 5,000 satoshis and 3 BTC.
+7. The deposit has 3 confirmations and is at most 1,008 blocks old.
+8. The bridge has not credited or refused it, and it is unspent.
+9. This key is in the current guardian set and in that vault.
+10. The key never attested the same output with another recipient, amount or destination, and never signed a refund or a
+    payout that spends it.
+11. It has not attested more than 28 BTC within a day. A deposit whose refund the key signed no longer counts, but all
+    that it attests within a day, returned or not, stays below 56 BTC.
+
+## Before a key signs a payout
+
+A record is named by its txid. Everything about it is read from the bridge.
+
+1. The bridge is set up for this Bitcoin network.
+2. The bridge has an open record under this txid, with no more than 195 inputs, payees and parts together.
+3. If the record pays withdrawals: no watcher has stopped payouts, and the books are sound as above. Refunds and sweeps
+   are signed regardless.
+4. Every payee is a withdrawal that the bridge marks as approved for this very record, each one once.
+5. The amount is what the burned tokens buy, and the fee kept is not above 0.10% (at least 500 satoshis). A withdrawal
+   without tokens and fee is a refund that lost its coin and is paid from others.
+6. No payment is above 3 BTC, a record pays no more than 6 BTC, and a payment of 1 BTC or more was requested at least 6
+   hours ago.
+7. Every input is a coin the bridge reserved for this record, with the value and the script Bitcoin shows for it, and 3
+   confirmations.
+8. A refund returns one deposit, whole, to the key named in its address. Checks 5 and 6 do not apply to it.
+9. Every vault that the record spends from or pays to is one of the `vaults` in the settings, and nothing goes from a
+   newer one to an older one.
+10. The guardian builds the transaction itself from the coins, the withdrawals and the vault keys. Its txid is the one
+    the bridge recorded.
+11. This key is in that vault, in the group of its role.
+12. Every transaction the key signed for the same withdrawal, with the same payee and amount, shares a coin with this
+    one, so only one can confirm. An earlier one is no obstacle if both Stellar servers say that the bridge never
+    recorded it, or if it is dead: both say that its record is lost, and both Bitcoin servers do not know it and say
+    that one of its coins was spent in a block or is gone with its block.
+13. It has not signed out more than 6 BTC within 10,368 seconds. A withdrawal that is signed again without a coin in
+    common counts again.
+14. Refunds have a limit of the same size for themselves, so that they do not hold up payouts. The bridge may have
+    created tokens for the deposit, and a co-signer has no record of that. A single refund above 6 BTC does not count,
+    because no tokens are ever created for such a deposit.
+
+## What these checks do not cover
+
+- The withdrawals and their amounts are read from the bridge. The guardian does not trace each one back to the
+  transaction its owner signed.
+- It does not count the coins of the whole reserve on Bitcoin, only those a payout spends.
+- If both Stellar servers lie together, the amounts in checks 6, 11, 13 and 14 and the list of vaults are what is left.
+  The wait of 6 hours does not help then, because the same servers say when a withdrawal was requested. By moving their
+  clock they can also shorten a period by up to 20 minutes.
+- Somebody who deposits 6 BTC and asks for them back again and again can hold up the refunds of others. They still get
+  their deposit back alone after 4 weeks.
+
+## Run it
+
+```sh
+toketoke-guardian --config guardian.json --identity operator-1.json --identity cosigner-1.json
+```
+
+`guardian.json`:
+
+```json
+{
+  "server": "https://bridge.example",
+  "bridge": "C...",
+  "vaults": ["0020..."],
+  "stellar_rpc": ["https://soroban-testnet.stellar.org", "https://soroban-rpc.testnet.stellar.gateway.fm"],
+  "bitcoin": ["https://mempool.space/signet/api", "https://blockstream.info/signet/api"],
+  "state_dir": "/var/lib/toketoke-guardian"
+}
+```
+
+Optional: `passphrase` (testnet), `bitcoin_genesis` (signet), `interval_seconds` (20) and `policy`, which overrides the
+values above (see `src/policy.rs`). A Bitcoin source may also be a node as `http://user:password@host:port`, with
+`txindex=1`.
+
+An identity file holds the keys of one signer, each 32 bytes in hex, and has to be readable by its owner only
+(`chmod 600`):
+
+```json
+{ "role": "operator", "bitcoin_key": "...", "attestation_key": "..." }
+```
+
+A co-signer has no `attestation_key`.
+
+## The vaults
+
+`vaults` lists the scriptPubKey, in hex, of every vault this operator accepts, the oldest first. The guardian does not
+start without one, and it signs nothing that touches another or that moves coins from a newer one to an older one.
+Without this, two servers that lie together could name keys of their own as the new holders and have the reserve moved
+to them.
+
+Do not copy the value from the server or from another operator's message alone. Take the public keys of all holders from
+the holders themselves, check that your own key is among them, and compare the scriptPubKey built from those keys with
+the one of the deployment (`vaults` in its file under `deployments/`) and with the one the bridge shows:
+
+```sh
+stellar contract invoke --id C... --source-account <any> --network testnet --send=no -- vault --version 0
+```
+
+Before the bridge rotates to new holders, every operator and co-signer adds the new vault at the end and restarts, or
+nothing moves to it. Keep the old one in the list as long as it holds coins.
+
+## What it needs
+
+- Two Stellar RPC servers and two Bitcoin servers run by different people, and the address of the server.
+- A `state_dir` that survives restarts. It holds one journal per key: what the key signed. Do not delete or edit it. A
+  guardian that cannot read its journal does not start. The file is written again as a whole for every signature, which
+  is fine for a test network and not for a busy one.
+- No funds. Nothing it does costs a fee.
+
+## Tests
+
+`cargo test -p toketoke-guardian` covers the refusals against an in-memory bridge and Bitcoin.
+`cargo test -p toketoke-guardian -- --ignored` compares the guardian with a bridge deployed on testnet.
