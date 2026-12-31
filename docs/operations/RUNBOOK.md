@@ -1,0 +1,167 @@
+# Runbook
+
+How to run the testnet release, and what to do when part of it fails.
+
+## Parts
+
+| Part | What it does | Keys it holds |
+| --- | --- | --- |
+| Contracts on Stellar testnet | Hold every rule. Nobody can upgrade or pause them as a whole | none |
+| `server` | API, website, worker that relays headers and sends transactions | relayer account and a small Bitcoin fee wallet |
+| `guardians` | Seven operators and three co-signers that check both chains and sign | vault and attestation keys |
+| PostgreSQL | Jobs, transfers, collected signatures | none |
+
+On the test network one party runs all of them.
+
+## Run it on one machine
+
+Docker with Compose and Buildx is enough. Stellar testnet has to be reachable.
+
+```sh
+infrastructure/up.sh            # own Bitcoin node, new throwaway keys, new deployment
+infrastructure/up.sh testnet    # signet, keys and contracts of deployments/testnet.json
+infrastructure/up.sh down lab   # stop, keep keys and data
+infrastructure/up.sh reset      # delete the lab
+```
+
+The website and the API are on `http://localhost:8080`. Keys and settings are
+outside the repository, in `~/.local/state/toketoke/<lab|testnet>/`
+(`$XDG_STATE_HOME/toketoke` if that is set, or the folder that `TOKETOKE_STATE`
+names), readable only by you. `infrastructure/up.sh reset` deletes the lab's
+folder and its data, keys included. Do that after the contracts or the database
+schema changed. The testnet keys stay in
+`~/.config/toketoke/testnet`, which no script deletes. The first start builds the
+contracts and the image, which took seven to ten minutes on an ARM Mac. Later
+starts take seconds.
+
+Logs: `docker compose -p toketoke-lab logs -f server operators cosigners`.
+
+## Deploy
+
+Contracts: see `docs/architecture/DEPLOYMENT.md`. The tool is `tools/deploy`, and
+its result is the file in `deployments/`, which the server, the guardians and the
+website read. A new contract version is a new deployment with a new address.
+
+After a change to a contract or to `crates/bitcoin`, record the hashes of the
+contracts and commit them, or CI fails:
+
+```sh
+ci/build-contracts.sh
+```
+
+It builds in the pinned container image and takes about five minutes on an ARM
+Mac, where the image is emulated.
+
+Hosting on Railway is described in `.railway/railway.ts`. Nothing is deployed
+there until the owner of the account agrees. Then, from a clean `main`:
+
+```sh
+infrastructure/railway.sh
+```
+
+Later changes of `main` build and deploy by themselves. A change to
+`.railway/railway.ts` is applied with `railway config plan` and then
+`railway config apply`.
+
+## Roll back
+
+Server and guardians: revert the commit on `main`, or in the Railway dashboard
+redeploy the previous deployment of the service. Database migrations only go
+forward, so check that the older program can read the newer schema before going
+back across one.
+
+Contracts cannot be rolled back. Stop both directions (below) and deploy anew.
+
+## Stop both directions
+
+Any watcher, one of the seven operators or three co-signers, can do this alone,
+without the server. Set `BRIDGE` to the bridge id in `deployments/`, `WATCHER` to
+that watcher's Stellar address, and put its secret in `STELLAR_ACCOUNT` without
+typing it into the shell history:
+
+```sh
+export STELLAR_ACCOUNT=$(jq -r .stellar_secret ~/.config/toketoke/testnet/operator-1.stellar.json)
+stellar contract invoke --id "$BRIDGE" --network testnet -- stop_credits --by "$WATCHER"
+stellar contract invoke --id "$BRIDGE" --network testnet -- stop_payouts --by "$WATCHER"
+unset STELLAR_ACCOUNT
+```
+
+* A stop of credits holds until the council resumes it.
+* A stop of payouts ends after 24 hours. The same watcher can stop payouts again
+  only 7 days later.
+* A stop blocks `credit` and `approve`. It never blocks cancelling a withdrawal
+  or settling a payout.
+* Check it: `stellar contract invoke --id "$BRIDGE" --network testnet --source-account "$WATCHER" --send=no -- stops`.
+
+Resuming needs 5 of the 7 council signatures. The council is a Stellar account,
+so the transaction has it as its source and is signed once per member:
+
+```sh
+COUNCIL=$(jq -r .accounts.council deployments/testnet.json)
+stellar contract invoke --id "$BRIDGE" --network testnet --source-account "$COUNCIL" \
+  --build-only -- resume_credits |
+  stellar tx simulate --network testnet --source-account "$COUNCIL" > resume.xdr
+for n in 1 2 3 4 5; do
+  STELLAR_SIGN_WITH_KEY=$(jq -r .stellar_secret ~/.config/toketoke/testnet/operator-$n.stellar.json) \
+    stellar tx sign --network testnet < resume.xdr > signed.xdr && mv signed.xdr resume.xdr
+done
+stellar tx send --network testnet < resume.xdr
+```
+
+`resume_payouts` works the same way. With five people, the file is passed on
+from one to the next, and each one signs it.
+
+These commands were tried on a lab deployment: both stops, both resumes.
+
+## Rotate a key
+
+| Key | How |
+| --- | --- |
+| Relayer account (`RELAYER_SECRET`) | Create and fund a new account, have the council name it with `appoint`, set the variable, restart the server, move the old balance |
+| Bitcoin fee wallet (`FEE_WALLET_SECRET`) | Set the variable to a new key, restart, send the old coins to the new address |
+| Database password | Change it in PostgreSQL (`ALTER ROLE`), then in the variable, restart the server |
+| A watcher's account | `appoint` with the new list of watchers |
+| Operator or co-signer keys, or the vault | Every operator and co-signer adds the new vault at the end of `vaults` in its settings and restarts. Then `rotate(keys)` on the bridge, signed by both councils, and the old holders sign the moves of the coins. No script does this yet |
+| Contract constants, councils | Not possible. New deployment |
+
+`appoint` is signed by the council like `resume_credits` above. It names the
+relayer and all watchers at once, so list the ones who stay as well:
+
+```sh
+-- appoint --relayer G... --watchers '["G...", "G...", ...]'
+```
+
+If a watcher key leaks, the worst it can do is stop a direction. A leaked relayer
+key can approve payouts without the two hour head start and record moves inside
+the vault, which holds up payouts. It cannot choose where money goes. Name
+another relayer at once. A leaked fee wallet key costs the wallet's balance.
+
+## When something fails
+
+| What | What users see | What to do |
+| --- | --- | --- |
+| Server down | No website and no API. Money is safe: contracts and vault do not depend on it | Read its log, restart. Jobs continue from the database |
+| PostgreSQL down | `/readyz` answers 503 | Restart it. If the volume is lost, restore the last backup. Deposits can be found again from the chains |
+| `relayer` out of XLM | Credits and approvals stay pending | Fund it with friendbot |
+| Fee wallet empty | Withdrawals are `unavailable`, and a payout that is already approved waits | Send signet coins to it |
+| Stellar RPC or Bitcoin explorer down | `/v1/status` shows the chain as degraded, then down | Wait, or point the variable at another provider |
+| Light client behind by more than 4 hours | Both directions unavailable | Check that the worker runs and the relayer is funded. It catches up by itself |
+| Fewer than 5 operators or 2 co-signers | Deposits stay in `attesting`, withdrawals in `signing` | Restart the guardians, read their log: every refusal says why |
+| A payout stays in `signing`, and guardians log that it is "more than this operator signs at once" | That withdrawal waits | A single payout is above what a guardian signs in one period. If it is a real one, each signer raises `policy.max_window_sats` in its settings, restarts, and sets it back once the payout is signed |
+| A guardian lost its journal | Nothing at once. It may sign again what it signed before | Do not start it with an empty journal unless you know what it signed |
+| Signet or testnet reset | Everything stops | New deployment |
+| Suspected theft, or books that do not add up | | Stop both directions first, then investigate |
+
+## When everything is gone
+
+A depositor whose deposit is never credited takes it back with their own key
+after 4,320 blocks (about 30 days), without any of the parts above. They need the
+recovery file that the transfer page saves and the key of their return address:
+
+```sh
+cd examples
+bun take-back.ts toketoke-recovery-<id>.txt --key toketoke-rescue-key.txt --to tb1q...          # shows the transaction
+bun take-back.ts toketoke-recovery-<id>.txt --key toketoke-rescue-key.txt --to tb1q... --send   # sends it
+```
+
+The key is read from a file and never leaves the machine.
