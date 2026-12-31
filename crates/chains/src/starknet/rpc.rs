@@ -6,7 +6,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use starknet_crypto::Felt;
 
-use crate::vault::{Error, Result};
+use crate::{
+    patience,
+    vault::{Error, Result},
+};
 
 /// The contract, or the transaction or what it ran, said no. Other codes are trouble of the server.
 const REFUSALS: [i64; 8] = [20, 21, 40, 41, 52, 53, 54, 55];
@@ -90,7 +93,7 @@ impl Rpc {
         params: Value,
     ) -> Result<std::result::Result<Value, Fault>> {
         let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-        let response = self.http.post(&self.url).json(&body).send().await;
+        let response = patience::send(|| self.http.post(&self.url).json(&body)).await;
         let mut answer: Value = response
             .and_then(reqwest::Response::error_for_status)
             .map_err(unreachable)?

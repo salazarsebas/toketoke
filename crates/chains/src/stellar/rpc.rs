@@ -70,17 +70,9 @@ impl Transport for Http {
             reason: crate::reason(e),
         };
         let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-        let mut tries = 0;
-        let response = loop {
-            let request = self.client.post(&self.url).json(&body);
-            let response = request.send().await.map_err(lost)?;
-            if !patience::is_busy(&response) || tries == patience::RETRIES {
-                break response;
-            }
-            tokio::time::sleep(patience::wait(tries, Some(&response))).await;
-            tries += 1;
-        };
+        let response = patience::send(|| self.client.post(&self.url).json(&body)).await;
         let mut reply: Value = response
+            .map_err(lost)?
             .error_for_status()
             .map_err(lost)?
             .json()

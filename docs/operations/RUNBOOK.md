@@ -63,11 +63,27 @@ The server turns a route on when the deployment file names it and both variables
 
 | Network | Server of the network | Key of our account there | It should hold at least |
 | --- | --- | --- | --- |
-| Ethereum | `ETH_RPC_URL` | `ETH_KEY` | 0.05 ETH |
+| Ethereum | `ETH_RPC_URL` | `ETH_KEY` | 0.02 ETH |
 | Solana | `SOL_RPC_URL` | `SOL_KEY` | 0.2 SOL |
 | Starknet | `STRK_RPC_URL` | `STRK_KEY` | 20 STRK |
 
 Each key is 32 bytes in hex. The account pays for `sweep` and `release`, and the deploy tool deploys the vault with it (`eth-relayer`, `sol-relayer`, `strk-relayer` among its keys). It has no rights on a vault, so another funded account can take its place: set the variable and restart the server. On Starknet an account is a contract. The deploy tool makes it once its address holds STRK, and a key whose account was never made pays for nothing.
+
+The account also pays for making the vault, once. Asked on 31 December 2026 without sending anything, Sepolia estimated 7.6 million gas, and Starknet Sepolia 30 STRK for the account, two classes and the vault. On Solana devnet the rent of the program is 0.11 SOL. An account with 0.05 ETH, 1 SOL or 100 STRK has enough for both.
+
+The node of `ETH_RPC_URL` has to keep the logs of the vault since it was made. At every start the server reads there who guards the vault, and it serves the route only once it could. Ten guardians that share one address send about 40 requests at the same moment for each transfer. Measured without a key on 31 December 2026:
+
+| Node | 40 requests at once | Logs of old blocks |
+| --- | --- | --- |
+| `https://rpc.sepolia.ethpandaops.io` | All answered | There, also 3,000,000 blocks back |
+| `https://ethereum-sepolia-rpc.publicnode.com` | All answered | Often missing from 40,000 blocks back. Good for guardians, who read none |
+| `https://sepolia.drpc.org` | All answered | At most 100 blocks in one request. Good for guardians |
+| `https://api.devnet.solana.com` | All answered | Not needed |
+| `https://rpc.magicblock.app/devnet` | All answered | Not needed |
+| `https://starknet-sepolia-rpc.publicnode.com` | All answered | There, also 3,000,000 blocks back |
+| `https://starknet-sepolia.drpc.org` | All answered | There, also 3,000,000 blocks back |
+
+Of other free nodes for Solana devnet, `tatum.io` stops at five requests a minute and `onfinality.io` answered 3 of 40. An operator who takes part for real belongs on a node of their own.
 
 To stop a direction of a route, a watcher calls `stop_credits` or `stop_withdrawals` on that gateway, as below for the bridge, with the gateway's id from `deployments/`. The council ends it with `resume_credits` or `resume_withdrawals`. A stop does not reach the vault.
 

@@ -26,8 +26,8 @@ const WEI_PER_UNIT: u128 = 100_000_000_000;
 const LOG_SPAN: u64 = 1_000;
 /// Such requests in one pass over the deposits.
 const LOG_CALLS: u32 = 5;
-/// Balances in one batch.
-const BATCH: usize = 100;
+/// Balances in one batch. Public servers stop at 25, or count each one against their limit.
+const BATCH: usize = 20;
 /// What we pay the block's builder for each unit of gas, in wei.
 const TIP: u128 = 100_000_000;
 /// The most we pay for a unit of gas, in wei. While the network asks more, we wait.
@@ -39,8 +39,8 @@ const RELEASE_GAS: u64 = 400_000;
 /// The vault passes on all the gas it has. Of `RELEASE_GAS`, less the margin of `prepare` and the work of the release
 /// itself, about this much is left for the recipient.
 const RECIPIENT_GAS: u64 = 200_000;
-/// What the account should have, in millionths of an Ether.
-const FUNDS: u64 = 50_000;
+/// What the account should have, in millionths of an Ether: two releases at the highest fee, and some more.
+const FUNDS: u64 = 20_000;
 
 const DEPOSIT: &str = "Deposit(uint256,bytes32,uint256)";
 const GUARDIANS: &str = "Guardians(address[],uint256,address[],uint256)";

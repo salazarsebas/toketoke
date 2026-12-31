@@ -19,11 +19,12 @@ interface Route {
   contracts: { gateway: string };
 }
 
-// For each network beside Bitcoin two servers, run by different people. The guardians compare them, and the server
-// uses the first. A vault is served as soon as the deployment names it.
+// For each network beside Bitcoin two servers, run by different people, that answer ten guardians at once without a
+// key. The guardians compare them, and the server uses the first, which on Ethereum has to keep the logs of the vault
+// since it was made. A vault is served as soon as the deployment names it.
 const NODES = {
-  ETH: ["https://ethereum-sepolia-rpc.publicnode.com", "https://sepolia.drpc.org"],
-  SOL: ["https://api.devnet.solana.com", "https://solana-devnet.gateway.tatum.io"],
+  ETH: ["https://rpc.sepolia.ethpandaops.io", "https://ethereum-sepolia-rpc.publicnode.com"],
+  SOL: ["https://api.devnet.solana.com", "https://rpc.magicblock.app/devnet"],
   STRK: ["https://starknet-sepolia-rpc.publicnode.com", "https://starknet-sepolia.drpc.org"],
 };
 const routes = (deployment as { routes?: Route[] }).routes ?? [];
