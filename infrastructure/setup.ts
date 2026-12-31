@@ -15,6 +15,13 @@ const TESTNET_RPC = [
   "https://soroban-rpc.testnet.stellar.gateway.fm",
 ];
 
+/** The nodes of the lab for the vaults on other networks, by symbol. */
+const LAB_NODES = {
+  ETH: "http://ethereum:8545",
+  SOL: "http://solana:8899",
+  STRK: "http://starknet:5050",
+};
+
 const mode = process.env.MODE!;
 const lab = mode === "lab";
 const state = "/state";
@@ -29,6 +36,18 @@ interface Deployment {
   contracts: { bridge: string };
   vaults: string[];
   fee_wallet_public_key: string;
+  routes?: Route[];
+}
+/** An entry of `routes`, as far as the settings need it. */
+interface Route {
+  asset: string;
+  symbol: string;
+  kind: string;
+  network: string;
+  vault: string;
+  coin: string;
+  start: number;
+  contracts: { gateway: string };
 }
 const read = <T>(path: string) => JSON.parse(readFileSync(path, "utf8")) as T;
 const write = (path: string, text: string) =>
@@ -80,6 +99,60 @@ async function prepareChain() {
   }
 }
 
+async function node(url: string, method: string, params: unknown = []) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  const body = (await response.json()) as {
+    result: unknown;
+    error?: { message: string };
+  };
+  if (body.error) throw new Error(`${method}: ${body.error.message}`);
+  return body.result;
+}
+
+async function prepareNodes() {
+  const probes = {
+    ETH: "eth_blockNumber",
+    SOL: "getSlot",
+    STRK: "starknet_blockNumber",
+  };
+  for (const [symbol, url] of Object.entries(LAB_NODES)) {
+    for (let tries = 0; ; tries++) {
+      try {
+        await node(url, probes[symbol as keyof typeof probes]);
+        break;
+      } catch (error) {
+        if (tries > 60) throw error;
+        await Bun.sleep(1000);
+      }
+    }
+    process.env[`${symbol}_RPC_URL`] = url;
+  }
+  await loadProgram(LAB_NODES.SOL);
+}
+
+/** Our Solana program at its own address, which no key of ours could deploy it to. */
+async function loadProgram(url: string) {
+  const id = readFileSync("/repo/vaults/solana/program-id.txt", "utf8").trim();
+  const account = (await node(url, "getAccountInfo", [
+    id,
+    { encoding: "base64", dataSlice: { offset: 0, length: 0 } },
+  ])) as { value: unknown };
+  if (account.value) return;
+  await node(url, "surfnet_setAccount", [
+    id,
+    {
+      lamports: 10_000_000_000,
+      data: readFileSync("/repo/vaults/solana/vault.so").toString("hex"),
+      owner: "BPFLoader2111111111111111111111111111111111",
+      executable: true,
+    },
+  ]);
+}
+
 /**
  * The deployment keeps a note of what is done, so it can simply run again when
  * the public testnet turns a transaction away.
@@ -128,6 +201,7 @@ async function fundFeeWallet(publicKey: string) {
 
 if (lab) {
   await prepareChain();
+  await prepareNodes();
   await deploy();
 }
 if (!existsSync(deploymentFile))
@@ -135,6 +209,35 @@ if (!existsSync(deploymentFile))
 const deployment = read<Deployment>(deploymentFile);
 const { rpc, passphrase } = deployment.stellar;
 const bridge = deployment.contracts.bridge;
+
+// The vaults on other networks whose node this machine knows.
+const routes = (deployment.routes ?? []).filter(
+  (route) => process.env[`${route.symbol}_RPC_URL`],
+);
+const routeSettings = routes.flatMap(({ asset, symbol }) => [
+  `${symbol}_RPC_URL=${process.env[`${symbol}_RPC_URL`]}`,
+  `${symbol}_KEY=${read<{ key: string }>(`${keys}/${asset}-relayer.json`).key}`,
+]);
+const guardianRoutes = routes.map((route) => {
+  const url = process.env[`${route.symbol}_RPC_URL`]!;
+  // A second name of the one node in the lab.
+  const second = lab
+    ? url.replace(/:(\d+)$/, "2:$1")
+    : process.env[`${route.symbol}_RPC_URL_2`];
+  if (!second)
+    throw new Error(
+      `the guardians read two nodes: set ${route.symbol}_RPC_URL_2`,
+    );
+  return {
+    kind: route.kind,
+    gateway: route.contracts.gateway,
+    network: route.network,
+    vault: route.vault,
+    coin: route.coin,
+    start: route.start,
+    rpc: [url, second],
+  };
+});
 
 write(
   `${state}/server.env`,
@@ -146,6 +249,7 @@ write(
     `BRIDGE_CONTRACT=${bridge}`,
     `RELAYER_SECRET=${read<{ stellar_secret: string }>(`${keys}/relayer.json`).stellar_secret}`,
     `FEE_WALLET_SECRET=${read<{ bitcoin_key: string }>(`${keys}/fee-wallet.json`).bitcoin_key}`,
+    ...routeSettings,
     "",
   ].join("\n"),
 );
@@ -167,6 +271,7 @@ for (const group of ["operators", "cosigners"]) {
         ],
     ...(lab && { bitcoin_genesis: REGTEST_GENESIS }),
     state_dir: "/state/journals",
+    ...(guardianRoutes.length && { routes: guardianRoutes }),
   };
   write(
     `${state}/${group}/config.json`,

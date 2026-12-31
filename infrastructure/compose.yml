@@ -1,13 +1,14 @@
 # The whole bridge on one machine. Start it with infrastructure/up.sh, which
 # makes the keys and writes the settings that are read here.
 #
-# lab:     Bitcoin is a private regtest node with its own miner, Stellar is the
+# lab:     Bitcoin, Ethereum, Solana and Starknet are private nodes, Stellar is the
 #          public testnet, and the keys are made for this machine and worth nothing.
 # testnet: Bitcoin signet through public explorers, with the keys of an
 #          existing deployment.
 
 x-image: &image
-  image: toketoke-${MODE:?run infrastructure/up.sh}
+  # Named after the project, so that a second lab does not replace the image of the first.
+  image: ${COMPOSE_PROJECT_NAME}
   # The guardian and the server run from one image.
   build:
     context: ..
@@ -140,6 +141,66 @@ services:
       RPC_PASSWORD: ${RPC_PASSWORD}
     depends_on: [bitcoind]
 
+  ethereum:
+    profiles: [lab]
+    image: ghcr.io/foundry-rs/foundry:v1.5.1@sha256:3a70bfa9bd2c732a767bb60d12c8770b40e8f9b6cca28efc4b12b1be81c7f28e
+    restart: unless-stopped
+    # A new volume belongs to root.
+    user: "0:0"
+    entrypoint: [anvil]
+    # One slot in an epoch makes a block final two blocks later.
+    command: >-
+      --host 0.0.0.0 --block-time 2 --slots-in-an-epoch 1
+      --state /data/state.json --state-interval 10
+    volumes:
+      - ethereum:/data
+    networks:
+      default:
+        aliases: [ethereum, ethereum2]
+
+  solana:
+    profiles: [lab]
+    image: surfpool/surfpool:1.12.0@sha256:f0df832e66012af3a9343a723444f3a47abe58bbe68cb2f8c49ae3dec6dc94ec
+    restart: unless-stopped
+    # The genesis hash names the chain. Without one it is another at every start.
+    command: >-
+      start --offline --no-tui --no-studio --no-deploy --host 0.0.0.0 --log-level warn
+      --log-path /tmp --db /data/surfnet.sqlite --genesis-hash 4wsDmbYn5261jwX8NQeyNsA1D3RfK1brYE1oXTmLQXNf
+    volumes:
+      - solana:/data
+    networks:
+      default:
+        aliases: [solana, solana2]
+
+  starknet:
+    profiles: [lab]
+    image: shardlabs/starknet-devnet-rs:0.12.0@sha256:6f1c521b5a9cc313959b0e4f92b49a8af186a108d608fdcdc88186eaf8f520a0
+    restart: unless-stopped
+    user: "0:0"
+    command: [--seed, "1", --dump-on, exit, --dump-path, /data/dump.json]
+    stop_signal: SIGINT
+    volumes:
+      - starknet:/data
+    # Devnet writes its state when it is stopped. This also writes it while it runs,
+    # for a machine that is switched off.
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -qO-
+        - '--header=content-type: application/json'
+        - '--post-data={"jsonrpc":"2.0","id":1,"method":"devnet_dump"}'
+        - http://127.0.0.1:5050
+      interval: 30s
+      start_period: 30s
+      start_interval: 2s
+    networks:
+      default:
+        aliases: [starknet, starknet2]
+
 volumes:
   postgres:
   bitcoin:
+  ethereum:
+  solana:
+  starknet:

@@ -7,8 +7,8 @@ How to run the testnet release, and what to do when part of it fails.
 | Part | What it does | Keys it holds |
 | --- | --- | --- |
 | Contracts on Stellar testnet | Hold every rule. Nobody can upgrade or pause them as a whole | none |
-| `server` | API, website, worker that relays headers and sends transactions | relayer account and a small Bitcoin fee wallet |
-| `guardians` | Seven operators and three co-signers that check both chains and sign | vault and attestation keys |
+| `server` | API, website, worker that relays headers and sends transactions | relayer account, a small Bitcoin fee wallet, and an account on each network it has a route to |
+| `guardians` | Seven operators and three co-signers that check both chains and sign | vault, attestation and message keys |
 | PostgreSQL | Jobs, transfers, collected signatures | none |
 
 On the test network one party runs all of them.
@@ -18,7 +18,7 @@ On the test network one party runs all of them.
 Docker with Compose and Buildx is enough. Stellar testnet has to be reachable.
 
 ```sh
-infrastructure/up.sh            # own Bitcoin node, new throwaway keys, new deployment
+infrastructure/up.sh            # own node of each network, new throwaway keys, new deployment
 infrastructure/up.sh testnet    # signet, keys and contracts of deployments/testnet.json
 infrastructure/up.sh down lab   # stop, keep keys and data
 infrastructure/up.sh reset      # delete the lab
@@ -34,7 +34,46 @@ schema changed. The testnet keys stay in
 contracts and the image, which took seven to ten minutes on an ARM Mac. Later
 starts take seconds.
 
+The lab has a node of Bitcoin, Ethereum (anvil), Solana (surfpool) and Starknet
+(devnet), and a vault on each. Pay a deposit address, or give a user of the lab
+coins, with
+
+```sh
+infrastructure/pay.sh ADDRESS AMOUNT [bitcoin|ethereum|solana|starknet]
+```
+
+Every node keeps its state in a volume, so `down` and `up.sh` continue where the
+lab stopped. Devnet writes its state when it is stopped and every 30 seconds in
+between: after a machine that was switched off, its last half minute is lost. If
+the volume of one node is lost, start again with `reset`.
+
+On signet, a vault of the deployment file is served when `<SYMBOL>_RPC_URL` and
+`<SYMBOL>_RPC_URL_2` (`ETH`, `SOL`, `STRK`) name two nodes of its network.
+
+`TOKETOKE_STATE`, `TOKETOKE_PROJECT` and `PORT` run a second lab next to the
+first.
+
 Logs: `docker compose -p toketoke-lab logs -f server operators cosigners`.
+
+## Routes to Ethereum, Solana and Starknet
+
+The whole-system test passed for all three networks in both directions on 31 December 2026, with local nodes of Ethereum, Solana and Starknet and the contracts on the public Stellar testnet. The lab of `infrastructure/up.sh` runs a node of each.
+
+The server turns a route on when the deployment file names it and both variables are set. The guardians need the route in their settings, see [their README](../../crates/guardian/README.md#run-it).
+
+| Network | Server of the network | Key of our account there | It should hold at least |
+| --- | --- | --- | --- |
+| Ethereum | `ETH_RPC_URL` | `ETH_KEY` | 0.05 ETH |
+| Solana | `SOL_RPC_URL` | `SOL_KEY` | 0.2 SOL |
+| Starknet | `STRK_RPC_URL` | `STRK_KEY` | 20 STRK |
+
+Each key is 32 bytes in hex. The account pays for `sweep` and `release`, and the deploy tool deploys the vault with it (`eth-relayer`, `sol-relayer`, `strk-relayer` among its keys). It has no rights on a vault, so another funded account can take its place: set the variable and restart the server. On Starknet an account is a contract. The deploy tool makes it once its address holds STRK, and a key whose account was never made pays for nothing.
+
+To stop a direction of a route, a watcher calls `stop_credits` or `stop_withdrawals` on that gateway, as below for the bridge, with the gateway's id from `deployments/`. The council ends it with `resume_credits` or `resume_withdrawals`. A stop does not reach the vault.
+
+If a watcher key of a gateway leaks, the council signs `gateway.appoint` with the new list of watchers, the ones who stay included, as for the bridge below (`-- appoint --watchers '["G...", "G...", ...]'`, without `--relayer`).
+
+We limit the fees we pay: 20 gwei per gas on Ethereum and 10 STRK for one transaction on Starknet. While a network asks more, sweeps and releases wait.
 
 ## Deploy
 
@@ -149,6 +188,10 @@ another relayer at once. A leaked fee wallet key costs the wallet's balance.
 | Fewer than 5 operators or 2 co-signers | Deposits stay in `attesting`, withdrawals in `signing` | Restart the guardians, read their log: every refusal says why |
 | A payout stays in `signing`, and guardians log that it is "more than this operator signs at once" | That withdrawal waits | A single payout is above what a guardian signs in one period. If it is a real one, each signer raises `policy.max_window_sats` in its settings, restarts, and sets it back once the payout is signed |
 | A guardian lost its journal | Nothing at once. It may sign again what it signed before | Do not start it with an empty journal unless you know what it signed |
+| `/v1/status` says `fee_account_low` | Both directions of that asset are `unavailable` | Fund the server's account on that network, see the table above. The log names it. What waits goes on by itself |
+| `/v1/status` says `chain_unread` | Both directions of that asset are `unavailable` | The server could not read that network or the route's contracts for a while. Check `<ASSET>_RPC_URL` and the log, then `STELLAR_RPC_URL`. It catches up by itself |
+| A withdrawal is `on_hold` with `vault_refused` | The tokens are burned and the coins have not arrived | The vault does not take the release yet, and it is tried again. Usually the amount is above what the bucket holds now: wait, it refills. A withdrawal made at the gateway directly can also name a recipient that cannot take the coins, which the API would have refused. Otherwise the account or network has a fault: read the server's log. The signatures stay valid |
+| Guardians' keys of a vault leaked | | Stop both directions of the gateway. A vault has no stop and its keys cannot be changed: if both groups are affected, its coins cannot be protected. Deploy anew |
 | Signet or testnet reset | Everything stops | New deployment |
 | Suspected theft, or books that do not add up | | Stop both directions first, then investigate |
 
