@@ -4,7 +4,7 @@ The real programs run here: server, ten guardians, database and contracts, on a 
 
 | File | What happens to the bridge |
 | --- | --- |
-| [`e2e/good-paths`](e2e/good-paths.test.ts) | Nothing: a deposit and a withdrawal. CI runs it for every change to the code |
+| [`e2e/good-paths`](e2e/good-paths.test.ts) | Nothing: a deposit and a withdrawal, while [`count-reserve.ts`](../examples/count-reserve.ts) counts the reserve from outside every few seconds. Then a server that lies about where the coins are. CI runs it for every change to the code |
 | [`adversarial/money`](adversarial/money.test.ts) | Too few operators, a credit sent again or altered, a recipient without a trustline, a deposit that is too small, the server killed at every step, the database gone, a deposit that a reorganization erased, a cancellation right after the request |
 | [`adversarial/chains`](adversarial/chains.test.ts) | Guardians that restart in the middle of a payout, two deposits to one address, a source that lies or is down, a deposit that leaves the chain after it was attested |
 | [`adversarial/stops`](adversarial/stops.test.ts) | One watcher stops a direction: what the API says, what stays open, how the council resumes |
