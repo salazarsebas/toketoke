@@ -67,6 +67,11 @@ solana program deploy --final --url <cluster> \
   --program-id ~/.config/toketoke/solana/program.json vault.so
 ```
 
+Clusters take new programs only in the format SBPFv3, since
+[SIMD-0500](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0500-disable-deployment-of-sbpf-v0-v1-v2.md),
+so `test.sh` builds with `--arch v3`. That takes `cargo-build-sbf` 4.2 and `solana` 4.0 or newer. Older ones know a
+draft of the format and refuse the file.
+
 Use a program address on one cluster only, and make a new keypair for the next one. A vault's address depends on the
 program and its settings, and what guardians sign names the vault: the same vault on a second cluster would accept the
 signatures of the first.
@@ -81,13 +86,14 @@ and fees on a local validator of solana 3.1.15. The caller pays the rent and it 
 
 | Call | Compute units | Rent in lamports | Fee in lamports |
 | --- | --- | --- | --- |
-| sweep | 13 470 | 1 398 960 (record) | 5 000 and 600 for priority |
-| release, 5 + 2 signatures | 187 818 | 890 880 (paid mark) | 5 000 and 4 000 for priority |
+| sweep | 13 264 | 1 398 960 (record) | 5 000 and 600 for priority |
+| release, 5 + 2 signatures | 187 354 | 890 880 (paid mark) | 5 000 and 4 000 for priority |
 
 ## Testing
 
 `./test.sh` does everything: format, lints, a fresh build, the program's tests against it, and the client against a
-`solana-test-validator` that the test starts and stops.
+`solana-test-validator` that the test starts and stops. There it also deploys the program as above, because a program
+that a validator starts with is not held to the rules for new ones.
 
 **`vault.so` is what this source gives on Linux x86-64**, and there the test compares every byte. Solana's tools bring
 a compiled standard library that differs a little between systems, so a Mac makes a program that does the same and
