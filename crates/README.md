@@ -32,7 +32,7 @@ A change of the first kind also needs new contracts, because the deployed ones c
 
 ## Publication
 
-[`toketoke-bitcoin`](https://crates.io/crates/toketoke-bitcoin) and [`toketoke-attestation`](https://crates.io/crates/toketoke-attestation) are on crates.io, because they stand alone and are of use to others. The other crates belong to this system, and `publish = false` prevents that they get there by accident.
+[`toketoke-bitcoin`](bitcoin) and [`toketoke-attestation`](attestation) are made for crates.io, because they stand alone and are of use to others. Neither is published yet. The other crates belong to this system, and `publish = false` prevents that they get there by accident.
 
 A release needs no key, only a tag. [`release.yml`](../.github/workflows/release.yml) checks it and sends the crate, and crates.io trusts exactly that file in this repository, for tags of releases:
 

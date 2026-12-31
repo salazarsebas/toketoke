@@ -19,6 +19,18 @@ Bitcoin signet and Stellar testnet, both directions: contracts, guardians, serve
 | A script for changing signer or vault keys | The contracts allow it, operators would do it by hand |
 | Webhooks | Integrators have to poll |
 
+## The routes of Ethereum, Solana and Starknet
+
+They exist, the website offers them, and the whole-system test passed for them with local nodes of the three networks and Stellar testnet.
+
+| Missing | Why it matters |
+| --- | --- |
+| A deployment on Ethereum Sepolia, Solana devnet and Starknet Sepolia | Until then nobody else can try or check them |
+| Changing the guardian keys of a vault | A leaked or lost key stays one of its keys for good |
+| A way back | A deposit that is never credited stays in the vault, and so does everything if the guardians are gone |
+| Stellar checking those chains | Today it believes signatures. A light client, or a proof, would replace that trust |
+| Tokens other than the native coins | Only Ether, SOL and STRK move |
+
 ## Before anybody talks about mainnet
 
 All of these:

@@ -1,6 +1,10 @@
 # Architecture
 
-toketoke connects Bitcoin signet and Stellar testnet. You send signet bitcoin to an address and receive tkBTC, a token on Stellar. You give tkBTC back and receive signet bitcoin. Both are test coins without value.
+toketoke connects test networks with Stellar testnet. You send signet bitcoin to an address and receive tkBTC, a token on Stellar. You give tkBTC back and receive signet bitcoin. Ether, SOL and STRK work the same way as tkETH, tkSOL and tkSTRK. All of them are test coins without value.
+
+Bitcoin and the other three are not alike underneath. For Bitcoin a contract on Stellar checks the other chain itself. For Ethereum, Solana and Starknet it cannot: it believes 5 of 7 operators and 2 of 3 co-signers.
+
+**Where the new routes have run.** The whole-system test passed for all three networks in both directions on 31 December 2026, with local nodes of Ethereum, Solana and Starknet and the contracts on the public Stellar testnet. Nothing of them is on Ethereum Sepolia, Solana devnet or Starknet Sepolia yet. The pictures name those networks because they are what a deployment is meant for. The website, the API and the TypeScript SDK offer all four assets, and the lab (`infrastructure/up.sh`) runs a node of each network.
 
 This page is the way in. The details are in:
 
@@ -15,32 +19,10 @@ This page is the way in. The details are in:
 
 ## The parts
 
-```mermaid
-flowchart LR
-  subgraph B["Bitcoin signet"]
-    D["deposit address"]
-    V["vault address"]
-  end
-  subgraph S["Stellar testnet contracts"]
-    C["bitcoin-client"]
-    R["guardian-registry"]
-    X["bridge"]
-    I["issuer"]
-    T["tkBTC"]
-  end
-  subgraph O["Off chain"]
-    G["guardians: 7 operators, 3 co-signers"]
-    W["server and website"]
-  end
-  D -- "inclusion proof" --> X
-  X --> C
-  X --> R
-  X --> I --> T
-  X -- "records the payout" --> V
-  G -- "sign" --> X
-  G -- "sign" --> V
-  W -- "carries messages" --> X
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/overview-dark.svg">
+  <img src="docs/diagrams/overview.svg" alt="The whole system. Coins are locked on four test networks: at a vault address on Bitcoin signet and in one vault each on Ethereum, Solana and Starknet. 7 operators, of whom 5 sign, and 3 co-signers, of whom 2 sign, sign for every network. On Stellar testnet the bridge (Bitcoin, with bitcoin-client) and three gateways check signatures with guardian-registry and have an issuer each create tkBTC, tkETH, tkSOL and tkSTRK. The server carries messages and holds no reserve key.">
+</picture>
 
 | Part | What it does |
 | --- | --- |
@@ -54,17 +36,48 @@ flowchart LR
 
 No contract can be upgraded and there is no administrator. A new version is a new deployment.
 
+## The parts for Ethereum, Solana and Starknet
+
+| Part | What it does |
+| --- | --- |
+| Vault, one per network | Holds the coins: [a contract on Ethereum](vaults/ethereum/README.md), [a program on Solana](vaults/solana/README.md), [a contract on Starknet](vaults/starknet/README.md). No owner, no upgrade, no pause. Its guardians and limits are fixed when it is made |
+| `gateway`, one per vault | A Stellar contract. `credit` creates tokens for a deposit that both groups attest. `withdraw` burns them and records what the vault has to pay |
+| `issuer`, one per token | The same contract as for tkBTC, with the gateway as its bridge |
+| `guardian-registry`, two | The operators' registry is the one the bridge uses. A second one holds the co-signers' keys, so that every gateway can ask for two quorums |
+| Message keys | Each operator and co-signer has a secp256k1 key that signs releases. The vaults know these keys and cannot be told new ones |
+| `crates/chains` | What server and guardians know of a vault: deposits, releases and whether something is final |
+
+**The deposit address needs no wallet.** It follows from the vault and 32 bytes that stand for the Stellar network, the gateway, your account and a number. The SDK computes it again from your own account and compares. Any wallet or exchange of that network can pay it. Coins sent there can only move into the vault, under those 32 bytes.
+
+**Anybody can do the two calls on the other network.** `sweep` moves what waits at a deposit address into the vault and records a deposit. `release` pays a withdrawal when it is given the signatures of both groups. Our server makes both calls and pays for them.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/into-stellar-dark.svg">
+  <img src="docs/diagrams/into-stellar.svg" alt="Sequence into Stellar. You ask for a deposit address and compute it again. You pay it from any wallet. The server, or anybody, calls sweep and the vault records a deposit. Guardians read it when it is final, and 5 of 7 operators and 2 of 3 co-signers sign. The gateway checks both groups, and the issuer creates the tokens once.">
+</picture>
+
+Both directions, step by step, are in [cross-chain flows](docs/architecture/CROSS_CHAIN_FLOWS.md).
+
 ## Three rules
+
+For Bitcoin:
 
 1. Bitcoin enters when a contract on Stellar has seen a proof of the payment **and** 5 of 7 operators have confirmed it.
 2. Bitcoin leaves through a transaction that Stellar has recorded first, signed by 5 of 7 operators **and** 2 of 3 co-signers.
 3. What is held and what was issued can be computed from both chains, without asking us.
 
+For Ethereum, Solana and Starknet:
+
+1. Tokens are created when 5 of 7 operators **and** 2 of 3 co-signers attest a deposit, once per deposit.
+2. A vault pays when 5 of 7 operators **and** 2 of 3 co-signers sign, once per withdrawal, and no faster than its limit.
+3. What a vault holds and what was issued can be read from both chains.
+
 ## The repository
 
 | Folder | Content |
 | --- | --- |
-| `contracts/` | The four Stellar contracts |
+| `contracts/` | The five Stellar contracts |
+| `vaults/` | The vaults on Ethereum, Solana and Starknet |
 | [`crates/`](crates/README.md) | Rust libraries for Bitcoin proofs and scripts, attestations, chain access, and the guardian program |
 | `apps/server/`, `apps/web/` | Server and website |
 | `infrastructure/`, `tools/deploy/`, `tests/` | Running, deploying and testing the whole system |

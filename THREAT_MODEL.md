@@ -6,6 +6,13 @@ This is a testnet release. The coins have no value, one party runs every signer,
 
 Five of seven operators and two of three co-signers release the reserve together. **If both groups are compromised, it can be stolen.** If they disappear, a third group can return it after about six months. No single key can close the way out.
 
+That is Bitcoin. **The routes of Ethereum, Solana and Starknet trust the two groups for more**, and have no way back if they disappear: see [below](#ethereum-solana-and-starknet). The whole-system test passed for all three networks in both directions on 31 December 2026, with local nodes of Ethereum, Solana and Starknet and the contracts on the public Stellar testnet. They are on no public test network of their own.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/who-can-do-what-dark.svg">
+  <img src="docs/diagrams/who-can-do-what.svg" alt="Who can do what. Only both groups together can take coins from a vault: from the Bitcoin vault all of it, from the other vaults no faster than their limit. Only both together can create unbacked tkETH, tkSOL or tkSTRK. A group can stop either direction by not signing, one watcher can stop for a while, nobody can change a contract or a fee, and the server can show a wrong address to somebody who does not check it.">
+</picture>
+
 ## What you have to trust
 
 1. That not both groups are compromised. Today they are one party, so you have to trust that party.
@@ -16,6 +23,8 @@ Five of seven operators and two of three co-signers release the reserve together
 6. That the website shows the truth, unless you check the address and the transaction yourself.
 
 ## Case by case
+
+This table is about Bitcoin.
 
 "Council" means the Stellar account that needs 5 of the 7 operators. The co-signer council needs 2 of the 3 co-signers. A "watcher" is one of the ten operator and co-signer accounts that can stop the bridge.
 
@@ -46,7 +55,38 @@ Five of seven operators and two of three co-signers release the reserve together
 | Too many requests | Reads, writes and wrong signatures are limited per address. A large attack from many addresses can still make the server slow or unreachable |
 | Draining fast | Release limit, 6 hour delay from 1 BTC, stops, and the guardians' own limits. A thief with enough vault keys ignores the contract |
 | A theft by the signers | Not prevented. Anybody can `report` the spend, which closes the bridge until both councils name new holders |
-| 2 hostile recovery holders | They can spend coins that have not moved for 26,280 blocks, and after 7 days without any attestation replace the operators' attestation keys |
+| 2 hostile recovery holders | They can spend coins that have not moved for 26,280 blocks, and after 7 days without any attestation replace the operators' attestation keys, never those of the co-signers |
+
+## Ethereum, Solana and Starknet
+
+### What is weaker than on Bitcoin
+
+- **Stellar cannot check these chains.** A gateway believes 5 of 7 operators and 2 of 3 co-signers. There is no proof and no light client behind a deposit.
+- **Both groups together can create tokens or take coins**, without any deposit or withdrawal behind it. The limit is a bucket that refills, in the test settings 1 ETH, 50 SOL or 100,000 STRK at once, and ten times that a day. One honest transfer takes at most a quarter of that, but thieves are not bound to make honest transfers. The issuer of a token also stops at 100, 5,000 or 10,000,000 in total. A vault has no total: thieves can go on until it is empty.
+- **A vault has no pause and no way to change its keys.** A stop on a gateway does not reach it. A key that leaked stays one of the vault's keys for good. The answer to it is a new deployment, while the other keys are still enough.
+- **There is no automatic way back.** A deposit that is never credited stays in the vault, for example because the Stellar account is never created. If the guardians are gone, nobody can release anything: there are no recovery holders for a vault.
+- **Two lost co-signers cannot be replaced.** Only two of the same three can name new keys in their registry. Without them nothing is credited or released on these routes any more.
+- **Starknet is only as final as its sequencers.** A transaction counts at `ACCEPTED_ON_L2` in a closed block (`WANTED` in [`starknet.rs`](crates/chains/src/starknet.rs)). Until Ethereum has the block, hours later, they could still undo it, after the tokens were created.
+- **A recipient that refuses coins.** On Ethereum, a contract that does not take Ether, or needs more gas than our server gives, is not paid by it, and the tokens are already burned. The signatures stay valid, so it can be paid once it takes them. The API refuses such a recipient before anything is burned (`recipient_cannot_receive`). Whoever calls the gateway directly has no such help.
+- **Coins below the minimum wait** at the deposit address. They move when more arrives and the sum reaches the minimum.
+- **Ethereum deposit addresses use `SELFDESTRUCT`** in the transaction that creates the contract. Ethereum still allows that there and discourages the opcode. If it stopped working, coins could not leave a deposit address, and another vault would have to be in use before.
+- **STRK is a token that its own governance can upgrade.**
+
+### What an attacker can do
+
+| With | What they can do | What stops it | What remains |
+| --- | --- | --- | --- |
+| One group (5 operators, or 2 co-signers) | Refuse to sign, so nothing is credited or released. The operators, as the council, can also keep naming new watchers and have each of them stop the gateway | Gateways and vaults need both quorums | Both directions wait. There is no other way out |
+| Both groups | Create tokens and release coins | The buckets and, for tokens, the total. Stops do not stop a vault | Everything in the vault, at the speed of the limit |
+| 2 recovery holders | After 7 days without any attestation, replace the operators' attestation keys | Every gateway also asks the co-signers, and their registry answers to their own council, not to the recovery holders | They create nothing alone. With 2 co-signers they could create tokens. They cannot touch a vault |
+| The key of one watcher | Stop credits of a gateway, or its withdrawals for 24 hours | The council (5 of 7) resumes, and takes the key out with `gateway.appoint` | Stops until the council has acted |
+| One RPC server, of Stellar or of another network | Show one guardian something false | Every check is made with two pairs of sources that have to agree | That guardian does not sign while they disagree |
+| Both servers of a network | Show a guardian a deposit that does not exist | The limit per deposit and per day of each guardian's key, and the issuer's limits | Tokens without coins, up to those limits |
+| Both Stellar servers | Show a guardian a withdrawal nobody made | The limit per payout and per day of each key, and the vault's bucket | Coins paid from the vault, up to those limits |
+| Our server | Hold back messages, show wrong status or a wrong deposit address | It holds no key of a guardian, and guardians check what it names. The SDK computes each address again | Somebody who does not compute the address can be sent to a wrong one |
+| Our account on another network | Spend what that account holds | It has no rights on a vault: anybody may call `sweep` and `release` | The account's balance, and waiting until it is funded again |
+
+If our server disappears, nobody's coins are lost. Anybody can call `sweep`, `credit` and `release`, but collecting the signatures needs a server, and anybody can run one.
 
 ## Also not covered
 
