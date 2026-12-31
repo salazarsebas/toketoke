@@ -6,10 +6,10 @@ cd "$(dirname "$0")"
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 
-# Into an empty folder, so that nothing old is part of the program.
+# Into an empty folder, so that nothing old is part of the program. Clusters take no older format than v3.
 fresh=$(mktemp -d)
 trap 'rm -rf "$fresh"' EXIT
-CARGO_TARGET_DIR="$fresh" cargo build-sbf --sbf-out-dir target/deploy
+CARGO_TARGET_DIR="$fresh" cargo build-sbf --arch v3 --sbf-out-dir target/deploy
 
 # The committed program is what this source builds on Linux x86-64. Solana's tools bring a compiled standard
 # library that is not the same on other systems, and so the program is not either.
