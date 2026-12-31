@@ -3,6 +3,11 @@
 The public API (`docs/api/openapi.yaml`), the guardian relay under `/relay/v1`, the worker that carries transfers
 from one chain to the other, and the files of the website, in one program.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../docs/diagrams/server-parts-dark.svg">
+  <img src="../../docs/diagrams/server-parts.svg" alt="Website, API and relay answer browsers, other programs and guardians. The worker reads and writes the five networks. They talk through PostgreSQL alone.">
+</picture>
+
 ```sh
 cargo run -p toketoke-server
 ```
@@ -10,6 +15,16 @@ cargo run -p toketoke-server
 It needs PostgreSQL, Stellar RPC and either a signet Esplora or a Bitcoin node. It applies its migrations at start,
 answers `/healthz` while it runs and `/readyz` while the database answers, logs JSON to standard output and stops
 cleanly on SIGINT or SIGTERM. Several copies may run at once, and any of them may be killed at any moment.
+
+## What a transfer goes through
+
+The worker stores every state before anybody can see it. Nothing is called `completed` before the network at the other
+end has confirmed it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../docs/diagrams/transfer-states-dark.svg">
+  <img src="../../docs/diagrams/transfer-states.svg" alt="The states of a transfer, from waiting for a payment to completed, and the ones it can stop at.">
+</picture>
 
 ## Sending to Stellar
 
