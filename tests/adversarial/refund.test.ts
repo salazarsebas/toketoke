@@ -12,10 +12,9 @@ import { ripemd160 } from "@noble/hashes/legacy.js";
 import { Keypair, scValToNative } from "@stellar/stellar-sdk";
 
 import { takeBack } from "../../examples/take-back.ts";
-import { load } from "../../tools/deploy/src/wasm.ts";
 import { chain } from "../e2e/lib/fixture.ts";
 import { DATA, regtest } from "../e2e/lib/regtest.ts";
-import { deployLab } from "../e2e/lib/stack.ts";
+import { contracts, deployLab } from "../e2e/lib/stack.ts";
 
 const REFUND_AFTER = 4320;
 const SATS = 1_000_000n;
@@ -29,7 +28,7 @@ test("the refund branch opens after 4,320 blocks and not one earlier", async () 
 
   const key = Buffer.from(secp256k1.utils.randomSecretKey());
   const publicKey = Buffer.from(secp256k1.getPublicKey(key, true));
-  const wasm = load(process.env.E2E_WASM_DIR!);
+  const wasm = await contracts();
   const terms = {
     version: 0,
     to: Keypair.random().publicKey(),
