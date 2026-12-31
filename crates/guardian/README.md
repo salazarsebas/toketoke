@@ -19,7 +19,7 @@ used, and it has to be within 10 minutes of this machine's clock.
 5. The guardian reads the Bitcoin transaction itself and builds the deposit address from the terms. The output pays
    exactly that address.
 6. The amount is between 5,000 satoshis and 3 BTC.
-7. The deposit has 3 confirmations and is at most 1,008 blocks old.
+7. The deposit has 3 confirmations, or 100 if it is a block reward, and is at most 1,008 blocks old.
 8. The bridge has not credited or refused it, and it is unspent.
 9. This key is in the current guardian set and in that vault.
 10. The key never attested the same output with another recipient, amount or destination, and never signed a refund or a
@@ -41,7 +41,7 @@ A record is named by its txid. Everything about it is read from the bridge.
 6. No payment is above 3 BTC, a record pays no more than 6 BTC, and a payment of 1 BTC or more was requested at least 6
    hours ago.
 7. Every input is a coin the bridge reserved for this record, with the value and the script Bitcoin shows for it, and 3
-   confirmations.
+   confirmations, or 100 if it is a block reward.
 8. A refund returns one deposit, whole, to the key named in its address. Checks 5 and 6 do not apply to it.
 9. Every vault that the record spends from or pays to is one of the `vaults` in the settings, and nothing goes from a
    newer one to an older one.

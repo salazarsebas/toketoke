@@ -204,11 +204,9 @@ pub async fn facts<L: Ledger, B: btc::Chain>(
         });
     }
     let have = depth(bitcoin, &at.txid).await?;
-    if have < policy.confirmations {
-        return Err(Refusal::Unconfirmed {
-            have,
-            need: policy.confirmations,
-        });
+    let need = policy.needed(&tx);
+    if have < need {
+        return Err(Refusal::Unconfirmed { have, need });
     }
     if have > policy.fresh {
         return Err(Refusal::TooOld {
