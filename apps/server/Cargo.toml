@@ -1,0 +1,46 @@
+[package]
+name = "toketoke-server"
+description = "API, worker and website of the toketoke bridge"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# An in-memory stand-in for both chains, for tests and load tests. Never in a release build.
+fake = []
+
+[dependencies]
+anyhow = "1"
+async-trait = "0.1"
+bitcoin = "0.32"
+axum = "0.8"
+ed25519-dalek = "2.2"
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "migrate", "macros", "time", "uuid", "json"] }
+time = { version = "0.3", features = ["formatting", "parsing"] }
+stellar-strkey = "1"
+stellar-xdr = { version = "30.0.0", features = ["std", "base64"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync", "time", "net"] }
+toketoke-attestation = { path = "../../crates/attestation" }
+toketoke-bitcoin = { path = "../../crates/bitcoin", features = ["native"] }
+toketoke-chains = { path = "../../crates/chains" }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["compression-br", "compression-gzip", "fs"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+uuid = { version = "1", features = ["v7"] }
+
+[dev-dependencies]
+futures-util = "0.3"
+time = "0.3"
+jsonschema = { version = "0.30", default-features = false }
+serde_yaml_ng = "0.10"
+toketoke-server = { path = ".", features = ["fake"] }
+
+[lints]
+workspace = true
