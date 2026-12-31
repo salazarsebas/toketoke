@@ -36,10 +36,11 @@ let transfer = Transfer {
 let digest = transfer.digest();
 // What an ed25519 key signs: the same digest in the form of Stellar's SEP-53.
 let message = ed25519_message(&digest);
+assert_ne!(digest, message);
 
 // The same event always has the same key, whoever attests it and whenever.
-assert_eq!(transfer.source.key(), SourceEvent { network: bitcoin, emitter: [1; 32], id: [2; 32], index: 0 }.key());
-# assert_ne!(digest, message);
+let again = SourceEvent { network: bitcoin, emitter: [1; 32], id: [2; 32], index: 0 };
+assert_eq!(transfer.source.key(), again.key());
 ```
 
 The crate computes messages. It holds no keys, signs nothing and checks no signature.
