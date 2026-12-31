@@ -38,6 +38,22 @@ if (again.address !== made.address || again.start !== made.start) throw new Erro
 console.log(JSON.stringify({ vault: made.vault.toString("hex"), network: made.network.toString("hex"), start: made.start }));
 "#;
 
+/// Sends nearly all coins of our account to somebody else.
+const SPEND: &str = r#"
+import { Account, RpcProvider } from "starknet";
+import { starknet } from "./src/vaults/starknet.ts";
+const [nodeUrl, key, coin] = process.argv.slice(1);
+const provider = new RpcProvider({ nodeUrl });
+const address = starknet.account(key);
+const account = new Account({ provider, address, signer: `0x${key}`, cairoVersion: "1" });
+const [balance] = await provider.callContract({ contractAddress: coin, entrypoint: "balance_of", calldata: [address] });
+const transfer = (amount) => ({ contractAddress: coin, entrypoint: "transfer", calldata: ["0xabc", amount.toString(), "0"] });
+const { overall_fee } = await account.estimateInvokeFee(transfer(1n));
+const { transaction_hash } = await account.execute(transfer(BigInt(balance) - 2n * overall_fee));
+const receipt = await provider.waitForTransaction(transaction_hash, { retryInterval: 200 });
+if (!receipt.isSuccess()) throw new Error("the transfer failed");
+"#;
+
 /// Stopped when the test ends, however it ends.
 struct Devnet {
     process: Child,
@@ -166,6 +182,15 @@ fn deploy(url: &str, stellar: [u8; 32], gateway: [u8; 32]) -> Value {
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
+fn spend(url: &str) {
+    let done = Command::new("bun")
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/deploy"))
+        .args(["-e", SPEND, url, KEY, &format!("0x{STRK}")])
+        .status()
+        .unwrap();
+    assert!(done.success(), "the coins were not spent");
+}
+
 async fn apply(courier: &Starknet, call: &Call) -> String {
     let prepared = courier.prepare(call).await.unwrap();
     for _ in 0..50 {
@@ -275,4 +300,14 @@ async fn deposits_and_a_release() {
         other => panic!("a second release: {other:?}"),
     }
     assert!(courier.tip().await.unwrap().0 > start);
+
+    // Without coins for the fee nothing is made that would then count as a failure of the sweep.
+    devnet.mint(&address, 40_000).await;
+    let sweep = Call::Sweep { commit, known: 2 };
+    courier.prepare(&sweep).await.unwrap();
+    spend(&devnet.url);
+    match courier.prepare(&sweep).await {
+        Err(Error::Unreachable(reason)) => assert!(reason.contains("our account has"), "{reason}"),
+        other => panic!("a transaction nobody pays for: {other:?}"),
+    }
 }
