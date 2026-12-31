@@ -454,6 +454,12 @@ impl World {
         (user, (tx.id(), 1))
     }
 
+    /// A transaction that a miner has seen.
+    pub fn tx(&self, id: &Id) -> Tx {
+        let signed = self.chain.signed.iter().find(|s| s.tx.id() == *id);
+        signed.unwrap().tx.clone()
+    }
+
     /// Lists coins that no deposit made.
     pub fn capital(&mut self, sats: &[i64]) -> Vec<Point> {
         let spk = self.vault();
