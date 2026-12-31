@@ -15,6 +15,11 @@ use tower::ServiceExt;
 pub const ACCOUNT: &str = "GA3W6VXMAOFVPJDIIGSJC7VWMFRDJX3OZF66PATDKDV7HYK26CND6T6J";
 pub const REFUND: &str = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
 
+/// Attestations end at midnight or at noon UTC. This is the n-th of these times from now, and guardians take the second.
+pub fn expiry(n: i64) -> i64 {
+    (time::OffsetDateTime::now_utc().unix_timestamp() / 43_200 + n) * 43_200
+}
+
 pub struct Test {
     pub app: App,
     pub chains: Arc<Fake>,

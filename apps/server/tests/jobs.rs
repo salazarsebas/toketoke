@@ -41,7 +41,7 @@ async fn outside(t: &Test) {
         txid.reverse();
         let body = json!({
             "txid": d["txid"], "vout": d["vout"], "guardian_set": 1,
-            "expiry": time::OffsetDateTime::now_utc().unix_timestamp() + 40_000,
+            "expiry": common::expiry(2),
             "key": hex::encode(GUARDIAN), "signature": hex::encode(attestation_of(&GUARDIAN, &txid)),
         });
         t.request("POST", "/relay/v1/attestations", Some(body), None)
@@ -650,7 +650,8 @@ async fn a_job_that_is_woken_while_it_runs_runs_again() {
         .execute(&t.app.db)
         .await
         .expect("due");
-    let lease = std::time::Duration::from_secs(120);
+    // Shorter than some pauses, as if the worker had been at it for long.
+    let lease = std::time::Duration::from_secs(10);
     let claim = async || work::queue::claim(&t.app.db, lease).await.expect("a queue");
     let running = claim().await.expect("the credits");
     assert_eq!(running.kind, "credit");
@@ -1144,8 +1145,7 @@ async fn signatures_that_expire_apart_are_no_quorum() {
     t.run("snapshot").await;
     let mut display = txid;
     display.reverse();
-    let now = time::OffsetDateTime::now_utc().unix_timestamp();
-    for expiry in [now + 40_000, now + 80_000] {
+    for expiry in [common::expiry(1), common::expiry(2)] {
         let body = json!({
             "txid": hex::encode(display), "vout": 0, "guardian_set": 1, "expiry": expiry,
             "key": hex::encode(GUARDIAN), "signature": hex::encode(attestation_of(&GUARDIAN, &txid)),

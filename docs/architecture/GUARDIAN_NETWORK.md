@@ -20,7 +20,7 @@ On this test network **one party runs all of them**. The co-signers run the same
 | Vault key | secp256k1 | Signing Bitcoin transactions |
 | Stellar account | ed25519 | Stops, and membership of a council |
 
-An attestation is a set of typed fields (network, contract, source transaction, output, asset, amount, recipient, signer set, expiry), hashed in the style of EIP-712. The contract fills the fields in from the transaction it has just proven. It expires within 24 hours and can be signed again.
+An attestation is a set of typed fields (network, contract, source transaction, output, asset, amount, recipient, signer set, expiry), hashed in the style of EIP-712. The contract fills the fields in from the transaction it has just proven. It expires within 24 hours, always at midnight or noon UTC, so that the signatures of several guardians fit together, and it can be signed again.
 
 ## How a guardian decides
 

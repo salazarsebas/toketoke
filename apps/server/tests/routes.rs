@@ -257,7 +257,7 @@ async fn a_wrong_signature_is_refused() {
         async |path: &str, body: Value| t.request("POST", path, Some(body), None).await.0.as_u16();
     let good = eth.attestation(credit, 0, 1).await;
     for (field, value) in [
-        ("expiry", json!(good["expiry"].as_u64().map(|e| e + 1))),
+        ("expiry", json!(common::expiry(1))),
         ("signature", json!("00".repeat(64))),
     ] {
         let mut wrong = good.clone();
@@ -477,17 +477,25 @@ async fn the_signature_that_completes_both_groups_wakes_the_route() {
     let credit = &work["credits"][0];
     let release = work["releases"][0]["id"].as_str().expect("a release");
     let mut attestations = Vec::new();
-    // Two of each group are enough, and the third operator comes too late to matter.
-    for (group, n) in [(0, 1), (0, 2), (1, 11), (1, 12), (0, 3)] {
-        attestations.push(eth.attestation(credit, group, n).await);
+    // Two of each group are enough if theirs end at the same time, and the third operator comes too late to matter.
+    for (group, n, end) in [
+        (0, 1, 2),
+        (0, 2, 1),
+        (1, 11, 2),
+        (1, 12, 2),
+        (0, 2, 2),
+        (0, 3, 2),
+    ] {
+        let end = common::expiry(end);
+        attestations.push(eth.attestation_until(credit, group, n, end).await);
     }
     let mut signatures = Vec::new();
     for n in [1, 2, 11, 12, 3] {
         signatures.push(eth.signature(&t, release, n).await);
     }
-    for (path, bodies) in [
-        ("/relay/v1/route-attestations", attestations),
-        ("/relay/v1/route-signatures", signatures),
+    for (path, bodies, last) in [
+        ("/relay/v1/route-attestations", attestations, 4),
+        ("/relay/v1/route-signatures", signatures, 3),
     ] {
         for (i, body) in bodies.into_iter().enumerate() {
             sqlx::query("UPDATE jobs SET run_at = now() + interval '10 seconds'")
@@ -499,7 +507,7 @@ async fn the_signature_that_completes_both_groups_wakes_the_route() {
                 let (status, problem) = t.request("POST", path, Some(body), None).await;
                 assert_eq!(status, 204, "{problem}");
             }
-            assert_eq!(due(&t, eth.kind()).await, i == 3, "{path}, number {i}");
+            assert_eq!(due(&t, eth.kind()).await, i == last, "{path}, number {i}");
         }
     }
 }

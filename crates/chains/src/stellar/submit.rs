@@ -48,7 +48,8 @@ pub enum Fate {
     },
     /// May still land.
     Open,
-    /// Provably never will.
+    /// Provably never will. If it was sent so long ago that the server has forgotten that time, it may have landed
+    /// then: whoever wants to try again asks the contract first if the effect is there.
     Dead,
 }
 

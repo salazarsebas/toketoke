@@ -241,9 +241,8 @@ async fn relay_takes_only_good_signatures() {
     reversed.reverse();
     assert_eq!(shown, hex::encode(reversed), "display order");
 
-    let expiry = time::OffsetDateTime::now_utc().unix_timestamp() + 40_000;
     let mut signed = json!({
-        "txid": shown, "vout": 0, "guardian_set": 1, "expiry": expiry,
+        "txid": shown, "vout": 0, "guardian_set": 1, "expiry": common::expiry(2),
         "key": hex::encode(GUARDIAN), "signature": hex::encode([0; 32]),
     });
     let (status, _) = t
@@ -251,6 +250,14 @@ async fn relay_takes_only_good_signatures() {
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     signed["signature"] = json!(hex::encode(attestation_of(&GUARDIAN, &txid)));
+    // Past, at a time that fits no other signature, and too far ahead.
+    for expiry in [common::expiry(0), common::expiry(2) - 1, common::expiry(4)] {
+        let mut other = signed.clone();
+        other["expiry"] = json!(expiry);
+        let path = "/relay/v1/attestations";
+        let (status, _) = t.request("POST", path, Some(other), None).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{expiry}");
+    }
     let (status, body) = t
         .request("POST", "/relay/v1/attestations", Some(signed), None)
         .await;
@@ -292,14 +299,7 @@ async fn requests_that_cost_us_a_question_to_a_chain_are_few() {
     t.run("watch").await;
     let mut display = txid;
     display.reverse();
-    let expiry = 43_200
-        * (std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("a clock")
-            .as_secs()
-            / 43_200
-            + 2);
-    let wrong = json!({ "txid": hex::encode(display), "vout": 0, "guardian_set": 0, "expiry": expiry,
+    let wrong = json!({ "txid": hex::encode(display), "vout": 0, "guardian_set": 0, "expiry": common::expiry(2),
         "key": "01", "signature": "00" });
     let late = json!({ "order": "00".repeat(32), "key": "02", "signatures": [] });
     let send = async |path: &'static str, body: &Value| {

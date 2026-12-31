@@ -20,7 +20,7 @@ use crate::App;
 use crate::api::network::{self, Read};
 use crate::api::problem::Problem;
 use crate::model::bytes32;
-use crate::relay::{MOST_VALID_SECONDS, RENEW_SECONDS, bytes, now, refused, wrong_signature};
+use crate::relay::{RENEW_SECONDS, bytes, expiry, now, refused, wrong_signature};
 use crate::work::{ROUTE, queue};
 
 /// Rows offered of one kind and route, those never offered first, then the longest ago.
@@ -131,10 +131,7 @@ pub async fn attestation(
     let route = route(&app, &a.asset)?;
     let id = id(&a.id)?;
     let (key, signature) = (bytes(&a.key)?, bytes(&a.signature)?);
-    let expiry = i64::try_from(a.expiry).map_err(|_| refused("The expiry is too far."))?;
-    if expiry <= now() || expiry > now() + MOST_VALID_SECONDS {
-        return Err(refused("The expiry is past or more than a day away."));
-    }
+    let expiry = expiry(a.expiry)?;
     let open: Option<(Vec<u8>, i64, String, String)> = sqlx::query_as(
         "SELECT d.commit, d.units, d.tx, a.recipient FROM route_deposits d \
          JOIN route_addresses a ON a.asset = d.asset AND a.commit = d.commit \
@@ -172,35 +169,42 @@ pub async fn attestation(
     .execute(&app.db)
     .await?;
     if stored.rows_affected() == 1 {
-        let signed: (i64, i64) = sqlx::query_as(
-            "SELECT count(DISTINCT key) FILTER (WHERE NOT cosigner), \
-             count(DISTINCT key) FILTER (WHERE cosigner) \
-             FROM route_attestations WHERE asset = $1 AND id = $2",
+        // Only those of one guardian set that end at the same time fit together.
+        let (own, other) = sqlx::query_as(
+            "SELECT coalesce(max(n) FILTER (WHERE cosigner = $3 AND guardian_set = $4 AND expiry = $5), 0), \
+             coalesce(max(n) FILTER (WHERE cosigner <> $3), 0) \
+             FROM (SELECT cosigner, guardian_set, expiry, count(*) AS n FROM route_attestations \
+             WHERE asset = $1 AND id = $2 GROUP BY cosigner, guardian_set, expiry) fitting",
         )
         .bind(route.asset())
         .bind(id.as_slice())
+        .bind(cosigner)
+        .bind(i64::from(a.guardian_set))
+        .bind(expiry)
         .fetch_one(&app.db)
         .await?;
-        wake(&app, route, signed, cosigner).await?;
+        wake(&app, route, cosigner, own, other).await?;
     }
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Has the route go on at once when the last signature it waits for came in. `signed` counts the operators and the
-/// co-signers, with the one who has just signed. Only the pass itself checks if they are enough.
-async fn wake(app: &App, route: &Route, signed: (i64, i64), cosigner: bool) -> Result<(), Problem> {
+/// Has the route go on at once when the last signature it waits for came in. `own` counts those of the group whose
+/// guardian has just signed, `other` those of the other group. Only the pass itself checks if they are enough.
+async fn wake(
+    app: &App,
+    route: &Route,
+    cosigner: bool,
+    own: i64,
+    other: i64,
+) -> Result<(), Problem> {
     let g = &route.guardians;
-    let missing = |quorum: usize, signed: i64| {
-        let quorum = i64::try_from(quorum).map_err(Problem::internal)?;
-        Ok::<_, Problem>(quorum - signed)
+    let quorum = |n: usize| i64::try_from(n).map_err(Problem::internal);
+    let (operators, cosigners) = (quorum(g.operator_quorum)?, quorum(g.cosigner_quorum)?);
+    let last = match cosigner {
+        true => own == cosigners && other >= operators,
+        false => own == operators && other >= cosigners,
     };
-    let operators = missing(g.operator_quorum, signed.0)?;
-    let cosigners = missing(g.cosigner_quorum, signed.1)?;
-    let (own, other) = match cosigner {
-        true => (cosigners, operators),
-        false => (operators, cosigners),
-    };
-    if own == 0 && other <= 0 {
+    if last {
         queue::wake(&app.db, &[format!("{ROUTE}{}", route.asset())]).await?;
     }
     Ok(())
@@ -305,7 +309,11 @@ pub async fn signature(
         .bind(g.cosigners.iter().map(|m| m.to_vec()).collect::<Vec<_>>())
         .fetch_one(&app.db)
         .await?;
-        wake(&app, route, signed, cosigner).await?;
+        let (own, other) = match cosigner {
+            true => (signed.1, signed.0),
+            false => signed,
+        };
+        wake(&app, route, cosigner, own, other).await?;
     }
     Ok(StatusCode::NO_CONTENT)
 }
