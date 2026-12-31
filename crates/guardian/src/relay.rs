@@ -9,6 +9,9 @@ use toketoke_chains::{
     btc::bitcoin::{OutPoint, Txid},
 };
 
+/// More than all that the server offers at once, and little enough to hold.
+const MOST_BYTES: usize = 2 << 20;
+
 #[derive(Debug, Default, Deserialize)]
 pub struct Work {
     #[serde(default)]
@@ -143,7 +146,7 @@ impl Server {
         let response = response
             .and_then(reqwest::Response::error_for_status)
             .map_err(toketoke_chains::reason)?;
-        response.json().await.map_err(toketoke_chains::reason)
+        serde_json::from_slice(&read(response).await?).map_err(|e| e.to_string())
     }
 
     pub async fn hand_in<T: Serialize>(&self, what: &str, body: &T) -> Result<(), String> {
@@ -159,10 +162,30 @@ impl Server {
         let status = response.status();
         match status.is_success() {
             true => Ok(()),
-            false => Err(format!(
-                "{status}: {}",
-                response.text().await.unwrap_or_default()
-            )),
+            false => {
+                let said = read(response).await.unwrap_or_default();
+                Err(format!(
+                    "{status}: {}",
+                    line(&String::from_utf8_lossy(&said))
+                ))
+            }
         }
     }
+}
+
+async fn read(mut response: reqwest::Response) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    while let Some(part) = response.chunk().await.map_err(toketoke_chains::reason)? {
+        bytes.extend_from_slice(&part);
+        if bytes.len() > MOST_BYTES {
+            return Err("its answer is too long".into());
+        }
+    }
+    Ok(bytes)
+}
+
+/// The server's words for the log. With a line break they could pass for a line of ours.
+pub fn line(text: &str) -> String {
+    let plain = |c: char| if c.is_control() { ' ' } else { c };
+    text.chars().take(300).map(plain).collect()
 }

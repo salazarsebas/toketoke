@@ -1,28 +1,33 @@
 //! `toketoke-guardian --config guardian.json --identity operator-1.json [--identity ...]`
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::BTreeSet,
     fmt::Display,
     path::{Path, PathBuf},
+    sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use toketoke_chains::{
     btc::{
         Chain, Source,
-        bitcoin::{BlockHash, Txid, hashes::Hash},
+        bitcoin::{BlockHash, hashes::Hash},
     },
     scval,
     stellar::{Network, xdr::ScAddress},
     vault::{self, Courier, Kind, Route},
 };
 use toketoke_guardian::{
-    Identity, Journal, Live, LiveGate, Pace, Policy, Refusal, Role,
+    Identity, Item, Journal, Live, LiveGate, Outcome, Pace, Policy, Refusal, Role,
     deposit::{self, Home},
     payout,
     relay::{self, Attestation, RouteAttestation, RouteSignature, Server, Signatures, Work},
     route::{self, Limits, Overrides, Served, Wanted},
+};
+use tokio::{
+    sync::{Mutex, watch},
+    task::JoinSet,
 };
 
 /// Pause before a server that did not answer at the start is asked again.
@@ -135,250 +140,228 @@ fn interval() -> u64 {
     20
 }
 
+/// What the loops of all networks share.
 struct Guardian {
     home: Home,
     policy: Policy,
     ledgers: [Live; 2],
     bitcoins: [Source; 2],
     server: Server,
-    ways: Vec<Way>,
-    keys: Vec<(Identity, Journal)>,
-    pace: Pace,
-    /// The last thing said about each item, so that the log repeats nothing.
-    said: HashMap<String, String>,
+    ways: Vec<Arc<Way>>,
+    /// Locked to read the journals and to sign, and never while something waits for a server.
+    keys: Mutex<Vec<(Identity, Journal)>>,
+    /// Only operators attest deposits of Bitcoin.
+    has_operator: bool,
+    /// The longest pause before the same thing is looked at again.
+    longest: Duration,
 }
 
-/// What came of looking at an item, for the log. `Ok` if every key signed and the server took it.
-type Outcome = Result<String, String>;
-
 impl Guardian {
-    fn say(&mut self, item: &str, what: String) {
-        if self.said.get(item) != Some(&what) {
-            println!("{item}: {what}");
-            self.said.insert(item.into(), what);
+    /// Asks the server again and again what there is to look at.
+    async fn ask(self: Arc<Self>, tell: watch::Sender<Arc<Work>>) {
+        let (mut pace, mut trouble) = (Pace::new(self.longest), String::new());
+        loop {
+            match self.server.work().await {
+                Ok(work) => {
+                    trouble.clear();
+                    self.strangers(&work, &mut pace).await;
+                    tell.send_replace(Arc::new(work));
+                }
+                Err(e) if e != trouble => {
+                    println!("server: {e}");
+                    trouble = e;
+                }
+                Err(_) => {}
+            }
+            tokio::time::sleep(pace.ask()).await;
         }
     }
 
-    fn is_due(&self, item: &str) -> bool {
-        self.pace.is_due(item, Instant::now())
-    }
-
-    fn looked(&mut self, item: &str, outcome: Outcome) {
-        self.pace.looked(item, outcome.is_ok(), Instant::now());
-        self.say(item, outcome.unwrap_or_else(|refusal| refusal));
-    }
-
-    async fn pass(&mut self, work: &Work) {
-        self.pace.forget(Instant::now());
-        for wanted in &work.deposits {
-            if !self.keys.iter().any(|(i, _)| i.role == Role::Operator) {
-                break;
+    /// Goes through the work of one network whenever the server was asked, `None` being Bitcoin. Each has a loop of its
+    /// own, so that a server that hangs holds up nothing else.
+    async fn follow(self: Arc<Self>, way: Option<Arc<Way>>, mut told: watch::Receiver<Arc<Work>>) {
+        let mut pace = Pace::new(self.longest);
+        while told.changed().await.is_ok() {
+            let work = Arc::clone(&told.borrow_and_update());
+            match &way {
+                Some(way) => self.vault(way, &work, &mut pace).await,
+                None => self.bitcoin(&work, &mut pace).await,
             }
-            let item = format!("deposit {}:{}", wanted.txid, wanted.vout);
-            if !self.is_due(&item) {
-                continue;
-            }
-            let Some((at, terms)) = wanted.parse() else {
-                self.looked(&item, Err(OTHER_FORM.into()));
-                continue;
-            };
-            let facts = deposit::agreed(
-                &self.ledgers,
-                &self.bitcoins,
-                &self.home,
-                &self.policy,
-                at,
-                &terms,
-            )
-            .await;
-            let (facts, now) = match facts.and_then(on_time) {
-                Ok(found) => found,
-                Err(refusal) => {
-                    self.looked(&item, Err(format!("refused: {refusal}")));
-                    continue;
-                }
-            };
-            let mut outcome = Vec::new();
-            for (identity, journal) in &mut self.keys {
-                if identity.role != Role::Operator {
-                    continue;
-                }
-                match deposit::sign(identity, journal, &self.home, &self.policy, &facts, now) {
-                    Ok(s) => {
-                        let body = Attestation {
-                            txid: &wanted.txid,
-                            vout: wanted.vout,
-                            guardian_set: s.guardian_set,
-                            expiry: s.expiry,
-                            key: hex::encode(s.key),
-                            signature: hex::encode(s.signature),
-                        };
-                        match self.server.hand_in("attestations", &body).await {
-                            Ok(()) => outcome.push(Ok("attested")),
-                            Err(e) => outcome.push(Err(format!("not accepted by the server: {e}"))),
-                        }
-                    }
-                    Err(refusal) => outcome.push(Err(format!("refused: {refusal}"))),
-                }
-            }
-            self.looked(&item, together(outcome));
         }
+    }
 
+    async fn bitcoin(&self, work: &Work, pace: &mut Pace) {
+        pace.forget(Instant::now());
+        for wanted in work.deposits.iter().filter(|_| self.has_operator) {
+            let name = format!("deposit {}:{}", wanted.txid, wanted.vout);
+            let item = Item::new(&name, wanted);
+            pace.look(item, self.deposit(wanted)).await;
+        }
         for order in &work.orders {
-            let item = format!("payout {order}");
-            if !self.is_due(&item) {
-                continue;
-            }
-            let Ok(txid) = order.parse::<Txid>() else {
-                self.looked(&item, Err(OTHER_FORM.into()));
-                continue;
-            };
-            let plan = payout::agreed(
-                &self.ledgers,
-                &self.bitcoins,
-                &self.home,
-                &self.policy,
-                txid,
-            )
-            .await;
-            let (plan, now) = match plan.and_then(on_time) {
-                Ok(found) => found,
-                Err(refusal) => {
-                    self.looked(&item, Err(format!("refused: {refusal}")));
-                    continue;
-                }
-            };
-            let mut outcome = Vec::new();
-            for (identity, journal) in &mut self.keys {
-                let earlier = payout::earlier(journal, &plan);
-                let dead = payout::dead(&self.ledgers, &self.bitcoins, &earlier).await;
-                match payout::sign(identity, journal, &self.policy, &plan, now, &dead) {
-                    Ok(signatures) => {
-                        let body = Signatures {
-                            order,
-                            key: hex::encode(identity.bitcoin_public()),
-                            signatures: signatures.iter().map(hex::encode).collect(),
-                        };
-                        match self.server.hand_in("signatures", &body).await {
-                            Ok(()) => outcome.push(Ok("signed")),
-                            Err(e) => outcome.push(Err(format!("not accepted by the server: {e}"))),
-                        }
-                    }
-                    Err(refusal) => outcome.push(Err(format!("refused: {refusal}"))),
-                }
-            }
-            self.looked(&item, together(outcome));
+            let item = Item::new(&format!("payout {order}"), order);
+            pace.look(item, self.payout(order)).await;
         }
+    }
 
-        for wanted in &work.credits {
-            let item = format!("{} deposit {}", wanted.asset, wanted.id);
-            if self.is_due(&item) {
-                let outcome = self.credit(wanted).await;
-                self.looked(&item, outcome);
-            }
+    async fn vault(&self, way: &Way, work: &Work, pace: &mut Pace) {
+        pace.forget(Instant::now());
+        let gateway = &way.served.gateway;
+        for wanted in work.credits.iter().filter(|w| w.gateway == *gateway) {
+            let name = format!("{} deposit {}", wanted.asset, wanted.id);
+            let item = Item::new(&name, wanted);
+            pace.look(item, self.credit(way, wanted)).await;
         }
-        for wanted in &work.releases {
-            let item = format!("{} withdrawal {}", wanted.asset, wanted.id);
-            if self.is_due(&item) {
-                let outcome = self.release(wanted).await;
-                self.looked(&item, outcome);
+        for wanted in work.releases.iter().filter(|w| w.gateway == *gateway) {
+            let name = format!("{} withdrawal {}", wanted.asset, wanted.id);
+            let item = Item::new(&name, wanted);
+            pace.look(item, self.release(way, wanted)).await;
+        }
+    }
+
+    /// Names the vaults that the server has and the settings do not.
+    async fn strangers(&self, work: &Work, pace: &mut Pace) {
+        pace.forget(Instant::now());
+        let credits = work.credits.iter().map(|w| &w.gateway);
+        let releases = work.releases.iter().map(|w| &w.gateway);
+        for gateway in credits.chain(releases) {
+            if self.ways.iter().all(|way| way.served.gateway != *gateway) {
+                let item = Item::new(&format!("gateway {gateway}"), gateway);
+                let refusal = async { Err("refused: it is not in the settings".into()) };
+                pace.look(item, refusal).await;
             }
         }
     }
 
-    /// What to say about a deposit of a vault after looking at it.
-    async fn credit(&mut self, wanted: &relay::Credit) -> Outcome {
-        let Some(way) = self
-            .ways
+    async fn deposit(&self, wanted: &relay::Deposit) -> Outcome {
+        let (at, terms) = wanted.parse().ok_or(OTHER_FORM)?;
+        let facts = deposit::agreed(
+            &self.ledgers,
+            &self.bitcoins,
+            &self.home,
+            &self.policy,
+            at,
+            &terms,
+        )
+        .await;
+        let (facts, now) = facts.and_then(on_time).map_err(refused)?;
+        let mut signed = Vec::new();
+        for (identity, journal) in self.keys.lock().await.iter_mut() {
+            if identity.role == Role::Operator {
+                let s = deposit::sign(identity, journal, &self.home, &self.policy, &facts, now);
+                signed.push(s.map(|s| Attestation {
+                    txid: &wanted.txid,
+                    vout: wanted.vout,
+                    guardian_set: s.guardian_set,
+                    expiry: s.expiry,
+                    key: hex::encode(s.key),
+                    signature: hex::encode(s.signature),
+                }));
+            }
+        }
+        self.hand_in("attestations", "attested", signed).await
+    }
+
+    async fn payout(&self, order: &str) -> Outcome {
+        let txid = order.parse().map_err(|_| OTHER_FORM)?;
+        let plan = payout::agreed(
+            &self.ledgers,
+            &self.bitcoins,
+            &self.home,
+            &self.policy,
+            txid,
+        )
+        .await;
+        let (plan, now) = plan.and_then(on_time).map_err(refused)?;
+        // Only this loop signs payouts, so what the journals say of them is still true below.
+        let journals = self.keys.lock().await;
+        let earlier: Vec<_> = journals
             .iter()
-            .find(|w| w.served.gateway == wanted.gateway)
-        else {
-            return Err("refused: its gateway is not in the settings".into());
-        };
-        let Some(id) = relay::word(&wanted.id) else {
-            return Err(OTHER_FORM.into());
-        };
+            .map(|(_, journal)| payout::earlier(journal, &plan))
+            .collect();
+        drop(journals);
+        let mut dead = Vec::new();
+        for transactions in &earlier {
+            dead.push(payout::dead(&self.ledgers, &self.bitcoins, transactions).await);
+        }
+        let mut signed = Vec::new();
+        for ((identity, journal), dead) in self.keys.lock().await.iter_mut().zip(&dead) {
+            let s = payout::sign(identity, journal, &self.policy, &plan, now, dead);
+            signed.push(s.map(|signatures| Signatures {
+                order,
+                key: hex::encode(identity.bitcoin_public()),
+                signatures: signatures.iter().map(hex::encode).collect(),
+            }));
+        }
+        self.hand_in("signatures", "signed", signed).await
+    }
+
+    async fn credit(&self, way: &Way, wanted: &relay::Credit) -> Outcome {
         let asked = Wanted {
-            id,
+            id: relay::word(&wanted.id).ok_or(OTHER_FORM)?,
             tx: &wanted.tx,
             to: &wanted.to,
             salt: wanted.salt,
         };
         let facts = route::credit(&way.gates, way.vaults(), &way.served, &self.policy, asked).await;
-        let (facts, now) = match facts.and_then(on_time) {
-            Ok(found) => found,
-            Err(refusal) => return Err(format!("refused: {refusal}")),
-        };
-        let mut outcome = Vec::new();
-        for (identity, journal) in &mut self.keys {
-            match route::attest(identity, journal, &way.served, &facts, now) {
-                Ok(s) => {
-                    let body = RouteAttestation {
-                        asset: &wanted.asset,
-                        id: &wanted.id,
-                        guardian_set: s.guardian_set,
-                        expiry: s.expiry,
-                        key: hex::encode(s.key),
-                        signature: hex::encode(s.signature),
-                    };
-                    match self.server.hand_in("route-attestations", &body).await {
-                        Ok(()) => outcome.push(Ok("attested")),
-                        Err(e) => outcome.push(Err(format!("not accepted by the server: {e}"))),
-                    }
-                }
-                Err(refusal) => outcome.push(Err(format!("refused: {refusal}"))),
-            }
+        let (facts, now) = facts.and_then(on_time).map_err(refused)?;
+        let mut signed = Vec::new();
+        for (identity, journal) in self.keys.lock().await.iter_mut() {
+            let s = route::attest(identity, journal, &way.served, &facts, now);
+            signed.push(s.map(|s| RouteAttestation {
+                asset: &wanted.asset,
+                id: &wanted.id,
+                guardian_set: s.guardian_set,
+                expiry: s.expiry,
+                key: hex::encode(s.key),
+                signature: hex::encode(s.signature),
+            }));
         }
-        together(outcome)
+        self.hand_in("route-attestations", "attested", signed).await
     }
 
-    async fn release(&mut self, wanted: &relay::Release) -> Outcome {
-        let Some(way) = self
-            .ways
-            .iter()
-            .find(|w| w.served.gateway == wanted.gateway)
-        else {
-            return Err("refused: its gateway is not in the settings".into());
-        };
-        let Some(id) = relay::word(&wanted.id) else {
-            return Err(OTHER_FORM.into());
-        };
+    async fn release(&self, way: &Way, wanted: &relay::Release) -> Outcome {
+        let id = relay::word(&wanted.id).ok_or(OTHER_FORM)?;
         let release = route::release(&way.gates, way.vaults(), &way.served, id).await;
-        let (release, now) = match release.and_then(on_time) {
-            Ok(found) => found,
-            Err(refusal) => return Err(format!("refused: {refusal}")),
-        };
-        let mut outcome = Vec::new();
-        for (identity, journal) in &mut self.keys {
-            match route::sign(identity, journal, &way.served, &release, now) {
-                Ok((guardian, signature)) => {
-                    let body = RouteSignature {
-                        asset: &wanted.asset,
-                        id: &wanted.id,
-                        guardian: hex::encode(guardian),
-                        signature: hex::encode(signature),
-                    };
-                    match self.server.hand_in("route-signatures", &body).await {
-                        Ok(()) => outcome.push(Ok("signed")),
-                        Err(e) => outcome.push(Err(format!("not accepted by the server: {e}"))),
-                    }
-                }
-                Err(refusal) => outcome.push(Err(format!("refused: {refusal}"))),
-            }
+        let (release, now) = release.and_then(on_time).map_err(refused)?;
+        let mut signed = Vec::new();
+        for (identity, journal) in self.keys.lock().await.iter_mut() {
+            let s = route::sign(identity, journal, &way.served, &release, now);
+            signed.push(s.map(|(guardian, signature)| RouteSignature {
+                asset: &wanted.asset,
+                id: &wanted.id,
+                guardian: hex::encode(guardian),
+                signature: hex::encode(signature),
+            }));
         }
-        together(outcome)
+        self.hand_in("route-signatures", "signed", signed).await
+    }
+
+    /// Gives the server what the keys signed. Says what became of all of them, each thing once.
+    async fn hand_in<T: Serialize>(
+        &self,
+        to: &str,
+        done: &str,
+        signed: Vec<Result<T, Refusal>>,
+    ) -> Outcome {
+        let (mut all, mut said) = (true, BTreeSet::new());
+        for body in signed {
+            let taken = match body {
+                Ok(body) => {
+                    let taken = self.server.hand_in(to, &body).await;
+                    taken.map_err(|e| format!("not accepted by the server: {e}"))
+                }
+                Err(refusal) => Err(refused(refusal)),
+            };
+            all &= taken.is_ok();
+            said.insert(taken.map_or_else(|e| e, |()| done.into()));
+        }
+        let said = Vec::from_iter(said).join(", ");
+        if all { Ok(said) } else { Err(said) }
     }
 }
 
-/// What the keys did, each thing once.
-fn together(keys: Vec<Result<&str, String>>) -> Outcome {
-    let signed = keys.iter().all(Result::is_ok);
-    let said = keys
-        .into_iter()
-        .map(|key| key.map_or_else(|refusal| refusal, String::from));
-    let said = said.collect::<BTreeSet<_>>();
-    let said = Vec::from_iter(said).join(", ");
-    if signed { Ok(said) } else { Err(said) }
+fn refused(refusal: Refusal) -> String {
+    format!("refused: {refusal}")
 }
 
 /// Passes on what the sources gave if their time is also this machine's.
@@ -473,7 +456,7 @@ async fn start() -> Result<Guardian, String> {
     let ways = config
         .routes
         .into_iter()
-        .map(|route| Way::open(route, &stellar, urls))
+        .map(|route| Way::open(route, &stellar, urls).map(Arc::new))
         .collect::<Result<_, _>>()?;
 
     let home = Home {
@@ -490,31 +473,31 @@ async fn start() -> Result<Guardian, String> {
         bitcoins,
         server,
         ways,
-        keys,
-        pace: Pace::new(Duration::from_secs(config.interval_seconds.max(1))),
-        said: HashMap::new(),
+        has_operator: keys.iter().any(|(i, _)| i.role == Role::Operator),
+        keys: Mutex::new(keys),
+        longest: Duration::from_secs(config.interval_seconds.max(1)),
     })
 }
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    let mut guardian = match start().await {
-        Ok(started) => started,
+    let guardian = match start().await {
+        Ok(started) => Arc::new(started),
         Err(why) => {
             eprintln!("{why}");
             return std::process::ExitCode::FAILURE;
         }
     };
-    println!(
-        "guarding {} with {} keys",
-        guardian.home.bridge,
-        guardian.keys.len()
-    );
-    loop {
-        match guardian.server.work().await {
-            Ok(work) => guardian.pass(&work).await,
-            Err(e) => guardian.say("server", e),
-        }
-        tokio::time::sleep(guardian.pace.ask()).await;
+    let keys = guardian.keys.lock().await.len();
+    println!("guarding {} with {keys} keys", guardian.home.bridge);
+    let (tell, told) = watch::channel(Arc::default());
+    let mut loops = JoinSet::new();
+    for way in guardian.ways.iter().cloned().map(Some).chain([None]) {
+        loops.spawn(Arc::clone(&guardian).follow(way, told.clone()));
     }
+    loops.spawn(guardian.ask(tell));
+    // They go on for ever. If one breaks, all end and the machine starts them again: a guardian that has silently given
+    // up one network would be missed too late.
+    loops.join_next().await;
+    std::process::ExitCode::FAILURE
 }

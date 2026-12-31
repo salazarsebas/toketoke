@@ -14,7 +14,7 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls", "j
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-tokio = { version = "1.52", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { version = "1.52", features = ["macros", "rt-multi-thread", "sync", "time"] }
 toketoke-attestation = { path = "../attestation" }
 toketoke-bitcoin = { path = "../bitcoin", features = ["native"] }
 toketoke-chains = { path = "../chains" }
