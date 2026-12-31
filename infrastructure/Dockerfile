@@ -16,7 +16,6 @@ COPY packages/sdk/package.json packages/sdk/
 COPY examples/package.json examples/
 COPY tests/package.json tests/
 COPY tools/deploy/package.json tools/deploy/
-COPY tools/diagrams/package.json tools/diagrams/
 RUN bun install --frozen-lockfile --filter @toketoke/web
 COPY apps/web apps/web
 COPY packages/sdk packages/sdk
