@@ -1,6 +1,6 @@
 # The website
 
-Static pages built with Astro and a little TypeScript, no framework in the browser. The server of the bridge serves them, and they talk to its API, to a Stellar RPC and to the Freighter wallet.
+Static pages built with Astro and a little TypeScript, no framework in the browser. The server of the bridge serves them, and they talk to its API, to a Stellar RPC and to the Varial wallet, which was called Freighter until October 2026.
 
 ![The transfer page](../../docs/images/transfer.webp)
 
@@ -49,4 +49,4 @@ bun run --cwd apps/web test            # units
 ci/browser.sh                          # every flow in a real browser, accessibility, page weight
 ```
 
-`e2e/live.ts` walks through both directions on a running lab with real programs behind it.
+`e2e/live.ts` walks through both directions on a running lab with real programs behind it. In all of these a stand-in answers for the wallet. `WALLET=dir bun e2e/live.ts` uses the wallet itself, from a folder with the unpacked extension. Run it when a new version of the wallet comes out.

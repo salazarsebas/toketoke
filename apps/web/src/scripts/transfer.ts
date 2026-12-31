@@ -657,7 +657,7 @@ async function submit(): Promise<void> {
       sender = await connectWallet();
       if (before && before !== sender)
         throw new Error(
-          `Freighter is now on ${short(sender)}. Check the account above and continue again.`,
+          `Varial is now on ${short(sender)}. Check the account above and continue again.`,
         );
     } catch (error) {
       return fill(problem, wrong((error as Error).message));

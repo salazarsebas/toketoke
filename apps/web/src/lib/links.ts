@@ -7,7 +7,7 @@ import { BITCOIN, LAB } from "./network.ts";
 const HOSTS = new Set([
   "stellar.expert",
   "mempool.space",
-  "www.freighter.app",
+  "varialwallet.com",
   "github.com",
 ]);
 

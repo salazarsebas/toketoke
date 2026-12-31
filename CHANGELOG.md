@@ -2,6 +2,12 @@
 
 What changes for those who use toketoke or build on it, newest first. A change that needs new contracts says so, because it also brings new addresses. A crate or package that is published on its own keeps its own changelog next to its code.
 
+## After the testnet release
+
+### Changed
+
+- The website names the wallet Varial, as Freighter is called since October 2026, uses its current library and says where to switch it to testnet.
+
 ## Testnet release, 31 December 2026
 
 The first release: bitcoin from signet to Stellar testnet and back. Its addresses are in [`deployments/`](deployments/README.md).
