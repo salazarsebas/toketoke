@@ -19,6 +19,7 @@ use super::problem::Problem;
 use crate::App;
 use crate::chain::{Bridge, ChainError, Tip};
 use crate::model::{self, Context, SELECT, STELLAR, Transfer, public_id, rfc3339};
+use crate::routes;
 use crate::work::state;
 
 /// How long an unfunded transfer stays open.
@@ -32,28 +33,37 @@ const MAX_WAIT_SECONDS: u64 = 30;
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
-    asset: String,
-    source_chain: String,
-    destination_chain: String,
-    amount: Amount,
-    recipient: String,
+    pub asset: String,
+    pub source_chain: String,
+    pub destination_chain: String,
+    pub amount: Amount,
+    pub recipient: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    sender: Option<String>,
+    pub sender: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    refund_address: Option<String>,
+    pub refund_address: Option<String>,
 }
 
 async fn context(app: &App) -> Result<Context, Problem> {
-    Ok(Context::load(&mut *app.db.acquire().await?, app.config.bitcoin).await?)
+    let mut context = Context::load(&mut *app.db.acquire().await?, app.config.bitcoin).await?;
+    context.routes = app.chains.routes().to_vec();
+    Ok(context)
+}
+
+/// The assets that are on. A transfer of a route that is off cannot be shown, its amounts and chains are unknown.
+fn served(app: &App) -> Vec<String> {
+    let routes = app.chains.routes().iter().map(|r| r.asset().to_owned());
+    routes.chain(["btc".to_owned()]).collect()
 }
 
 async fn find(app: &App, id: Uuid) -> Result<Option<Transfer>, Problem> {
-    Ok(
-        sqlx::query_as(AssertSqlSafe(format!("{SELECT} WHERE t.id = $1")))
-            .bind(id)
-            .fetch_optional(&app.db)
-            .await?,
-    )
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
+        "{SELECT} WHERE t.id = $1 AND t.asset = ANY($2)"
+    )))
+    .bind(id)
+    .bind(served(app))
+    .fetch_optional(&app.db)
+    .await?)
 }
 
 fn idempotency_key(headers: &HeaderMap) -> Result<Option<String>, Problem> {
@@ -74,10 +84,11 @@ fn idempotency_key(headers: &HeaderMap) -> Result<Option<String>, Problem> {
 /// The transfer a key already made, if the request is the same.
 async fn replay(app: &App, key: &str, hash: &[u8]) -> Result<Option<Response>, Problem> {
     let found: Option<Transfer> = sqlx::query_as(AssertSqlSafe(format!(
-        "{SELECT} WHERE t.client_id = $1 AND t.idempotency_key = $2"
+        "{SELECT} WHERE t.client_id = $1 AND t.idempotency_key = $2 AND t.asset = ANY($3)"
     )))
     .bind(ANONYMOUS)
     .bind(key)
+    .bind(served(app))
     .fetch_optional(&app.db)
     .await?;
     let Some(t) = found else { return Ok(None) };
@@ -99,13 +110,13 @@ async fn replay(app: &App, key: &str, hash: &[u8]) -> Result<Option<Response>, P
     ))
 }
 
-struct New {
-    id: Uuid,
-    key: String,
-    hash: Vec<u8>,
-    sats: i64,
-    fee: i64,
-    stellar: String,
+pub(crate) struct New {
+    pub id: Uuid,
+    pub key: String,
+    pub hash: Vec<u8>,
+    pub sats: i64,
+    pub fee: i64,
+    pub stellar: String,
 }
 
 pub async fn create(
@@ -120,6 +131,11 @@ pub async fn create(
         && let Some(response) = replay(&app, key, &hash).await?
     {
         return Ok(response);
+    }
+    if let Some(route) = routes::api::pick(&app, &request.asset)? {
+        let (id, key) = fresh(given.as_deref());
+        let created = routes::api::create(&app, route, &request, id, key, hash.clone()).await;
+        return answer(&app, id, given.as_deref(), &hash, created).await;
     }
     // No instructions are handed out while the chains cannot be read.
     let bridge: Read<Bridge> = network::last(&app, "bridge").await?.recent()?;
@@ -153,10 +169,10 @@ pub async fn create(
             "Stellar to Bitcoin waits: the wallet that pays the Bitcoin network fee has nothing to spend.",
         ));
     }
-    let id = Uuid::now_v7();
+    let (id, key) = fresh(given.as_deref());
     let new = New {
         id,
-        key: given.clone().unwrap_or_else(|| format!("none:{id}")),
+        key,
         hash,
         sats,
         fee: model::fee_sats(b, sats),
@@ -171,19 +187,38 @@ pub async fn create(
     } else {
         create_withdrawal(&app, r, &new).await
     };
+    answer(&app, id, given.as_deref(), &new.hash, created).await
+}
+
+/// The id of a new transfer, and the key it is stored under.
+fn fresh(given: Option<&str>) -> (Uuid, String) {
+    let id = Uuid::now_v7();
+    (
+        id,
+        given.map_or_else(|| format!("none:{id}"), str::to_owned),
+    )
+}
+
+async fn answer(
+    app: &App,
+    id: Uuid,
+    given: Option<&str>,
+    hash: &[u8],
+    created: Result<(), Problem>,
+) -> Result<Response, Problem> {
     if let Err(problem) = created {
         // Another request with the same key got there first.
-        if let Some(key) = &given
-            && let Some(response) = replay(&app, key, &new.hash).await?
+        if let Some(key) = given
+            && let Some(response) = replay(app, key, hash).await?
         {
             return Ok(response);
         }
         return Err(problem);
     }
-    let transfer = find(&app, id)
+    let transfer = find(app, id)
         .await?
         .ok_or_else(|| Problem::internal("the new transfer is gone"))?;
-    let body = context(&app).await?.view(&transfer);
+    let body = context(app).await?.view(&transfer);
     let location = format!("/v1/transfers/{}", public_id("tr", id));
     Ok((
         StatusCode::CREATED,
@@ -193,7 +228,7 @@ pub async fn create(
         .into_response())
 }
 
-fn invalid_address(pointer: &'static str, detail: &str) -> Problem {
+pub(crate) fn invalid_address(pointer: &'static str, detail: &str) -> Problem {
     Problem::refused("invalid_address", pointer, detail)
 }
 
@@ -249,6 +284,7 @@ async fn create_deposit(app: &App, r: &Request, new: &New) -> Result<(), Problem
         new,
         Side {
             direction: "deposit",
+            asset: "btc",
             address: Some(address),
             ..Side::default()
         },
@@ -285,6 +321,7 @@ async fn create_withdrawal(app: &App, r: &Request, new: &New) -> Result<(), Prob
     let mut tx = app.db.begin().await?;
     let side = Side {
         direction: "withdrawal",
+        asset: "btc",
         external: Some(&r.recipient),
         withdrawal: Some(&withdrawal),
         arguments: Some(json!(arguments)),
@@ -297,20 +334,26 @@ async fn create_withdrawal(app: &App, r: &Request, new: &New) -> Result<(), Prob
 
 /// What differs between the two directions.
 #[derive(Default)]
-struct Side<'a> {
-    direction: &'a str,
-    address: Option<i32>,
-    external: Option<&'a str>,
-    withdrawal: Option<&'a [u8; 32]>,
-    arguments: Option<Value>,
+pub(crate) struct Side<'a> {
+    pub direction: &'a str,
+    pub asset: &'a str,
+    pub address: Option<i32>,
+    pub commit: Option<&'a [u8; 32]>,
+    pub external: Option<&'a str>,
+    pub withdrawal: Option<&'a [u8; 32]>,
+    pub arguments: Option<Value>,
 }
 
-async fn insert(db: &mut sqlx::PgConnection, new: &New, side: Side<'_>) -> Result<(), Problem> {
+pub(crate) async fn insert(
+    db: &mut sqlx::PgConnection,
+    new: &New,
+    side: Side<'_>,
+) -> Result<(), Problem> {
     sqlx::query(
         "INSERT INTO transfers (id, client_id, idempotency_key, request_hash, direction, status, amount, fee, \
          stellar_address, external_address, deposit_address_id, withdrawal_id, message_id, call_arguments, \
-         source_chain_name, expires_at) \
-         VALUES ($1, $2, $3, $4, $5, 'awaiting_funds', $6, $7, $8, $9, $10, $11, $11, $12, $13, $14)",
+         source_chain_name, expires_at, asset, route_commit) \
+         VALUES ($1, $2, $3, $4, $5, 'awaiting_funds', $6, $7, $8, $9, $10, $11, $11, $12, $13, $14, $15, $16)",
     )
     .bind(new.id)
     .bind(ANONYMOUS)
@@ -324,8 +367,14 @@ async fn insert(db: &mut sqlx::PgConnection, new: &New, side: Side<'_>) -> Resul
     .bind(side.address)
     .bind(side.withdrawal.map(<[u8; 32]>::as_slice))
     .bind(side.arguments.map(sqlx::types::Json))
-    .bind(if side.direction == "deposit" { "bitcoin" } else { "stellar" })
+    .bind(match side.direction {
+        "withdrawal" => "stellar",
+        _ if side.asset == "btc" => "bitcoin",
+        _ => side.asset,
+    })
     .bind(OffsetDateTime::now_utc() + time::Duration::hours(UNFUNDED_HOURS))
+    .bind(side.asset)
+    .bind(side.commit.map(<[u8; 32]>::as_slice))
     .execute(&mut *db)
     .await?;
     state::record(
@@ -372,13 +421,17 @@ pub async fn list(
               ORDER BY id DESC LIMIT $2) UNION \
              (SELECT x.id FROM transfers x JOIN deposit_addresses d ON d.id = x.deposit_address_id \
               WHERE (d.address = $3 OR d.refund_address = $3) AND x.source_tx IS NOT NULL AND x.id < $1 \
-              ORDER BY x.id DESC LIMIT $2))"
+              ORDER BY x.id DESC LIMIT $2) UNION \
+             (SELECT x.id FROM transfers x JOIN route_addresses d ON d.asset = x.asset AND d.commit = x.route_commit \
+              WHERE d.address = $3 AND x.source_tx IS NOT NULL AND x.id < $1 ORDER BY x.id DESC LIMIT $2))"
         }
         Some(_) => return Err(Problem::invalid("That is not an address.")),
     };
     // Only what something arrived for. A deposit address is nobody else's business before it is paid.
+    let assets = if page.address.is_some() { 4 } else { 3 };
     let query = format!(
-        "{SELECT} WHERE t.source_tx IS NOT NULL AND t.id < $1{filter} ORDER BY t.id DESC LIMIT $2"
+        "{SELECT} WHERE t.source_tx IS NOT NULL AND t.id < $1 AND t.asset = ANY(${assets}){filter} \
+         ORDER BY t.id DESC LIMIT $2"
     );
     let mut query = sqlx::query_as::<_, Transfer>(AssertSqlSafe(query))
         .bind(before)
@@ -386,6 +439,7 @@ pub async fn list(
     if let Some(address) = &page.address {
         query = query.bind(address);
     }
+    query = query.bind(served(&app));
     let mut rows = query.fetch_all(&app.db).await?;
     let more = rows.len() > usize::try_from(limit).unwrap_or(0);
     if more {
@@ -468,9 +522,11 @@ fn entry(view: &Value, deposit: bool, e: &Entry) -> Value {
         _ => None,
     };
     let transaction = side.map(|s| &view[s]).filter(|t| {
-        e.tx_hash
-            .as_ref()
-            .is_some_and(|h| t["hash"] == hex::encode(h) || t["hash"] == model::bitcoin_hex(h))
+        e.tx_hash.as_ref().is_some_and(|h| {
+            t["hash"] == hex::encode(h)
+                || t["hash"] == model::bitcoin_hex(h)
+                || std::str::from_utf8(h).is_ok_and(|text| t["hash"] == text)
+        })
     });
     json!({ "version": e.seq, "status": e.status, "step": e.step, "reason": e.reason,
             "transaction": transaction, "detail": e.detail, "at": rfc3339(e.at) })
@@ -480,6 +536,14 @@ pub async fn lookup(
     State(app): State<App>,
     Path((chain, hash)): Path<(String, String)>,
 ) -> Result<Json<Value>, Problem> {
+    let route = app
+        .chains
+        .routes()
+        .iter()
+        .find(|r| r.deployment.chain == chain);
+    if let Some(route) = route {
+        return routes::api::lookup(&app, route, chain, hash, context(&app).await?).await;
+    }
     let bitcoin = match chain.as_str() {
         c if c == app.config.bitcoin.chain() => true,
         STELLAR => false,

@@ -1,14 +1,18 @@
 export { outputScript, segwitAddress } from "./address.ts";
-export { formatAmount, parseAmount } from "./amount.ts";
+export { formatAmount, parseAmount, stellarUnits } from "./amount.ts";
 export {
+  readGateway,
   readVault,
   type BridgeVault,
   type Fetch,
+  type Gateway,
   type RpcOptions,
 } from "./bridge.ts";
 export { type BitcoinNetwork, chains, NETWORK_PASSPHRASE } from "./chains.ts";
 export * from "./client.ts";
 export {
+  commit,
+  type CommitTerms,
   depositAddress,
   type DepositAddressResult,
   type DepositTerms,
@@ -40,9 +44,12 @@ export type {
 } from "./types.ts";
 export {
   depositId,
+  gatewayWithdrawal,
   transferSalt,
   withdrawalId,
   withdrawalRequest,
   type ContractCall,
+  type GatewayWithdrawalTerms,
   type WithdrawalTerms,
 } from "./withdrawal.ts";
+export { parseAddress, type PinnedRoute, vaultAddress } from "./vaults.ts";

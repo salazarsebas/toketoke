@@ -2,11 +2,15 @@ openapi: 3.1.1
 info:
   title: toketoke API
   version: 0.1.0
-  summary: Move bitcoin into and out of Stellar, and check every step yourself.
+  summary: Move coins into and out of Stellar, and check every step yourself.
   description: |
     Bitcoin signet into Stellar testnet and back. One request shape for both directions: a
     transfer whose destination is Stellar is a deposit, one whose source is Stellar is a
     withdrawal.
+
+    A server may also serve routes to the test networks of Ethereum (`eth`), Solana (`sol`)
+    and Starknet (`strk`). On Bitcoin a light client on Stellar checks the chain itself. For
+    these three, Stellar believes a quorum of operators and one of co-signers.
 
     **Creating a transfer moves no money.** It returns instructions. Funds move only when the
     user sends to a deposit address or signs a call to the bridge contract.
@@ -18,9 +22,12 @@ info:
 
     - **Amounts** are `{ "units": "150000", "decimals": 8 }`: a whole number of the smallest
       unit, as a string. Never a JSON number. Bitcoin has 8 decimals on Bitcoin and 7 on
-      Stellar. A request with the wrong decimals is rejected.
-    - **Chains** are CAIP-2 ids: `bip122:00000008819873e925422c1ff0f99f7c` (signet) and
-      `stellar:testnet`.
+      Stellar. A request with the wrong decimals is rejected. An asset of a route has its
+      network's decimals there (ETH and STRK 18, SOL 9) and 7 on Stellar, and an amount that
+      is no whole number of the smallest unit on Stellar is rejected too.
+    - **Chains** are CAIP-2 ids: `bip122:00000008819873e925422c1ff0f99f7c` (signet),
+      `stellar:testnet`, `eip155:11155111`, `solana:<genesis hash>` and `starknet:SN_SEPOLIA`.
+    - **Transaction ids** are written as the explorers of their chain write them.
     - **Times** are UTC, RFC 3339. A value that does not exist yet is `null`.
     - **Unknown fields** in a request are rejected. Unknown fields in a response are ignored.
     - `TransferStatus` and `Direction` are closed lists. `reason`, `step`, error `code`,
@@ -106,7 +113,7 @@ paths:
       operationId: createQuote
       tags: [Transfers]
       summary: What arrives for an amount sent
-      description: Reserves nothing. The fee is set in the bridge contract and cannot change.
+      description: Reserves nothing. The fee is set in the bridge or gateway contract and cannot change.
       requestBody:
         required: true
         content:
@@ -132,6 +139,10 @@ paths:
         For a withdrawal the call is `bridge.request(owner, salt, units, script)`:
         `owner` is `sender`, `salt` is the SHA-256 of the transfer id as UTF-8, `units` is
         `amount.units` as i128 and `script` is the output script of `recipient`.
+
+        For a withdrawal of a route it is `gateway.withdraw(owner, salt, units, recipient)`:
+        `units` as i128 includes the fee and `recipient` is the address as 32 bytes, with
+        zeros in front if it is shorter.
 
         While either chain cannot be read there are no instructions, and the answer is 503.
       parameters:
@@ -202,10 +213,16 @@ paths:
       operationId: lookupTransaction
       tags: [Transfers]
       summary: I sent it, where is it?
-      description: A transaction not seen yet is a 200 with `not_seen`, not a 404.
+      description: |
+        A transaction not seen yet is a 200 with `not_seen`, not a 404. For the chain of a
+        route only what this server stored is found: `tracked` or `not_seen`.
       parameters:
         - { name: chain, in: path, required: true, schema: { type: string } }
-        - { name: hash, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+        - name: hash
+          in: path
+          required: true
+          description: 'Bitcoin and Stellar: 64 lower case hex digits. Else as the explorer of the chain writes it.'
+          schema: { type: string, pattern: '^[0-9a-zA-Z]{1,100}$' }
       responses:
         '200':
           description: What we know about it.
@@ -282,6 +299,11 @@ components:
         `step` says more precisely where a transfer is. An `expired` transfer goes on if its
         funds arrive after all.
 
+        On a route a deposit is `confirming` while the coins are at the address or swept and
+        not final, `authorizing` while guardians attest, `settling` once `credit` is sent. A
+        withdrawal is `settling` once the release is sent and `completed` when it cannot be
+        undone. Coins that arrive at an address again make a transfer of their own.
+
     ChainTransaction:
       type: object
       required: [chain, hash, confirmations, required_confirmations, url]
@@ -310,7 +332,7 @@ components:
         reason: { type: ['string', 'null'], description: 'Why it is paused, as in `DirectionState`. Null while it is open.' }
         minimum:
           $ref: '#/components/schemas/Amount'
-          description: 'In source units. A deposit: smallest amount sent. A withdrawal: the smallest amount whose payout after the fee reaches 5,000 sats.'
+          description: 'In source units. A deposit: smallest amount sent. A withdrawal: the smallest amount whose payout after the fee reaches the smallest payout, 5,000 sats on Bitcoin.'
         maximum: { $ref: '#/components/schemas/Amount', description: Largest single transfer, in source units. }
         available: { $ref: '#/components/schemas/Amount', description: 'What the limits leave right now, in source units. Zero while it is paused.' }
         fee: { $ref: '#/components/schemas/FeeSchedule' }
@@ -341,8 +363,8 @@ components:
             properties:
               chain: { type: string }
               chain_name: { type: string }
-              kind: { type: string, description: '`native` or `stellar_asset`.' }
-              reference: { type: ['string', 'null'], description: '`CODE:ISSUER` on Stellar.' }
+              kind: { type: string, description: '`native`, `token` or `stellar_asset`.' }
+              reference: { type: ['string', 'null'], description: '`CODE:ISSUER` on Stellar, the contract of a `token` elsewhere.' }
               contract: { type: ['string', 'null'], description: Token contract on Stellar. }
               decimals: { type: integer }
 
@@ -378,13 +400,13 @@ components:
         amount:
           $ref: '#/components/schemas/Amount'
           description: What the user sends. On a deposit, whatever arrives above the minimum is moved.
-        recipient: { type: string, description: 'Deposit: a Stellar account or contract. Withdrawal: a `tb1` address.' }
+        recipient: { type: string, description: 'Deposit: a Stellar account or contract. Withdrawal: an address of the destination chain, on Bitcoin a `tb1` address.' }
         sender: { type: string, description: 'Required for a withdrawal: the Stellar account that signs.' }
         refund_address:
           type: string
           pattern: '^tb1q[02-9ac-hj-np-z]{38}$'
           description: |
-            Required for a deposit: any ordinary `tb1q` address of the depositor (P2WPKH). It is
+            Required for a deposit of bitcoin, and not allowed on a route: any ordinary `tb1q` address of the depositor (P2WPKH). It is
             part of the deposit address. The key behind it can take the deposit back alone after
             4,320 blocks.
 
@@ -394,19 +416,24 @@ components:
         **Compute it before showing it.** Take recipient and refund address from your own
         request and the keys from the bridge contract through your own RPC. The contract
         rebuilds the same address before it credits a deposit.
+
+        On a route, `commit` follows from the Stellar network, the gateway, your recipient and
+        `salt`, and the address from the vault and `commit`, as the deployment file describes.
+        Guardians check that the commit stands for the recipient before they attest.
       required: [address, recipient, refund_address, minimum, derivation]
       properties:
         address: { type: string }
         recipient: { type: string }
-        refund_address: { type: string }
+        refund_address: { type: ['string', 'null'], description: Null on a route. }
         minimum: { $ref: '#/components/schemas/Amount' }
         derivation:
           type: object
-          required: [type, version, salt]
+          required: [type, salt]
           properties:
-            type: { type: string, description: '`bitcoin_p2wsh`. Show no address of a type you do not know.' }
-            version: { type: integer, minimum: 0, description: Version of the vault keys in the bridge contract. }
+            type: { type: string, description: '`bitcoin_p2wsh` or `vault`. Show no address of a type you do not know.' }
+            version: { type: integer, minimum: 0, description: '`bitcoin_p2wsh` only. Version of the vault keys in the bridge contract.' }
             salt: { type: integer, minimum: 0, maximum: 4294967295 }
+            commit: { type: string, pattern: '^[0-9a-f]{64}$', description: '`vault` only. What the address stands for.' }
 
     NextAction:
       description: What the user has to do. An unknown `type` means the client is too old.
@@ -439,7 +466,7 @@ components:
         type: { type: string, const: invoke_stellar_contract }
         chain: { type: string }
         contract: { type: string, pattern: '^C[A-Z2-7]{55}$' }
-        function: { type: string, description: '`request`' }
+        function: { type: string, description: '`request` of the bridge, or `withdraw` of a gateway.' }
         arguments:
           type: array
           items:
@@ -508,7 +535,8 @@ components:
             Why it is in this status: `trustline_missing`, `account_missing`,
             `recipient_not_authorized`, `below_minimum`, `limit_reached`, `too_old`, `stopped`,
             `guardians_unavailable`, `cancelled_by_sender`, `fee_wallet_empty` (nothing is lost: a
-            withdrawal not yet signed should not be signed now, an approved payout waits).
+            withdrawal not yet signed should not be signed now, an approved payout waits),
+            `vault_refused` (a route's vault does not pay yet, for example above its daily limit).
         amounts: { $ref: '#/components/schemas/TransferAmounts' }
         sender: { type: ['string', 'null'] }
         recipient: { type: string }
@@ -525,7 +553,7 @@ components:
           type: ['string', 'null']
           pattern: '^[0-9a-f]{64}$'
           description: |
-            Id in the bridge contract. Deposit: SHA-256 of the 36 byte outpoint (txid in
+            Id in the bridge contract, or in the vault and gateway of a route. Deposit: SHA-256 of the 36 byte outpoint (txid in
             internal byte order, then the output index, little endian). Withdrawal: SHA-256 of
             the sender's address as XDR `ScVal`, then the salt.
         estimated_completion_at: { type: ['string', 'null'], format: date-time }
@@ -626,7 +654,7 @@ components:
             token: { type: string }
         directions:
           type: array
-          description: One entry for deposits and one for withdrawals.
+          description: One entry for deposits and one for withdrawals of each asset.
           items: { $ref: '#/components/schemas/DirectionState' }
         chains:
           type: array
@@ -655,8 +683,9 @@ components:
 
     DirectionState:
       type: object
-      required: [direction, status, since, stopped_by, until, reason, available, maximum, total_remaining]
+      required: [asset, direction, status, since, stopped_by, until, reason, available, maximum, total_remaining]
       properties:
+        asset: { type: string }
         direction: { $ref: '#/components/schemas/Direction' }
         status:
           type: string
@@ -675,8 +704,10 @@ components:
             - `light_client_behind`: the light client on Stellar lags behind Bitcoin
             - `fee_wallet_empty`: nothing to pay the Bitcoin miner of a payout with
             - `fee_wallet_unread`: that wallet has not been read lately
-        available: { $ref: '#/components/schemas/Amount', description: 'What can move now, in bitcoin units (8 decimals). Zero unless it is open.' }
-        maximum: { $ref: '#/components/schemas/Amount', description: Largest single transfer (8 decimals). }
+            - `chain_unread`: the chain of a route or its contracts cannot be read
+            - `fee_account_low`: our account on a route's network has too little for fees
+        available: { $ref: '#/components/schemas/Amount', description: 'What can move now, in the decimals of the asset outside Stellar (bitcoin 8). Zero unless it is open.' }
+        maximum: { $ref: '#/components/schemas/Amount', description: Largest single transfer, in the same decimals. }
         total_remaining:
           description: What the issuer may still ever create. Deposits only.
           oneOf: [{ $ref: '#/components/schemas/Amount' }, { type: 'null' }]
@@ -709,7 +740,9 @@ components:
             `invalid_request`, `invalid_address`, `decimals_mismatch`, `idempotency_key_reused`,
             `idempotency_key_in_progress`, `transfer_not_found`, `route_not_found`,
             `route_paused`, `amount_below_minimum`, `amount_above_maximum`, `limit_reached`,
-            `rate_limited`, `chain_unavailable`, `internal`.
+            `recipient_cannot_receive`, `rate_limited`, `chain_unavailable`, `internal`.
+            `recipient_cannot_receive`: the address of a withdrawal is a program or contract that the vault of the
+            route can never pay. Nothing was made, so there is nothing to burn.
         detail: { type: string }
         request_id: { type: string }
         errors:

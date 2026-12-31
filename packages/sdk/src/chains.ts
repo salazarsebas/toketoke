@@ -4,6 +4,9 @@ export const chains = {
   bitcoinSignet: "bip122:00000008819873e925422c1ff0f99f7c",
   /** A chain on your own machine. */
   bitcoinRegtest: "bip122:0f9188f13cb7b2c71f2a335e3a4fc328",
+  ethereumSepolia: "eip155:11155111",
+  solanaDevnet: "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+  starknetSepolia: "starknet:SN_SEPOLIA",
 } as const;
 
 /**

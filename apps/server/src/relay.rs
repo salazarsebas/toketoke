@@ -18,12 +18,13 @@ use crate::api::network::{self, Read};
 use crate::api::problem::Problem;
 use crate::chain::{Bridge, Deposit, Tip};
 use crate::model::{self, bitcoin_hex};
+use crate::routes;
 use crate::work::deposits::{FRESH_BLOCKS, OPEN, Open};
 
 /// Guardians leave an attestation that expires later than this alone.
-const RENEW_SECONDS: i64 = 3600;
+pub(crate) const RENEW_SECONDS: i64 = 3600;
 /// The registry accepts an attestation that lives at most this long.
-const MOST_VALID_SECONDS: i64 = 86_400 + 60;
+pub(crate) const MOST_VALID_SECONDS: i64 = 86_400 + 60;
 /// Far more than the largest request: one signature per input of a payout.
 const BODY_LIMIT: usize = 16 * 1024;
 
@@ -32,11 +33,16 @@ pub fn router() -> Router<App> {
         .route("/relay/v1/work", get(work))
         .route("/relay/v1/attestations", post(attestation))
         .route("/relay/v1/signatures", post(signatures))
+        .route(
+            "/relay/v1/route-attestations",
+            post(routes::relay::attestation),
+        )
+        .route("/relay/v1/route-signatures", post(routes::relay::signature))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(Extension(Shared::default()))
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     OffsetDateTime::now_utc().unix_timestamp()
 }
 
@@ -108,10 +114,16 @@ async fn gather(app: &App) -> Result<Value, Problem> {
         .iter()
         .map(|txid| bitcoin_hex(&model::bytes32(txid)))
         .collect();
-    Ok(json!({ "deposits": deposits, "orders": orders }))
+    let mut work = json!({ "deposits": deposits, "orders": orders });
+    if !app.chains.routes().is_empty() {
+        let (credits, releases) = routes::relay::work(app).await?;
+        work["credits"] = Value::Array(credits);
+        work["releases"] = Value::Array(releases);
+    }
+    Ok(work)
 }
 
-fn bytes(text: &str) -> Result<Vec<u8>, Problem> {
+pub(crate) fn bytes(text: &str) -> Result<Vec<u8>, Problem> {
     hex::decode(text).map_err(|_| Problem::invalid("Expected hex."))
 }
 
@@ -124,12 +136,12 @@ fn txid(text: &str) -> Result<[u8; 32], Problem> {
     Ok(id)
 }
 
-fn refused(detail: &str) -> Problem {
+pub(crate) fn refused(detail: &str) -> Problem {
     Problem::refused("invalid_request", "/signature", detail)
 }
 
 /// Found out only by asking the chains, so these are counted (`web::Guard`).
-fn wrong_signature(detail: &str) -> Problem {
+pub(crate) fn wrong_signature(detail: &str) -> Problem {
     Problem::new(StatusCode::FORBIDDEN, "invalid_signature", detail)
 }
 

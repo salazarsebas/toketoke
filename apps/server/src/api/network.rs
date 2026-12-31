@@ -14,6 +14,7 @@ use crate::chain::{Bridge, FeeWallet, Stop, Tip};
 use crate::model::{
     self, BITCOIN_DECIMALS, SATS_PER_UNIT, STELLAR, STELLAR_DECIMALS, amount, rfc3339,
 };
+use crate::routes;
 
 /// A reading older than this is degraded, older than the second it is down.
 const STALE_SECONDS: i64 = 60;
@@ -39,7 +40,7 @@ impl<T> Read<T> {
         }
     }
 
-    fn health(&self) -> &'static str {
+    pub fn health(&self) -> &'static str {
         match (OffsetDateTime::now_utc() - self.observed_at).whole_seconds() {
             a if a <= STALE_SECONDS => "operational",
             a if a <= DOWN_SECONDS => "degraded",
@@ -63,7 +64,7 @@ pub async fn last<T: serde::de::DeserializeOwned>(
     Ok(Read { value, observed_at })
 }
 
-fn time(seconds: u64) -> Option<String> {
+pub fn time(seconds: u64) -> Option<String> {
     let at = OffsetDateTime::from_unix_timestamp(i64::try_from(seconds).ok()?).ok()?;
     Some(rfc3339(at))
 }
@@ -209,6 +210,7 @@ pub async fn status(State(app): State<App>) -> Result<Json<Value>, Problem> {
         };
         directions.push({
             json!({
+                "asset": "btc",
                 "direction": if deposit { "deposit" } else { "withdrawal" },
                 "status": d.status,
                 "since": since.and_then(time),
@@ -220,6 +222,10 @@ pub async fn status(State(app): State<App>) -> Result<Json<Value>, Problem> {
                 "total_remaining": deposit.then(|| units(sats(b.issue_total_remaining_sats))),
             })
         });
+    }
+    let readings = routes::api::readings(&app).await?;
+    for (route, read) in &readings {
+        directions.extend(routes::api::directions(route, read.as_ref()));
     }
     let last: Vec<Signing> = sqlx::query_as("SELECT key, chain, tx, at FROM last_signed")
         .fetch_all(&app.db)
@@ -277,6 +283,22 @@ pub async fn status(State(app): State<App>) -> Result<Json<Value>, Problem> {
     } else {
         "operational"
     };
+    let mut chains = vec![bitcoin, stellar];
+    for (route, read) in &readings {
+        if let Some(read) = read {
+            let d = &route.deployment;
+            let at = read.observed_at;
+            let s = &read.value;
+            chains.push(chain(
+                &d.chain,
+                &d.chain_name,
+                read.health(),
+                s.height,
+                s.time,
+                at,
+            ));
+        }
+    }
     Ok(Json(json!({
         "status": status,
         "checked_at": rfc3339(OffsetDateTime::now_utc()),
@@ -288,14 +310,14 @@ pub async fn status(State(app): State<App>) -> Result<Json<Value>, Problem> {
             "token": b.token_contract,
         },
         "directions": directions,
-        "chains": [bitcoin, stellar],
+        "chains": chains,
         "guardians": { "set": b.guardian_set, "vault_version": b.vault_version, "members": members },
     })))
 }
 
 pub async fn assets(State(app): State<App>) -> Result<Json<Value>, Problem> {
     let b: Read<Bridge> = last(&app, "bridge").await?;
-    Ok(Json(json!({ "data": [{
+    let mut data = vec![json!({
         "id": "btc",
         "symbol": "BTC",
         "name": "Bitcoin",
@@ -305,7 +327,9 @@ pub async fn assets(State(app): State<App>) -> Result<Json<Value>, Problem> {
             { "chain": STELLAR, "chain_name": "Stellar testnet", "kind": "stellar_asset",
               "reference": b.value.token_asset, "contract": b.value.token_contract, "decimals": STELLAR_DECIMALS },
         ],
-    }] })))
+    })];
+    data.extend(app.chains.routes().iter().map(|r| routes::api::asset(r)));
+    Ok(Json(json!({ "data": data })))
 }
 
 #[derive(Deserialize)]
@@ -330,7 +354,7 @@ pub async fn routes(
     let unfunded = unfunded(&app).await;
     let b = &bridge.value;
     let bitcoin = app.config.bitcoin.chain();
-    let data: Vec<Value> = [(true, "deposit"), (false, "withdrawal")]
+    let mut data: Vec<Value> = [(true, "deposit"), (false, "withdrawal")]
         .into_iter()
         .filter(|(_, name)| filter.direction.as_deref().is_none_or(|d| d == *name))
         .filter(|_| filter.asset.as_deref().is_none_or(|a| a == "btc"))
@@ -358,6 +382,15 @@ pub async fn routes(
             })
         })
         .collect();
+    for (route, read) in routes::api::readings(&app).await? {
+        if filter.asset.as_deref().is_none_or(|a| a == route.asset()) {
+            let entries = routes::api::routes(&route, read.as_ref()).into_iter();
+            data.extend(entries.filter(|r| {
+                let direction = filter.direction.as_deref();
+                direction.is_none_or(|d| r["direction"] == d)
+            }));
+        }
+    }
     Ok(Json(json!({ "data": data })))
 }
 
@@ -375,10 +408,33 @@ pub struct Amount {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QuoteRequest {
-    asset: String,
-    source_chain: String,
-    destination_chain: String,
-    amount: Amount,
+    pub asset: String,
+    pub source_chain: String,
+    pub destination_chain: String,
+    pub amount: Amount,
+}
+
+/// The units of a request, if they are written as a whole number.
+pub fn whole_number(amount: &Amount) -> Result<&str, Problem> {
+    let digits = &amount.units;
+    let canonical = !digits.is_empty()
+        && digits.len() <= 38
+        && digits.bytes().all(|c| c.is_ascii_digit())
+        && (digits.len() == 1 || !digits.starts_with('0'));
+    if !canonical {
+        return Err(Problem::invalid(
+            "amount.units is a whole number written as a string.",
+        ));
+    }
+    Ok(digits)
+}
+
+pub fn above() -> Problem {
+    Problem::refused(
+        "amount_above_maximum",
+        "/amount/units",
+        "Above the largest single transfer.",
+    )
 }
 
 /// The direction named by the chains, and the amount in satoshis, checked against the bridge's limits.
@@ -416,23 +472,7 @@ pub fn check(
             format!("Expected {decimals} decimals."),
         ));
     }
-    let digits = &amount.units;
-    let canonical = !digits.is_empty()
-        && digits.len() <= 38
-        && digits.bytes().all(|c| c.is_ascii_digit())
-        && (digits.len() == 1 || !digits.starts_with('0'));
-    if !canonical {
-        return Err(Problem::invalid(
-            "amount.units is a whole number written as a string.",
-        ));
-    }
-    let above = || {
-        Problem::refused(
-            "amount_above_maximum",
-            "/amount/units",
-            "Above the largest single transfer.",
-        )
-    };
+    let digits = whole_number(amount)?;
     let n: i64 = digits.parse().map_err(|_| above())?;
     let value = if deposit {
         n
@@ -462,6 +502,9 @@ pub async fn quote(
     body: Result<Json<QuoteRequest>, JsonRejection>,
 ) -> Result<Json<Value>, Problem> {
     let Json(q) = body.map_err(|e| Problem::invalid(e.body_text()))?;
+    if let Some(route) = routes::api::pick(&app, &q.asset)? {
+        return routes::api::quote(route, q).map(Json);
+    }
     let b: Read<Bridge> = last(&app, "bridge").await?;
     let b = b.value;
     let (deposit, value) = check(
@@ -495,5 +538,7 @@ pub async fn reserves(State(app): State<App>) -> Result<Json<Value>, Problem> {
     if report.health() != "operational" {
         report.value["status"] = json!("unknown");
     }
-    Ok(Json(json!({ "data": [report.value] })))
+    let mut data = vec![report.value];
+    data.extend(routes::api::reserves(&app).await?);
+    Ok(Json(json!({ "data": data })))
 }

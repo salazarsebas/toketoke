@@ -1,6 +1,6 @@
 # toketoke
 
-Move bitcoin into and out of Stellar, and check every step yourself. For Node 22.18 or newer, bun and browsers. No runtime dependencies. Test networks only, not audited.
+Move bitcoin, ether, SOL and STRK into and out of Stellar, and check every step yourself. For Node 22.18 or newer, bun and browsers. The only runtime dependencies are the hashes and curves of `@noble` and `@scure`, pinned. Test networks only, not audited.
 
 ```ts
 import { chains, parseAmount, Toketoke } from "toketoke";
@@ -30,6 +30,33 @@ A withdrawal is the same call with the chains swapped, a `sender`, and 7 decimal
 
 Everything defaults to Bitcoin signet. For a bridge on a regtest chain of your own, set `bitcoinNetwork: "regtest"` and use `chains.bitcoinRegtest`; each refuses the addresses of the other.
 
+## Ether, SOL and STRK
+
+One vault contract per network holds the coins, and one gateway contract on Stellar per vault creates and burns its token. Pin the routes of the deployment file, and name an RPC server of your own:
+
+```ts
+import deployment from "./testnet.json" with { type: "json" }; // from the documentation
+
+const toketoke = new Toketoke({
+  baseUrl: "http://localhost:8080",
+  rpc: "https://soroban-testnet.stellar.org",
+  routes: deployment.routes,
+});
+
+const { instructions } = await toketoke.createTransfer({
+  asset: "eth",
+  source_chain: chains.ethereumSepolia,
+  destination_chain: chains.stellarTestnet,
+  amount: parseAmount("0.01", 18),
+  recipient: "G...",
+});
+if (instructions?.type === "send_to_vault") show(instructions.address); // computed here
+```
+
+Before an address is shown, the gateway's config is read from Stellar and has to name the pinned network, vault, asset and token, and the address is computed from the vault and your own recipient. The smallest deposit is the vault's, from the pinned rules. A withdrawal has a `sender`, a `recipient` on the other network and 7 decimals; its instructions are the call to `gateway.withdraw`. Amounts are whole units of the token on Stellar (`stellarUnits`). For a gateway on another Stellar network than testnet, set `passphrase`.
+
+What differs from Bitcoin: nothing takes a deposit back, and no contract on Stellar checks these chains. You believe 5 of 7 operators and 2 of 3 co-signers.
+
 | Without the API | What it does |
 | --- | --- |
 | `readVault(bridge, { rpc })` | The vault's keys, refund delay and smallest deposit, from the contract |
@@ -37,6 +64,11 @@ Everything defaults to Bitcoin signet. For a bridge on a regtest chain of your o
 | `withdrawalId(owner, salt)` | The id `bridge.cancel` takes |
 | `withdrawalRequest(terms)` | Contract, function and arguments of a withdrawal |
 | `depositId(txid, vout)` | The bridge's id of a deposit |
+| `commit(terms)` | The 32 bytes a deposit address stands for |
+| `vaultAddress(route, commit)` | The deposit address of a vault |
+| `readGateway(gateway, { rpc })` | The gateway's network, vault, asset and token |
+| `gatewayWithdrawal(terms)` | Contract, function and arguments of `gateway.withdraw` |
+| `parseAddress(chain, text)` | An address of Ethereum, Solana or Starknet as 32 bytes, or a `TypeError` |
 
 Deposit instructions also carry what you need to keep or show, all read from the contract: `witnessScript`, `refundAfter`, the thresholds of both groups (`operators`, `cosigners`) and `minimum`. A smaller amount is a `VerificationError` with reason `below_minimum` and no address. Store the witness script: with it, the key of your refund address takes back a deposit that was never credited (`examples/take-back.ts`). A pinned `vault` needs `minimum` too.
 
@@ -46,6 +78,6 @@ Errors: `ApiError` (`status`, `code`, `requestId`, `retryAfter`, `fields`), `Con
 
 The package ships TypeScript sources: set `allowImportingTsExtensions` if your compiler complains about `.ts` imports.
 
-Size, minified and gzipped: 6.6 kB for everything, 3.6 kB for the address check alone (`bun run size`).
+Size, minified and gzipped (`bun run size`): 7.9 kB for everything a Bitcoin page loads, 3.7 kB for the Bitcoin address check alone. Each other network is loaded with `import()` when first used, if your bundler splits code, and brings the page to 12.0 kB (Ethereum), 22.3 kB (Starknet) or 26.2 kB (Solana).
 
 Tests: `bun run test` runs the same cases in bun, Node and Chromium against `test/mock.ts`, which is checked against `docs/api/openapi.yaml`.

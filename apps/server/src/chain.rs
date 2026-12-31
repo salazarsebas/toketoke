@@ -1,7 +1,11 @@
 //! What the server needs from Bitcoin and Stellar, and nothing about how it is done. `crates/chains` implements
 //! this, tests use the stand-in in `fake`.
 
+use std::sync::Arc;
+
 use async_trait::async_trait;
+
+use crate::routes::Route;
 
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
@@ -303,6 +307,88 @@ pub enum Call {
     Relocate {
         deposits: Vec<Deposit>,
     },
+    /// Has the gateway of a route create the tokens of a deposit.
+    RouteCredit {
+        gateway: String,
+        id: [u8; 32],
+        to: String,
+        units: u64,
+        operators: Attestation,
+        cosigners: Attestation,
+    },
+}
+
+/// A quorum of one group of guardians: signatures with the position of their key in the registry's set.
+#[derive(Debug, Clone)]
+pub struct Attestation {
+    pub guardian_set: u32,
+    pub expiry: u64,
+    pub signatures: Vec<(u32, [u8; 64])>,
+}
+
+/// One version of the guardian set of a registry.
+#[derive(Debug, Clone)]
+pub struct GuardianSet {
+    pub keys: Vec<[u8; 32]>,
+    pub threshold: u32,
+    /// Bit i set means `keys[i]` no longer counts.
+    pub revoked: u32,
+}
+
+/// Something a gateway did, read from its events, with the Stellar transaction it happened in.
+#[derive(Debug, Clone)]
+pub enum GatewayEvent {
+    Credited { id: [u8; 32], tx: [u8; 32] },
+    Withdrawn { id: [u8; 32], tx: [u8; 32] },
+}
+
+/// Tokens a gateway burned. Amounts are units.
+#[derive(Debug, Clone)]
+pub struct Burned {
+    pub owner: String,
+    /// What the vault pays.
+    pub units: u64,
+    pub fee: u64,
+    pub recipient: [u8; 32],
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Stops {
+    pub credits: bool,
+    /// Unix time.
+    pub withdrawals_until: u64,
+}
+
+/// What the issuer of a route's token has created, may create now and may still ever create, in units.
+#[derive(Debug, Clone, Copy)]
+pub struct Issuer {
+    pub issued: u64,
+    pub available: u64,
+    pub remaining: u64,
+}
+
+/// The contracts on Stellar that belong to the routes.
+#[async_trait]
+pub trait Gateways: Send + Sync {
+    /// The routes of the deployment whose networks can be reached.
+    fn routes(&self) -> &[Arc<Route>] {
+        &[]
+    }
+    /// Events after `cursor`, oldest first, and the cursor to pass next time.
+    async fn gateway_events(
+        &self,
+        gateway: &str,
+        cursor: Option<&str>,
+    ) -> Result<(Vec<GatewayEvent>, String)>;
+    async fn gateway_credited(&self, gateway: &str, id: &[u8; 32]) -> Result<bool>;
+    async fn gateway_withdrawal(&self, gateway: &str, id: &[u8; 32]) -> Result<Option<Burned>>;
+    async fn gateway_stops(&self, gateway: &str) -> Result<Stops>;
+    async fn current_set(&self, registry: &str) -> Result<u32>;
+    /// Refused if the registry has no such version.
+    async fn guardian_set(&self, registry: &str, version: u32) -> Result<GuardianSet>;
+    async fn issuer(&self, issuer: &str) -> Result<Issuer>;
+    /// Whether an account can receive `asset`, written `CODE:ISSUER`.
+    async fn holder(&self, address: &str, asset: &str) -> Result<AccountState>;
 }
 
 /// Signed and not sent. Times are the chain's own.
@@ -325,7 +411,7 @@ pub enum Fate {
 }
 
 #[async_trait]
-pub trait Chains: Send + Sync {
+pub trait Chains: Gateways {
     async fn bridge(&self) -> Result<Bridge>;
     async fn bitcoin_tip(&self) -> Result<Tip>;
 

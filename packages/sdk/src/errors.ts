@@ -38,11 +38,13 @@ export class ConnectionError extends ToketokeError {
 export type VerificationReason =
   | "below_minimum"
   | "bridge_not_found"
+  | "gateway_not_found"
   | "rpc_disagreement"
   | "unsupported"
   | "wrong_address"
   | "wrong_amount"
   | "wrong_call"
+  | "wrong_route"
   | "wrong_transfer";
 
 /**

@@ -1,13 +1,20 @@
-// Is every tkBTC covered? Counts the reserve coin by coin on Bitcoin, and compares it with the
-// tokens that exist and the withdrawals that wait to be paid.
+// Is every token covered? Counts the bitcoin reserve coin by coin and asks what each vault
+// holds, and compares it with the tokens that exist.
 //
 //   BRIDGE_ID=C... bun count-reserve.ts
+//   DEPLOYMENT=testnet.json bun count-reserve.ts
 //
-// The server (API_URL) only says at which addresses to look. A coin counts when the bridge
-// contract has it on record and a Bitcoin explorer sees it. A server that lies can hide coins,
-// it cannot add any. RPC_URL, HORIZON_URL and BITCOIN_API can be the ones you trust, or yours.
+// DEPLOYMENT is the deployment file from the documentation, and counts every route in it. For
+// bitcoin the server (API_URL) only says at which addresses to look: a coin counts when the
+// bridge contract has it on record and a Bitcoin explorer sees it, so a server that lies can
+// hide coins, it cannot add any. A vault is one account, and the server is not asked at all.
+// RPC_URL, HORIZON_URL, BITCOIN_API, ETH_RPC_URL, SOL_RPC_URL and STRK_RPC_URL can be the
+// ones you trust, or yours.
+import { readFileSync } from "node:fs";
+
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { Asset, contract, Networks } from "@stellar/stellar-sdk";
-import { formatAmount } from "toketoke";
+import { formatAmount, type PinnedRoute } from "toketoke";
 
 export interface Sources {
   bridge: string;
@@ -161,30 +168,167 @@ export async function countReserve(s: Sources): Promise<Count> {
   }
 }
 
-if (import.meta.main) {
-  const bridge = process.env["BRIDGE_ID"];
-  if (!bridge) throw new Error("usage: BRIDGE_ID=C... bun count-reserve.ts");
-  const count = await countReserve({
-    bridge,
-    api: process.env["API_URL"] ?? "http://localhost:8080",
-    rpc: process.env["RPC_URL"] ?? "https://soroban-testnet.stellar.org",
-    horizon:
-      process.env["HORIZON_URL"] ?? "https://horizon-testnet.stellar.org",
-    bitcoin: process.env["BITCOIN_API"] ?? "https://mempool.space/signet/api",
-    passphrase: Networks.TESTNET,
+/** A route as the deployment file has it. */
+export type DeployedRoute = PinnedRoute & {
+  symbol: string;
+  vault_address: string;
+  contracts: { issuer: string };
+};
+
+/** A call to a public server of the other network. */
+async function ask<T>(
+  url: string,
+  method: string,
+  params: unknown,
+): Promise<T> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    signal: AbortSignal.timeout(20_000),
   });
-  const btc = (units: bigint) => `${formatAmount({ units, decimals: 8 })} BTC`;
-  for (const [outpoint, sats] of count.coins)
-    console.log(`${outpoint}  ${btc(sats)}`);
-  console.log(`on Bitcoin           ${btc(count.locked)}`);
-  console.log(`tkBTC in existence   ${btc(count.tokens)}`);
-  console.log(`withdrawals to pay   ${btc(count.owed)}`);
-  console.log(
-    count.covered
-      ? "COVERED"
-      : count.owed > 0n
-        ? "SHORT, or a payout was mined and is not off the books yet. Count again in half an hour."
-        : "SHORT",
+  const { result, error } = (await response.json()) as {
+    result?: T;
+    error?: { message: string };
+  };
+  if (result === undefined)
+    throw new Error(`${url} ${method}: ${error?.message ?? response.status}`);
+  return result;
+}
+
+/** `starknet_keccak` of the name of a function. */
+const selector = (name: string) =>
+  `0x${(BigInt(`0x${Buffer.from(keccak_256(Buffer.from(name))).toString("hex")}`) % 2n ** 250n).toString(16)}`;
+
+interface SolanaAccount {
+  value: { lamports: number; data: [string, string] } | null;
+}
+
+const account = (url: string, address: string) =>
+  ask<SolanaAccount>(url, "getAccountInfo", [
+    address,
+    { encoding: "base64", commitment: "confirmed" },
+  ]);
+
+/** The coin of a route that an address has, in its smallest unit. */
+export async function balance(
+  route: DeployedRoute,
+  url: string,
+  address: string,
+): Promise<bigint> {
+  if (route.chain.startsWith("eip155:"))
+    return BigInt(await ask(url, "eth_getBalance", [address, "latest"]));
+  if (route.chain.startsWith("solana:"))
+    return BigInt((await account(url, address)).value?.lamports ?? 0);
+  const [low = "0x0", high = "0x0"] = await ask<string[]>(
+    url,
+    "starknet_call",
+    {
+      request: {
+        contract_address: `0x${route.coin}`,
+        entry_point_selector: selector("balance_of"),
+        calldata: [address],
+      },
+      block_id: "latest",
+    },
   );
-  process.exitCode = count.covered ? 0 : 1;
+  return BigInt(low) + (BigInt(high) << 128n);
+}
+
+export interface VaultCount {
+  /** Both in units of the token on Stellar. */
+  locked: bigint;
+  tokens: bigint;
+  covered: boolean;
+}
+
+/** What the issuer on Stellar says exists, and then what the vault holds. */
+export async function countVault(
+  route: DeployedRoute,
+  s: { rpc: string; node: string; passphrase: string },
+): Promise<VaultCount> {
+  const issuer = (await contract.Client.from({
+    contractId: route.contracts.issuer,
+    rpcUrl: s.rpc,
+    networkPassphrase: s.passphrase,
+    allowHttp: s.rpc.startsWith("http://"),
+  })) as unknown as { state(): Promise<{ result: { issued: bigint } }> };
+  const tokens = (await issuer.state()).result.issued;
+  let held = await balance(route, s.node, route.vault_address);
+  if (route.chain.startsWith("solana:")) {
+    // What keeps the account alive is nobody's coin.
+    const { value } = await account(s.node, route.vault_address);
+    const bytes = Buffer.from(value?.data[0] ?? "", "base64").length;
+    held -= BigInt(
+      await ask<number>(s.node, "getMinimumBalanceForRentExemption", [bytes]),
+    );
+  }
+  const locked = held / 10n ** BigInt(route.decimals - 7);
+  return { locked, tokens, covered: locked >= tokens };
+}
+
+const PUBLIC_NODES: Record<string, string> = {
+  eth: "https://ethereum-sepolia-rpc.publicnode.com",
+  sol: "https://api.devnet.solana.com",
+  strk: "https://starknet-sepolia-rpc.publicnode.com",
+};
+
+if (import.meta.main) {
+  const file = process.env["DEPLOYMENT"];
+  const deployment = file
+    ? (JSON.parse(readFileSync(file, "utf8")) as {
+        stellar?: { passphrase: string };
+        contracts?: { bridge?: string };
+        routes?: DeployedRoute[];
+      })
+    : {};
+  const bridge = process.env["BRIDGE_ID"] ?? deployment.contracts?.bridge;
+  const routes = deployment.routes ?? [];
+  if (!bridge && !routes.length)
+    throw new Error("usage: BRIDGE_ID=C... or DEPLOYMENT=file.json");
+  const rpc = process.env["RPC_URL"] ?? "https://soroban-testnet.stellar.org";
+  const passphrase = deployment.stellar?.passphrase ?? Networks.TESTNET;
+  let covered = true;
+
+  if (bridge) {
+    const count = await countReserve({
+      bridge,
+      api: process.env["API_URL"] ?? "http://localhost:8080",
+      rpc,
+      horizon:
+        process.env["HORIZON_URL"] ?? "https://horizon-testnet.stellar.org",
+      bitcoin: process.env["BITCOIN_API"] ?? "https://mempool.space/signet/api",
+      passphrase,
+    });
+    const btc = (units: bigint) =>
+      `${formatAmount({ units, decimals: 8 })} BTC`;
+    for (const [outpoint, sats] of count.coins)
+      console.log(`${outpoint}  ${btc(sats)}`);
+    console.log(`on Bitcoin           ${btc(count.locked)}`);
+    console.log(`tkBTC in existence   ${btc(count.tokens)}`);
+    console.log(`withdrawals to pay   ${btc(count.owed)}`);
+    console.log(
+      count.covered
+        ? "COVERED"
+        : count.owed > 0n
+          ? "SHORT, or a payout was mined and is not off the books yet. Count again in half an hour."
+          : "SHORT",
+    );
+    covered = count.covered;
+  }
+
+  for (const route of routes) {
+    const node =
+      process.env[`${route.asset.toUpperCase()}_RPC_URL`] ??
+      PUBLIC_NODES[route.asset];
+    if (!node) throw new Error(`set ${route.asset.toUpperCase()}_RPC_URL`);
+    const count = await countVault(route, { rpc, node, passphrase });
+    const shown = (units: bigint) =>
+      `${formatAmount({ units, decimals: 7 })} ${route.symbol}`;
+    console.log(`\nin the ${route.symbol} vault     ${shown(count.locked)}`);
+    console.log(`tk${route.symbol} in existence   ${shown(count.tokens)}`);
+    console.log(count.covered ? "COVERED" : "SHORT");
+    covered &&= count.covered;
+  }
+  process.exitCode = covered ? 0 : 1;
 }

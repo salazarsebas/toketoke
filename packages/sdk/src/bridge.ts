@@ -63,10 +63,11 @@ function unreadable(cause?: unknown): VerificationError {
 
 /** The contract's instance storage. */
 async function instance(
-  bridge: string,
+  contract: string,
   options: RpcOptions,
+  kind: "bridge" | "gateway",
 ): Promise<Map<string, Value>> {
-  const ledgerKey = contractDataKey(bridge);
+  const ledgerKey = contractDataKey(contract);
   const urls = [options.rpc].flat();
   if (!urls.length) throw new RangeError("no RPC endpoint configured");
   for (let attempt = 1; ; attempt++) {
@@ -82,8 +83,8 @@ async function instance(
       }
       if (stored instanceof Map) return stored;
       throw new VerificationError(
-        "bridge_not_found",
-        `${bridge} is not a bridge on this network.`,
+        `${kind}_not_found`,
+        `${contract} is not a ${kind} on this network.`,
       );
     }
     if (attempt === LEDGER_TRIES) {
@@ -122,7 +123,7 @@ export async function readVault(
   bridge: string,
   options: RpcOptions,
 ): Promise<BridgeVault> {
-  const storage = await instance(bridge, options);
+  const storage = await instance(bridge, options, "bridge");
   const version = storage.get('["Version"]');
   if (typeof version !== "number")
     throw new VerificationError(
@@ -141,5 +142,37 @@ export async function readVault(
     cosigners: group(field(keys, "cosigners"), field(keys, "cosign")),
     refundAfter,
     minimum,
+  };
+}
+
+/** What the gateway contract of a vault was made with. */
+export interface Gateway {
+  /** Id of the vault's network, the vault, and the asset they hold, 32 bytes each as hex. */
+  network: string;
+  vault: string;
+  asset: string;
+  token: string;
+}
+
+export async function readGateway(
+  gateway: string,
+  options: RpcOptions,
+): Promise<Gateway> {
+  const config = (await instance(gateway, options, "gateway")).get(
+    '["Config"]',
+  );
+  const word = (name: string): string => {
+    const value = field(config, name);
+    if (!(value instanceof Uint8Array) || value.length !== 32)
+      throw unreadable();
+    return toHex(value);
+  };
+  const token = field(config, "token");
+  if (typeof token !== "string") throw unreadable();
+  return {
+    network: word("network"),
+    vault: word("vault"),
+    asset: word("asset"),
+    token,
   };
 }

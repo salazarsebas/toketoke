@@ -1,5 +1,7 @@
 //! The words and shapes shared by the API and the worker.
 
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 use sqlx::postgres::PgConnection;
 use sqlx::{FromRow, Row};
@@ -8,6 +10,7 @@ use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
 use crate::chain::{Bridge, FeeWallet};
+use crate::routes::{self, Route};
 
 /// The Bitcoin test chain this server follows: the public signet, or a lab's own regtest.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -168,11 +171,18 @@ pub struct Transfer {
     pub salt: Option<i64>,
     pub version_of_keys: Option<i64>,
     pub witness_script: Option<Vec<u8>>,
+    /// `btc`, or the asset of a route.
+    pub asset: String,
+    pub route_commit: Option<Vec<u8>>,
+    pub route_address: Option<String>,
+    pub route_salt: Option<i64>,
 }
 
 /// Start of every query that returns a `Transfer`.
-pub const SELECT: &str = "SELECT t.*, a.address, a.refund_address, a.salt, a.version AS version_of_keys, a.witness_script \
-     FROM transfers t LEFT JOIN deposit_addresses a ON a.id = t.deposit_address_id";
+pub const SELECT: &str = "SELECT t.*, a.address, a.refund_address, a.salt, a.version AS version_of_keys, a.witness_script, \
+     r.address AS route_address, r.salt AS route_salt \
+     FROM transfers t LEFT JOIN deposit_addresses a ON a.id = t.deposit_address_id \
+     LEFT JOIN route_addresses r ON r.asset = t.asset AND r.commit = t.route_commit";
 
 /// The block explorer page of a transaction, where the chain has one. Bitcoin ids are given in internal byte order.
 pub fn explorer(chain: &str, tx: &[u8]) -> Option<String> {
@@ -195,6 +205,7 @@ pub struct Context {
     pub bitcoin_height: i64,
     /// The fee wallet cannot pay for a payout, so nobody should be asked to send tokens.
     pub unfunded: bool,
+    pub routes: Vec<Arc<Route>>,
 }
 
 impl Context {
@@ -226,6 +237,14 @@ impl Context {
         self.bridge
             .as_ref()
             .map_or(3, |b| i64::from(b.confirmations))
+    }
+
+    /// The transaction of a route's network. Its id is stored as that network writes it, and it is only stored once it
+    /// cannot be undone, or else the transfer is not completed yet.
+    fn route_transaction(route: &Route, hash: &[u8], done: bool) -> Value {
+        let hash = String::from_utf8_lossy(hash);
+        json!({ "chain": route.deployment.chain, "hash": hash, "index": null, "confirmations": u8::from(done),
+                "required_confirmations": 1, "url": route.explorer(&hash) })
     }
 
     fn transaction(
@@ -305,22 +324,74 @@ impl Context {
         }
     }
 
+    fn route_next_action(&self, route: &Route, t: &Transfer) -> Value {
+        let d = &route.deployment;
+        match (t.status.as_str(), t.reason.as_deref()) {
+            ("awaiting_funds", _) if t.direction == "deposit" => {
+                let (Some(address), Some(commit)) = (&t.route_address, &t.route_commit) else {
+                    return Value::Null;
+                };
+                json!({
+                    "type": "send_to_address",
+                    "amount": route.amount(u64::try_from(t.amount).unwrap_or(0), d.decimals),
+                    "deposit_address": {
+                        "address": address,
+                        "recipient": t.stellar_address,
+                        "refund_address": null,
+                        "minimum": route.amount(d.rules.minimum, d.decimals),
+                        "derivation": { "type": "vault", "salt": t.route_salt, "commit": hex::encode(commit) },
+                    },
+                })
+            }
+            ("awaiting_funds", _) => match &t.call_arguments {
+                Some(arguments) => json!({
+                    "type": "invoke_stellar_contract",
+                    "chain": STELLAR,
+                    "contract": d.contracts.gateway,
+                    "function": "withdraw",
+                    "arguments": arguments.0,
+                }),
+                None => Value::Null,
+            },
+            (_, Some("trustline_missing")) => json!({
+                "type": "add_trustline",
+                "chain": STELLAR,
+                "account": t.stellar_address,
+                "asset": d.token_asset,
+            }),
+            _ => Value::Null,
+        }
+    }
+
     /// A withdrawal that has not been signed yet, while we could not pay it out.
     fn held_back(&self, t: &Transfer) -> bool {
-        self.unfunded && t.direction == "withdrawal" && t.status == "awaiting_funds"
+        self.unfunded
+            && t.asset == "btc"
+            && t.direction == "withdrawal"
+            && t.status == "awaiting_funds"
     }
 
     pub fn view(&self, t: &Transfer) -> Value {
         let deposit = t.direction == "deposit";
+        let route = routes::find(&self.routes, &t.asset);
+        let (external, external_decimals) = route.map_or_else(
+            || (self.bitcoin.chain(), BITCOIN_DECIMALS),
+            |r| (r.deployment.chain.as_str(), r.deployment.decimals),
+        );
         let (source, destination) = if deposit {
-            (self.bitcoin.chain(), STELLAR)
+            (external, STELLAR)
         } else {
-            (STELLAR, self.bitcoin.chain())
+            (STELLAR, external)
         };
         let (source_decimals, decimals) = if deposit {
-            (BITCOIN_DECIMALS, STELLAR_DECIMALS)
+            (external_decimals, STELLAR_DECIMALS)
         } else {
-            (STELLAR_DECIMALS, BITCOIN_DECIMALS)
+            (STELLAR_DECIMALS, external_decimals)
+        };
+        // For a route the columns hold units.
+        let amount = |n: i64, decimals| match route {
+            Some(route) => route.amount(u64::try_from(n).unwrap_or(0), decimals),
+            None => amount(n, decimals),
         };
         let recipient = if deposit {
             Some(&t.stellar_address)
@@ -333,19 +404,34 @@ impl Context {
             Some(&t.stellar_address)
         };
         let refund_address = if deposit {
+            // A deposit of a route goes into a vault and nowhere else.
             t.refund_address.clone()
         } else {
             Some(t.stellar_address.clone())
         };
         // Deposits are credited in whole token units.
-        let units = |sats: i64| sats / SATS_PER_UNIT * SATS_PER_UNIT;
+        let units = |sats: i64| match route {
+            Some(_) => sats,
+            None => sats / SATS_PER_UNIT * SATS_PER_UNIT,
+        };
         let expected = (units(t.sent.unwrap_or(t.amount)) - t.fee).max(0);
-        let dest_chain = destination;
+        let transaction = |chain: &str, hash: &[u8], index, height| match route {
+            Some(route) if chain != STELLAR => {
+                // A source is stored once the vault has it for good.
+                let done = chain == source || t.status == "completed";
+                Self::route_transaction(route, hash, done)
+            }
+            _ => self.transaction(chain, hash, index, height),
+        };
+        let next_action = match route {
+            Some(route) => self.route_next_action(route, t),
+            None => self.next_action(t),
+        };
         json!({
             "id": public_id("tr", t.id),
             "version": t.version,
             "direction": t.direction,
-            "asset": "btc",
+            "asset": t.asset,
             "source_chain": source,
             "destination_chain": destination,
             "status": t.status,
@@ -361,13 +447,13 @@ impl Context {
             "sender": sender,
             "recipient": recipient,
             "refund_address": refund_address,
-            "next_action": self.next_action(t),
+            "next_action": next_action,
             "source_transaction": t.source_tx.as_ref()
-                .map(|h| self.transaction(source, h, t.source_index, t.source_height)),
+                .map(|h| transaction(source, h, t.source_index, t.source_height)),
             "destination_transaction": t.dest_tx.as_ref()
-                .map(|h| self.transaction(dest_chain, h, None, t.dest_height)),
+                .map(|h| transaction(destination, h, None, t.dest_height)),
             "refund_transaction": t.refund_tx.as_ref()
-                .map(|h| self.transaction(source, h, None, t.refund_height)),
+                .map(|h| transaction(source, h, None, t.refund_height)),
             "message_id": t.message_id.as_ref().map(hex::encode),
             "estimated_completion_at": Value::Null,
             "expires_at": t.expires_at.map(rfc3339),

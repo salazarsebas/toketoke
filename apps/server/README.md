@@ -36,7 +36,9 @@ All of them are environment variables. `.env.example` lists the ones without a d
 | `BITCOIN_FEE_RATE` | `2` | satoshis per virtual byte of a payout |
 | `BITCOIN_FEE_RATE_MAX` | `50` | the most a payout that waits is raised to |
 | `RELAY_CACHE_MS` | `3000` | how old the guardians' work list may be |
-| `DEPLOYMENT_FILE` | none | `deployments/<environment>.json`, names the guardians |
+| `DEPLOYMENT_FILE` | none | `deployments/<environment>.json`, names the guardians and the routes |
+| `ETH_RPC_URL`, `SOL_RPC_URL`, `STRK_RPC_URL` | none | the server of a route's network. A route without its URL is off |
+| `ETH_KEY`, `SOL_KEY`, `STRK_KEY` | none, secret | 32 bytes hex, our account there that pays for sweeps and releases |
 | `ROLES` | `api,worker` | which of the two this copy does |
 | `PORT` | `8080` | |
 | `BIND` | `0.0.0.0:$PORT` | |

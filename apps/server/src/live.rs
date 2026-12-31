@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::str::FromStr;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
@@ -34,6 +35,9 @@ use crate::chain::{
     DepositScript, DepositState, Event, Fate, Member, OrderState, Output, Prepared, Result, Stage,
     Stop, Terms, Tip, Txid, Wallet, Withdrawal,
 };
+use crate::routes::{Deployment, Route};
+
+mod gateway;
 
 /// The views of the bridge are simulated calls, so one reading serves every job for a moment.
 const CACHE: Duration = Duration::from_secs(10);
@@ -69,6 +73,7 @@ pub struct Live {
     cache: Mutex<Option<(Instant, Bridge, Config)>>,
     /// A node indexes one new address at a time and refuses the second one meanwhile.
     indexing: Mutex<()>,
+    routes: Vec<Arc<Route>>,
 }
 
 /// Secrets are read once and never printed.
@@ -86,6 +91,15 @@ pub struct Settings {
     pub start: Option<u64>,
     /// Who the deployment says holds which keys. Believed only where the chains say the same.
     pub members: Vec<Listed>,
+    /// The routes that have a server to ask.
+    pub routes: Vec<Reached>,
+}
+
+/// A route of the deployment, the server of its network and the secret of our account there.
+pub struct Reached {
+    deployment: Deployment,
+    url: String,
+    key: [u8; 32],
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -102,6 +116,8 @@ struct DeploymentFile {
     #[serde(default)]
     members: Vec<Listed>,
     bitcoin: Option<BitcoinSide>,
+    #[serde(default)]
+    routes: Vec<Deployment>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -120,6 +136,30 @@ fn deployment(path: Option<String>) -> anyhow::Result<DeploymentFile> {
     };
     let text = std::fs::read_to_string(&path).with_context(|| format!("DEPLOYMENT_FILE {path}"))?;
     serde_json::from_str(&text).with_context(|| format!("DEPLOYMENT_FILE {path}"))
+}
+
+/// `ETH_RPC_URL` and `ETH_KEY` and so on. A route without its URL is off.
+fn reached(
+    routes: Vec<Deployment>,
+    get: &impl Fn(&str) -> Option<String>,
+) -> anyhow::Result<Vec<Reached>> {
+    routes
+        .into_iter()
+        .filter_map(|deployment| {
+            let prefix = deployment.asset.to_uppercase();
+            let url = get(&format!("{prefix}_RPC_URL"))?;
+            let name = format!("{prefix}_KEY");
+            let key = get(&name)
+                .and_then(|hex| hex::decode(hex).ok())
+                .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+                .with_context(|| format!("{name} is not 32 bytes in hex"));
+            Some(key.map(|key| Reached {
+                deployment,
+                url,
+                key,
+            }))
+        })
+        .collect()
 }
 
 impl Settings {
@@ -145,6 +185,7 @@ impl Settings {
                 .context("BITCOIN_FEE_RATE_MAX")?,
             start: file.bitcoin.map(|b| b.checkpoint.height),
             members: file.members,
+            routes: reached(file.routes, &get)?,
         })
     }
 }
@@ -214,11 +255,18 @@ impl Live {
             "regtest" => BitcoinNetwork::Regtest,
             other => anyhow::bail!("BITCOIN_NETWORK is signet or regtest, not {other}"),
         };
+        let network = Network::new(&s.passphrase);
+        let routes = s
+            .routes
+            .into_iter()
+            .map(|r| Route::open(r.deployment, network.0, &r.url, r.key).map(Arc::new))
+            .collect::<anyhow::Result<_>>()?;
         Ok(Self {
+            routes,
             rpc: Rpc::new(Http::new(s.rpc_url.clone())),
             http: Http::new(s.rpc_url),
             listed: s.members,
-            network: Network::new(&s.passphrase),
+            network,
             bitcoin: Source::from_url(&s.bitcoin_url),
             hrp,
             contract: s.bridge,
@@ -591,6 +639,9 @@ impl Live {
 
     /// The next contract call for `call`, or None when there is nothing to do.
     async fn build(&self, call: &Call) -> Result<Option<(String, &'static str, Vec<ScVal>)>> {
+        if let Call::RouteCredit { .. } = call {
+            return self.route_credit(call).await;
+        }
         let (bridge, config) = self.state().await?;
         let own = self.contract.clone();
         Ok(Some(match call {
@@ -671,6 +722,7 @@ impl Live {
                     ],
                 )
             }
+            Call::RouteCredit { .. } => return Ok(None),
             Call::Relocate { deposits } => {
                 let mut points = Vec::new();
                 let mut total = 0;
@@ -779,6 +831,43 @@ impl Live {
             all.signatures.extend(next.signatures);
         }
         Ok(all)
+    }
+
+    async fn holder_of(&self, address: &str, asset: &str) -> Result<AccountState> {
+        // A contract holds its balance in the token contract and needs no trustline.
+        if address.starts_with('C') {
+            return Ok(AccountState {
+                exists: true,
+                trusts_token: true,
+            });
+        }
+        let account_id = Key::account_from(address).map_err(refused)?;
+        let asset = trustline(asset).ok_or_else(|| refused("unreadable asset"))?;
+        let exists = self
+            .entry_exists(LedgerKey::Account(LedgerKeyAccount {
+                account_id: account_id.clone(),
+            }))
+            .await?;
+        let trusts_token = self
+            .entry_exists(LedgerKey::Trustline(LedgerKeyTrustLine {
+                account_id,
+                asset,
+            }))
+            .await?;
+        Ok(AccountState {
+            exists,
+            trusts_token,
+        })
+    }
+
+    /// Where reading events starts when there is no cursor.
+    async fn first_events_ledger(&self) -> Result<u32> {
+        let window = self.rpc.window().await.map_err(unreachable)?;
+        Ok(window
+            .latest
+            .sequence
+            .saturating_sub(FIRST_EVENTS_LEDGERS)
+            .max(window.oldest.sequence + 10))
     }
 
     async fn entry_exists(&self, key: LedgerKey) -> Result<bool> {
@@ -1002,31 +1091,8 @@ impl Chains for Live {
     }
 
     async fn account(&self, address: &str) -> Result<AccountState> {
-        // A contract holds its balance in the token contract and needs no trustline.
-        if address.starts_with('C') {
-            return Ok(AccountState {
-                exists: true,
-                trusts_token: true,
-            });
-        }
-        let account_id = Key::account_from(address).map_err(refused)?;
-        let asset = trustline(&self.state().await?.0.token_asset)
-            .ok_or_else(|| refused("unreadable asset"))?;
-        let exists = self
-            .entry_exists(LedgerKey::Account(LedgerKeyAccount {
-                account_id: account_id.clone(),
-            }))
-            .await?;
-        let trusts_token = self
-            .entry_exists(LedgerKey::Trustline(LedgerKeyTrustLine {
-                account_id,
-                asset,
-            }))
-            .await?;
-        Ok(AccountState {
-            exists,
-            trusts_token,
-        })
+        let asset = self.state().await?.0.token_asset;
+        self.holder_of(address, &asset).await
     }
 
     async fn deposit_state(&self, id: &Txid, vout: u32) -> Result<DepositState> {
@@ -1090,18 +1156,9 @@ impl Chains for Live {
     }
 
     async fn events(&self, cursor: Option<&str>) -> Result<(Vec<Event>, String)> {
-        let start;
         let since = match cursor {
             Some(c) => rpc::Since::Cursor(c),
-            None => {
-                let window = self.rpc.window().await.map_err(unreachable)?;
-                start = window
-                    .latest
-                    .sequence
-                    .saturating_sub(FIRST_EVENTS_LEDGERS)
-                    .max(window.oldest.sequence + 10);
-                rpc::Since::Ledger(start)
-            }
+            None => rpc::Since::Ledger(self.first_events_ledger().await?),
         };
         let contracts = [self.contract.clone()];
         let page = self

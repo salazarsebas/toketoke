@@ -7,6 +7,7 @@ pub mod journal;
 pub mod payout;
 pub mod policy;
 pub mod relay;
+pub mod route;
 pub mod view;
 
 use toketoke_chains::btc;
@@ -14,7 +15,7 @@ use toketoke_chains::btc;
 pub use identity::{Identity, Role};
 pub use journal::Journal;
 pub use policy::Policy;
-pub use view::{Ledger, Live};
+pub use view::{Gate, Ledger, Live, LiveGate};
 
 /// Why nothing was signed.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -81,12 +82,37 @@ pub enum Refusal {
     Contradiction,
     #[error("the journal could not be written: {0}")]
     Journal(String),
+
+    // Vaults on other networks
+    #[error("the gateway is not set up as this operator's settings say")]
+    WrongGateway,
+    #[error("a server of the vault is on another network")]
+    WrongChain,
+    #[error("a registry of the gateway asks for fewer signatures than this operator accepts")]
+    WeakRegistry,
+    #[error("the vault has no such deposit that is final")]
+    NoDeposit,
+    #[error("the deposit was not sent to the address of this recipient")]
+    WrongRecipient,
+    #[error("the gateway already created tokens for this deposit")]
+    Credited,
+    #[error("with this deposit there would be more tokens than the vault holds")]
+    Uncovered,
+    #[error("the gateway has no withdrawal with this id")]
+    NoWithdrawal,
+    #[error("the vault already paid this withdrawal")]
+    Released,
+    #[error("{units} units are more than this operator signs at once ({max})")]
+    TooManyUnits { units: i128, max: u64 },
 }
 
 /// The time of the ledger. Both sources say it, and the earlier one is used.
 pub(crate) async fn clock<L: Ledger>(ledgers: &[L; 2]) -> Result<u64, Refusal> {
     let (a, b) = tokio::join!(ledgers[0].now(), ledgers[1].now());
-    let (a, b) = (a.map_err(unreachable)?, b.map_err(unreachable)?);
+    one_time(a.map_err(unreachable)?, b.map_err(unreachable)?)
+}
+
+pub(crate) fn one_time(a: u64, b: u64) -> Result<u64, Refusal> {
     match a.abs_diff(b) <= 60 {
         true => Ok(a.min(b)),
         false => Err(Refusal::SourcesDisagree),

@@ -58,6 +58,37 @@ A record is named by its txid. Everything about it is read from the bridge.
     created tokens for the deposit, and a co-signer has no record of that. A single refund above 6 BTC does not count,
     because no tokens are ever created for such a deposit.
 
+## Vaults on Ethereum, Solana and Starknet
+
+For these there is no light client. The contracts on Stellar believe 5 operators and 2 co-signers, so what the guardian
+reads is all that stands between a lie and the tokens. Each vault is one entry of `routes` in the settings, with two
+servers of its network. As above, every check is made once with each pair of sources. Both roles sign here.
+
+Before a key attests a deposit:
+
+1. Both servers of the network serve the network of the settings, and the gateway on Stellar is set up for this network,
+   vault and asset.
+2. No watcher has stopped credits.
+3. The vault has this deposit, and nothing can undo it.
+4. The address it was sent to stands for the recipient and the salt that the server names.
+5. The gateway has not credited it.
+6. It is no more than the limit for one deposit.
+7. With the tokens for this deposit, the issuer has created no more than the vault holds.
+8. The registries of the gateway ask for at least 5 and 2 signatures, and this key is in the one of its role.
+9. The key never attested the same deposit with another recipient or amount, and stays within the limit per day.
+
+Before a key signs a release:
+
+1. The same as check 1 above.
+2. The gateway has a record of the withdrawal, and both Stellar servers have the same one.
+3. No watcher has stopped withdrawals.
+4. The vault has not paid it.
+5. It is no more than the limit for one payout.
+6. The key never signed the same withdrawal with another recipient or amount, and stays within the limit per day. This
+   is written to the journal before the signature is made.
+
+A co-signer attests deposits of these vaults and never a deposit of Bitcoin.
+
 ## What these checks do not cover
 
 - The withdrawals and their amounts are read from the bridge. The guardian does not trace each one back to the
@@ -92,14 +123,41 @@ Optional: `passphrase` (testnet), `bitcoin_genesis` (signet), `interval_seconds`
 values above (see `src/policy.rs`). A Bitcoin source may also be a node as `http://user:password@host:port`, with
 `txindex=1`.
 
+With vaults on other networks:
+
+```json
+{
+  "routes": [
+    {
+      "kind": "ethereum",
+      "gateway": "C...",
+      "network": "<64 hex>",
+      "vault": "<64 hex>",
+      "coin": "",
+      "start": 123,
+      "rpc": ["https://one.example", "https://two.example"]
+    }
+  ]
+}
+```
+
+Take the values from the file of the deployment and compare the vault's settings on its own network. The limits are in
+units of the token (7 decimals), and `policy` of a route overrides them:
+
+| `kind` | `deposit` and `payout` | `deposits_per_day` and `payouts_per_day` |
+| --- | --- | --- |
+| `ethereum` | 2,500,000 | 100,000,000 |
+| `solana` | 125,000,000 | 5,000,000,000 |
+| `starknet` | 250,000,000,000 | 10,000,000,000,000 |
+
 An identity file holds the keys of one signer, each 32 bytes in hex, and has to be readable by its owner only
 (`chmod 600`):
 
 ```json
-{ "role": "operator", "bitcoin_key": "...", "attestation_key": "..." }
+{ "role": "operator", "bitcoin_key": "...", "attestation_key": "...", "message_key": "..." }
 ```
 
-A co-signer has no `attestation_key`.
+`message_key` signs releases and is needed only when there are `routes`. A co-signer needs `attestation_key` only then.
 
 ## The vaults
 
@@ -121,7 +179,9 @@ nothing moves to it. Keep the old one in the list as long as it holds coins.
 
 ## What it needs
 
-- Two Stellar RPC servers and two Bitcoin servers run by different people, and the address of the server.
+- Two Stellar RPC servers and two Bitcoin servers run by different people, and the address of the server. The program
+  only refuses the same address twice. Two spellings of one server, or two servers of one provider, pass, and then a
+  single liar is enough to deceive this guardian. The same goes for the two servers of a vault's network.
 - A `state_dir` that survives restarts. It holds one journal per key: what the key signed. Do not delete or edit it. A
   guardian that cannot read its journal does not start. The file is written again as a whole for every signature, which
   is fine for a test network and not for a busy one.
@@ -129,5 +189,5 @@ nothing moves to it. Keep the old one in the list as long as it holds coins.
 
 ## Tests
 
-`cargo test -p toketoke-guardian` covers the refusals against an in-memory bridge and Bitcoin.
+`cargo test -p toketoke-guardian` covers the refusals against an in-memory bridge, gateway, Bitcoin and vault.
 `cargo test -p toketoke-guardian -- --ignored` compares the guardian with a bridge deployed on testnet.

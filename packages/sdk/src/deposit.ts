@@ -39,25 +39,48 @@ export interface DepositAddressResult {
   witnessScript: string;
 }
 
+export interface CommitTerms {
+  /** The contract that credits the deposit: the gateway of a vault, or the Bitcoin bridge. */
+  gateway: string;
+  /** Stellar account or contract that receives the tokens. */
+  recipient: string;
+  salt: number;
+  /** Of the Stellar network. Default: testnet. */
+  passphrase?: string;
+}
+
+/** The 32 bytes a deposit address stands for, hex. */
+export async function commit({
+  gateway,
+  recipient,
+  salt,
+  passphrase = NETWORK_PASSPHRASE,
+}: CommitTerms): Promise<string> {
+  if (!Number.isInteger(salt) || salt < 0 || salt > 0xffffffff)
+    throw new RangeError("salt is not a 32 bit number");
+  return toHex(
+    await sha256(
+      concat(
+        utf8(COMMITMENT_TAG),
+        await sha256(utf8(passphrase)),
+        bigEndian(salt),
+        identity(gateway),
+        identity(recipient),
+      ),
+    ),
+  );
+}
+
 export async function depositAddress(
   terms: DepositTerms,
   vault: Vault,
 ): Promise<DepositAddressResult> {
-  if (
-    !Number.isInteger(terms.salt) ||
-    terms.salt < 0 ||
-    terms.salt > 0xffffffff
-  ) {
-    throw new RangeError("salt is not a 32 bit number");
-  }
-  const commitment = await sha256(
-    concat(
-      utf8(COMMITMENT_TAG),
-      await sha256(utf8(NETWORK_PASSPHRASE)),
-      bigEndian(terms.salt),
-      identity(terms.bridge),
-      identity(terms.recipient),
-    ),
+  const commitment = fromHex(
+    await commit({
+      gateway: terms.bridge,
+      recipient: terms.recipient,
+      salt: terms.salt,
+    }),
   );
   const script = concat(
     op(0x63), // OP_IF

@@ -44,9 +44,12 @@ export interface TransferRequest {
 export interface DepositAddress {
   address: string;
   recipient: string;
-  refund_address: string;
+  /** Null for a vault: nothing takes a deposit back from it. */
+  refund_address: string | null;
   minimum: Amount;
-  derivation: { type: string; version: number; salt: number };
+  derivation:
+    | { type: "bitcoin_p2wsh"; version: number; salt: number }
+    | { type: "vault"; salt: number; commit: string };
 }
 
 export type NextAction =
@@ -194,6 +197,7 @@ export interface NetworkStatus {
     token: string;
   };
   directions: {
+    asset: string;
     direction: Direction;
     status: "open" | "stopped" | "unavailable";
     since: string | null;

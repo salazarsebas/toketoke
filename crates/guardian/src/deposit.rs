@@ -61,7 +61,7 @@ pub struct Signature {
     pub signature: [u8; 64],
 }
 
-fn party(address: &str) -> Result<Party, Refusal> {
+pub(crate) fn party(address: &str) -> Result<Party, Refusal> {
     match scval::parse_address(address).map_err(|_| Refusal::WrongScript)? {
         ScAddress::Account(a) => {
             let toketoke_chains::stellar::xdr::PublicKey::PublicKeyTypeEd25519(k) = a.0;

@@ -13,13 +13,16 @@ use toketoke_chains::{
         Chain, Source,
         bitcoin::{BlockHash, Txid, hashes::Hash},
     },
-    stellar::Network,
+    scval,
+    stellar::{Network, xdr::ScAddress},
+    vault::{self, Courier, Kind, Route},
 };
 use toketoke_guardian::{
-    Identity, Journal, Live, Policy, Refusal, Role,
+    Identity, Journal, Live, LiveGate, Policy, Refusal, Role,
     deposit::{self, Home},
     payout,
-    relay::{Attestation, Server, Signatures, Work},
+    relay::{self, Attestation, RouteAttestation, RouteSignature, Server, Signatures, Work},
+    route::{self, Limits, Overrides, Served, Wanted},
 };
 
 /// Pause before a server that did not answer at the start is asked again.
@@ -49,6 +52,73 @@ struct Config {
     interval_seconds: u64,
     #[serde(default)]
     policy: Policy,
+    /// Vaults on other networks.
+    #[serde(default)]
+    routes: Vec<RouteConfig>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RouteConfig {
+    kind: Kind,
+    /// The gateway contract, `C...`.
+    gateway: String,
+    /// 32 bytes in hex, as is `vault`.
+    network: String,
+    vault: String,
+    /// Hex, empty for the native coin.
+    coin: String,
+    /// Block in which the vault was made, or an earlier one.
+    start: u64,
+    /// Two servers of the network, run by different people.
+    rpc: [String; 2],
+    #[serde(default)]
+    policy: Overrides,
+}
+
+/// One vault with both sources of its two chains.
+struct Way {
+    served: Served,
+    gates: [LiveGate; 2],
+    vaults: [Box<dyn Courier>; 2],
+}
+
+impl Way {
+    fn open(config: RouteConfig, stellar: &Network, urls: [&String; 2]) -> Result<Self, String> {
+        let name = &config.gateway;
+        let Ok(ScAddress::Contract(gateway)) = scval::parse_address(name) else {
+            return Err(format!("{name} is not a contract address"));
+        };
+        let word = |text| relay::word(text).ok_or("network and vault are 32 bytes in hex");
+        let route = Route {
+            stellar: stellar.0,
+            gateway: gateway.0.0,
+            network: word(&config.network)?,
+            vault: word(&config.vault)?,
+            coin: hex::decode(&config.coin).map_err(|_| "coin is not hex")?,
+        };
+        if config.rpc[0] == config.rpc[1] {
+            return Err("the two sources of a chain have to be two".into());
+        }
+        let open = |url| {
+            vault::open(config.kind, url, route.clone(), config.start, None)
+                .map_err(|e| format!("{name}: {e}"))
+        };
+        let vaults = [open(&config.rpc[0])?, open(&config.rpc[1])?];
+        Ok(Way {
+            gates: urls.map(|url| LiveGate::new(url, name)),
+            vaults,
+            served: Served {
+                limits: Limits::new(config.kind, config.policy),
+                gateway: config.gateway,
+                route,
+            },
+        })
+    }
+
+    fn vaults(&self) -> [&dyn Courier; 2] {
+        [&*self.vaults[0], &*self.vaults[1]]
+    }
 }
 
 fn testnet() -> String {
@@ -69,6 +139,7 @@ struct Guardian {
     ledgers: [Live; 2],
     bitcoins: [Source; 2],
     server: Server,
+    ways: Vec<Way>,
     keys: Vec<(Identity, Journal)>,
     /// The last thing said about each item, so that the log repeats nothing.
     said: HashMap<String, String>,
@@ -131,9 +202,7 @@ impl Guardian {
                     Err(refusal) => outcome.push(format!("refused: {refusal}")),
                 }
             }
-            outcome.sort();
-            outcome.dedup();
-            self.say(&item, outcome.join(", "));
+            self.say(&item, together(outcome));
         }
 
         for order in &work.orders {
@@ -176,11 +245,110 @@ impl Guardian {
                     Err(refusal) => outcome.push(format!("refused: {refusal}")),
                 }
             }
-            outcome.sort();
-            outcome.dedup();
-            self.say(&item, outcome.join(", "));
+            self.say(&item, together(outcome));
+        }
+
+        for wanted in &work.credits {
+            let item = format!("{} deposit {}", wanted.asset, wanted.id);
+            let outcome = self.credit(wanted).await;
+            self.say(&item, outcome);
+        }
+        for wanted in &work.releases {
+            let item = format!("{} withdrawal {}", wanted.asset, wanted.id);
+            let outcome = self.release(wanted).await;
+            self.say(&item, outcome);
         }
     }
+
+    /// What to say about a deposit of a vault after looking at it.
+    async fn credit(&mut self, wanted: &relay::Credit) -> String {
+        let Some(way) = self
+            .ways
+            .iter()
+            .find(|w| w.served.gateway == wanted.gateway)
+        else {
+            return "refused: its gateway is not in the settings".into();
+        };
+        let Some(id) = relay::word(&wanted.id) else {
+            return "refused: the server wrote it in another form".into();
+        };
+        let asked = Wanted {
+            id,
+            tx: &wanted.tx,
+            to: &wanted.to,
+            salt: wanted.salt,
+        };
+        let facts = route::credit(&way.gates, way.vaults(), &way.served, &self.policy, asked).await;
+        let (facts, now) = match facts.and_then(on_time) {
+            Ok(found) => found,
+            Err(refusal) => return format!("refused: {refusal}"),
+        };
+        let mut outcome = Vec::new();
+        for (identity, journal) in &mut self.keys {
+            match route::attest(identity, journal, &way.served, &facts, now) {
+                Ok(s) => {
+                    let body = RouteAttestation {
+                        asset: &wanted.asset,
+                        id: &wanted.id,
+                        guardian_set: s.guardian_set,
+                        expiry: s.expiry,
+                        key: hex::encode(s.key),
+                        signature: hex::encode(s.signature),
+                    };
+                    match self.server.hand_in("route-attestations", &body).await {
+                        Ok(()) => outcome.push("attested".to_string()),
+                        Err(e) => outcome.push(format!("not accepted by the server: {e}")),
+                    }
+                }
+                Err(refusal) => outcome.push(format!("refused: {refusal}")),
+            }
+        }
+        together(outcome)
+    }
+
+    async fn release(&mut self, wanted: &relay::Release) -> String {
+        let Some(way) = self
+            .ways
+            .iter()
+            .find(|w| w.served.gateway == wanted.gateway)
+        else {
+            return "refused: its gateway is not in the settings".into();
+        };
+        let Some(id) = relay::word(&wanted.id) else {
+            return "refused: the server wrote it in another form".into();
+        };
+        let release = route::release(&way.gates, way.vaults(), &way.served, id).await;
+        let (release, now) = match release.and_then(on_time) {
+            Ok(found) => found,
+            Err(refusal) => return format!("refused: {refusal}"),
+        };
+        let mut outcome = Vec::new();
+        for (identity, journal) in &mut self.keys {
+            match route::sign(identity, journal, &way.served, &release, now) {
+                Ok((guardian, signature)) => {
+                    let body = RouteSignature {
+                        asset: &wanted.asset,
+                        id: &wanted.id,
+                        guardian: hex::encode(guardian),
+                        signature: hex::encode(signature),
+                    };
+                    match self.server.hand_in("route-signatures", &body).await {
+                        Ok(()) => outcome.push("signed".to_string()),
+                        Err(e) => outcome.push(format!("not accepted by the server: {e}")),
+                    }
+                }
+                Err(refusal) => outcome.push(format!("refused: {refusal}")),
+            }
+        }
+        together(outcome)
+    }
+}
+
+/// What the keys did, each thing once.
+fn together(mut outcome: Vec<String>) -> String {
+    outcome.sort();
+    outcome.dedup();
+    outcome.join(", ")
 }
 
 /// Passes on what the sources gave if their time is also this machine's.
@@ -242,6 +410,12 @@ async fn start() -> Result<(Guardian, Duration), String> {
     let mut keys = Vec::new();
     for path in identities {
         let identity = Identity::load(Path::new(&path))?;
+        let complete = identity.message.is_some() && identity.attestation.is_some();
+        if !config.routes.is_empty() && !complete {
+            return Err(format!(
+                "{path}: with routes, every identity needs an attestation_key and a message_key"
+            ));
+        }
         let file = config
             .state_dir
             .join(format!("{}.json", hex::encode(identity.bitcoin_public())));
@@ -264,9 +438,17 @@ async fn start() -> Result<(Guardian, Duration), String> {
         }
     }
 
+    let stellar = Network::new(&config.passphrase);
+    let urls = config.stellar_rpc.each_ref();
+    let ways = config
+        .routes
+        .into_iter()
+        .map(|route| Way::open(route, &stellar, urls))
+        .collect::<Result<_, _>>()?;
+
     let home = Home {
         bridge: config.bridge,
-        stellar: Network::new(&config.passphrase),
+        stellar,
         bitcoin: genesis.to_byte_array(),
         vaults,
     };
@@ -277,6 +459,7 @@ async fn start() -> Result<(Guardian, Duration), String> {
         ledgers,
         bitcoins,
         server,
+        ways,
         keys,
         said: HashMap::new(),
     };

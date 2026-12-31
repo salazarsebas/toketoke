@@ -10,6 +10,20 @@ export function parseAmount(text: string, decimals: number): Amount {
   return { units: BigInt(whole + fraction.padEnd(decimals, "0")), decimals };
 }
 
+/** Decimals of every token on Stellar. */
+const STELLAR_DECIMALS = 7;
+
+/**
+ * The same amount in units of the token on Stellar, which is what gateway and vault count in.
+ * Refuses a part of a unit.
+ */
+export function stellarUnits({ units, decimals }: Amount): bigint {
+  const size = 10n ** BigInt(decimals - STELLAR_DECIMALS);
+  if (units % size)
+    throw new RangeError(`no whole number of units of ${size} each`);
+  return units / size;
+}
+
 /** `formatAmount({ units: 150000n, decimals: 8 })` is `"0.0015"`. */
 export function formatAmount({ units, decimals }: Amount): string {
   const digits = units.toString().padStart(decimals + 1, "0");

@@ -1,6 +1,7 @@
 import { outputScript } from "./address.ts";
 import { concat, fromHex, sha256, toBase64, toHex, utf8 } from "./bytes.ts";
 import type { BitcoinNetwork } from "./chains.ts";
+import { parseAddress } from "./vaults.ts";
 import { scval } from "./xdr.ts";
 
 export interface WithdrawalTerms {
@@ -18,26 +19,52 @@ export interface WithdrawalTerms {
   bitcoinNetwork?: BitcoinNetwork;
 }
 
-/** A contract call for a wallet to sign: `bridge.request(owner, salt, units, script)`. */
+export interface GatewayWithdrawalTerms {
+  /** The gateway of the vault. Take it from the documentation, never from the API. */
+  gateway: string;
+  /** Stellar address that pays the tokens and authorizes the call. */
+  owner: string;
+  /** Token units (7 decimals), fee included. */
+  units: bigint;
+  /** The vault's network, as CAIP-2. */
+  chain: string;
+  /** Address on that network that is paid. */
+  recipient: string;
+  /** 32 bytes as hex. The contract takes each salt of an owner once. */
+  salt: string;
+}
+
+/**
+ * A contract call for a wallet to sign: `bridge.request(owner, salt, units, script)`, or
+ * `gateway.withdraw(owner, salt, units, recipient)` for a vault.
+ */
 export interface ContractCall {
   contract: string;
-  function: "request";
+  function: "request" | "withdraw";
   /** In order. Each value is an `ScVal` in base64 XDR. */
-  arguments: { name: "owner" | "salt" | "units" | "script"; value: string }[];
-  /** Id of the withdrawal in the bridge contract, hex. `bridge.cancel` takes it. */
+  arguments: {
+    name: "owner" | "salt" | "units" | "script" | "recipient";
+    value: string;
+  }[];
+  /** Id of the withdrawal in that contract, hex. `bridge.cancel` takes it. */
   withdrawalId: string;
 }
 
 /** Longest amount an i64 holds. */
 const MAX_UNITS = 2n ** 63n - 1n;
 
+function saltBytes(salt: string, units: bigint): Uint8Array {
+  const bytes = fromHex(salt);
+  if (bytes.length !== 32) throw new RangeError("salt has to be 32 bytes");
+  if (units <= 0n || units > MAX_UNITS)
+    throw new RangeError("units out of range");
+  return bytes;
+}
+
 export async function withdrawalRequest(
   terms: WithdrawalTerms,
 ): Promise<ContractCall> {
-  const salt = fromHex(terms.salt);
-  if (salt.length !== 32) throw new RangeError("salt has to be 32 bytes");
-  if (terms.units <= 0n || terms.units > MAX_UNITS)
-    throw new RangeError("units out of range");
+  const salt = saltBytes(terms.salt, terms.units);
   const owner = scval.address(terms.owner);
   return {
     contract: terms.bridge,
@@ -52,6 +79,25 @@ export async function withdrawalRequest(
           scval.bytes(outputScript(terms.recipient, terms.bitcoinNetwork)),
         ),
       },
+    ],
+    withdrawalId: await withdrawalId(terms.owner, terms.salt),
+  };
+}
+
+export async function gatewayWithdrawal(
+  terms: GatewayWithdrawalTerms,
+): Promise<ContractCall> {
+  const salt = saltBytes(terms.salt, terms.units);
+  const recipient = await parseAddress(terms.chain, terms.recipient);
+  const owner = scval.address(terms.owner);
+  return {
+    contract: terms.gateway,
+    function: "withdraw",
+    arguments: [
+      { name: "owner", value: toBase64(owner) },
+      { name: "salt", value: toBase64(scval.bytes(salt)) },
+      { name: "units", value: toBase64(scval.i128(terms.units)) },
+      { name: "recipient", value: toBase64(scval.bytes(recipient)) },
     ],
     withdrawalId: await withdrawalId(terms.owner, terms.salt),
   };

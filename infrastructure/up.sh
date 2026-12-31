@@ -2,10 +2,12 @@
 # Start the whole bridge on this machine. It needs Docker with Compose and
 # Buildx, and the internet for Stellar testnet.
 #
-#   infrastructure/up.sh            lab: own Bitcoin node, throwaway keys
+#   infrastructure/up.sh            lab: own node of each network, throwaway keys
 #   infrastructure/up.sh testnet    signet, with the keys of deployments/testnet.json
 #   infrastructure/up.sh down [lab|testnet]    stop, and keep keys and data
 #   infrastructure/up.sh reset                 stop the lab and delete it
+#
+# TOKETOKE_STATE, TOKETOKE_PROJECT and PORT make a second lab next to the first.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,7 +16,7 @@ mode=$command
 [ "$command" != down ] || mode=${2:-lab}
 [ "$command" != reset ] || mode=lab
 case "$mode" in lab | testnet) ;; *)
-  sed -n '2,9p' "$0" >&2
+  sed -n '2,11p' "$0" >&2
   exit 1
   ;;
 esac
@@ -54,8 +56,9 @@ set +a
 # The website has the addresses built in. Known once the contracts are there.
 export DEPLOYMENT_JSON=
 
+project=${TOKETOKE_PROJECT:-toketoke}-$mode
 compose() {
-  docker compose --project-name "toketoke-$mode" --profile "$mode" -f infrastructure/compose.yml "$@"
+  docker compose --project-name "$project" --profile "$mode" -f infrastructure/compose.yml "$@"
 }
 
 case "$command" in
@@ -75,20 +78,22 @@ esac
 [ -f "$STATE/server.env" ] || : > "$STATE/server.env"
 network=()
 if [ "$mode" = lab ]; then
-  compose up -d bitcoind
-  network=(--network "toketoke-lab_default")
-  [ -f "$STATE/wasm/bridge.wasm" ] || ci/build-contracts.sh --out "$STATE/wasm"
+  compose up -d bitcoind ethereum solana starknet
+  network=(--network "${project}_default")
+  [ -f "$STATE/wasm/gateway.wasm" ] || ci/build-contracts.sh --out "$STATE/wasm"
 fi
 
 # The deployment tool and its dependencies go into the container, so that
 # nothing is installed into the checkout.
 docker run --rm ${network[@]+"${network[@]}"} --user "$HOST_USER" \
   -e HOME=/tmp -e MODE -e RPC_PASSWORD -e TOKETOKE_HOME=/keys-home \
+  -e ETH_RPC_URL -e ETH_RPC_URL_2 -e SOL_RPC_URL -e SOL_RPC_URL_2 -e STRK_RPC_URL -e STRK_RPC_URL_2 \
   -v "$PWD:/repo:ro" -v "$STATE:/state" -v "$keys_home:/keys-home" \
   oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d \
   sh -ec 'mkdir /tmp/work && cd /repo
     cp --parents package.json bun.lock bunfig.toml */package.json */*/package.json /tmp/work/
     cd /tmp/work && bun install --frozen-lockfile --filter @toketoke/deploy > /tmp/install.log 2>&1 || { cat /tmp/install.log >&2; exit 1; }
+    cp -r /repo/vaults .
     cp -r /repo/tools/deploy/src /repo/tools/deploy/tsconfig.json tools/deploy/
     cp /repo/infrastructure/setup.ts tools/deploy/
     cd tools/deploy && bun setup.ts'
@@ -98,4 +103,5 @@ docker run --rm ${network[@]+"${network[@]}"} --user "$HOST_USER" \
 DEPLOYMENT_JSON=$(tr -d '\n' < "$DEPLOYMENT")
 compose up -d --build --wait
 echo "Website and API: http://localhost:$PORT"
-[ "$mode" != lab ] || echo "Bitcoin: docker compose -p toketoke-lab exec bitcoind bitcoin-cli -regtest -rpcuser=lab -rpcpassword=(see $STATE/secrets.env) -rpcwallet=miner"
+[ "$mode" != lab ] || echo "Pay an address: infrastructure/pay.sh ADDRESS AMOUNT"
+[ "$mode" != lab ] || echo "Bitcoin: docker compose -p $project exec bitcoind bitcoin-cli -regtest -rpcuser=lab -rpcpassword=(see $STATE/secrets.env) -rpcwallet=miner"

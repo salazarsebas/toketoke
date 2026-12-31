@@ -16,6 +16,57 @@ pub struct Work {
     /// Txids of payouts that lack signatures.
     #[serde(default)]
     pub orders: Vec<String>,
+    /// Deposits of vaults on other networks.
+    #[serde(default)]
+    pub credits: Vec<Credit>,
+    /// Withdrawals through their gateways.
+    #[serde(default)]
+    pub releases: Vec<Release>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Credit {
+    pub asset: String,
+    pub gateway: String,
+    /// Hex, 32 bytes.
+    pub id: String,
+    /// The transaction that moved the coins into the vault.
+    pub tx: String,
+    pub to: String,
+    pub salt: u32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Release {
+    pub asset: String,
+    pub gateway: String,
+    /// Hex, 32 bytes.
+    pub id: String,
+}
+
+/// `None` if it is not written as agreed.
+pub fn word(text: &str) -> Option<[u8; 32]> {
+    let mut word = [0; 32];
+    hex::decode_to_slice(text, &mut word).ok()?;
+    Some(word)
+}
+
+#[derive(Serialize)]
+pub struct RouteAttestation<'a> {
+    pub asset: &'a str,
+    pub id: &'a str,
+    pub guardian_set: u32,
+    pub expiry: u64,
+    pub key: String,
+    pub signature: String,
+}
+
+#[derive(Serialize)]
+pub struct RouteSignature<'a> {
+    pub asset: &'a str,
+    pub id: &'a str,
+    pub guardian: String,
+    pub signature: String,
 }
 
 #[derive(Debug, Deserialize)]
