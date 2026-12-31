@@ -11,6 +11,12 @@ It needs PostgreSQL, Stellar RPC and either a signet Esplora or a Bitcoin node. 
 answers `/healthz` while it runs and `/readyz` while the database answers, logs JSON to standard output and stops
 cleanly on SIGINT or SIGTERM. Several copies may run at once, and any of them may be killed at any moment.
 
+## Sending to Stellar
+
+A transaction that was sent to Stellar is looked at every second, and once it is over the jobs that wait for it run at
+once. So does a route when the last signature of its guardians comes in. All calls come from one account, which gets one
+transaction into each ledger, about ten a minute.
+
 ## Reading Bitcoin
 
 Deposits, the reserve and the coins of payouts come from mined blocks, read one by one, so the number of requests

@@ -11,7 +11,7 @@ use stellar_xdr::{
 use super::{
     call::{self, Call, Draft, Key, Margin, Network, pay_for, sign_auth},
     rpc::{self, Rpc, Simulated, Transport},
-    rules::{Attempt, Raise, Sent, Verdict, can_still_run, judge},
+    rules::{Attempt, Ledger, Raise, Sent, Verdict, can_still_run, judge},
 };
 
 /// How long a transaction can be applied. What is lost has to be waited for that long.
@@ -69,21 +69,32 @@ pub async fn sequence<T: Transport>(
 }
 
 /// Simulates `call` and signs it with `source`, which also pays. `signers` are the accounts whose authorisation the
-/// contract asks for, apart from `source`. Nothing is sent.
+/// contract asks for, apart from `source`. Nothing is sent. What it builds on includes the ledger `at_least`.
 pub async fn prepare<T: Transport>(
     rpc: &Rpc<T>,
     network: Network,
     source: &Key,
     signers: &[&Key],
     call: &Call,
+    at_least: u32,
 ) -> Result<Attempt, Error> {
     let now = rpc.window().await?.latest;
     let seconds = LIFETIME.as_secs();
-    let number = sequence(rpc, source, now.sequence).await? + 1;
+    let number = sequence(rpc, source, now.sequence.max(at_least)).await? + 1;
     let mut draft = Draft::new(source.account(), number, now.closed_at + seconds, call)?;
-    let simulate = async |draft: &Draft| match rpc.simulate(&draft.envelope()?).await? {
-        Simulated::Works(simulation) => Ok(simulation),
-        Simulated::Refuses { why, .. } => Err(Error::Refused(why)),
+    let simulate = async |draft: &Draft| {
+        let envelope = draft.envelope()?;
+        for _ in 0..rpc::TRIES {
+            let (ledger, answer) = match rpc.simulate(&envelope).await? {
+                Simulated::Works(simulation) => (simulation.ledger, Ok(simulation)),
+                Simulated::Refuses { ledger, why } => (ledger, Err(Error::Refused(why))),
+            };
+            if ledger >= at_least {
+                return answer;
+            }
+            tokio::time::sleep(rpc::BEHIND).await;
+        }
+        Err(rpc::behind("simulateTransaction", at_least).into())
     };
     let mut simulation = simulate(&draft).await?;
     // A ledger takes more than a second, so this lasts as long as the transaction.
@@ -120,26 +131,23 @@ pub fn resume(
     })
 }
 
-/// Looks the attempt up and hands the same bytes to the server again while it can still land, with a fee bump paid by
-/// `payer` that grows with its age.
-pub async fn follow<T: Transport>(
-    rpc: &Rpc<T>,
-    network: Network,
-    payer: &Key,
-    attempt: &Attempt,
-) -> Result<Fate, Error> {
+/// Looks the attempt up and judges it. Nothing is sent.
+pub async fn look<T: Transport>(rpc: &Rpc<T>, attempt: &Attempt) -> Result<Fate, Error> {
+    Ok(examine(rpc, attempt).await?.0)
+}
+
+/// What became of the attempt, and the latest ledger of the server that said so.
+async fn examine<T: Transport>(rpc: &Rpc<T>, attempt: &Attempt) -> Result<(Fate, Ledger), Error> {
     let lookup = rpc.transaction(&attempt.hash).await?;
     let latest = lookup.window.latest;
-    match judge(attempt, lookup.found, &lookup.window) {
-        Verdict::Applied { ledger } => {
-            return Ok(Fate::Applied {
-                ledger,
-                value: lookup.detail.and_then(|d| d.value).map(Box::new),
-            });
-        }
-        Verdict::Failed { ledger } => return Ok(Fate::Failed { ledger }),
-        Verdict::Dead => return Ok(Fate::Dead),
-        Verdict::Open => {}
+    let fate = match judge(attempt, lookup.found, &lookup.window) {
+        Verdict::Applied { ledger } => Fate::Applied {
+            ledger,
+            value: lookup.detail.and_then(|d| d.value).map(Box::new),
+        },
+        Verdict::Failed { ledger } => Fate::Failed { ledger },
+        Verdict::Dead => Fate::Dead,
+        Verdict::Open => Fate::Open,
         Verdict::Forgotten => {
             let account = Key::account_from(&attempt.account)?;
             let key = LedgerKey::Account(LedgerKeyAccount {
@@ -150,10 +158,27 @@ pub async fn follow<T: Transport>(
                 Some(LedgerEntryData::Account(a)) => a.seq_num.0,
                 _ => return Err(Error::NoAccount(attempt.account.clone())),
             };
-            if !can_still_run(attempt, used, latest) {
-                return Ok(Fate::Dead);
+            if can_still_run(attempt, used, latest) {
+                Fate::Open
+            } else {
+                Fate::Dead
             }
         }
+    };
+    Ok((fate, latest))
+}
+
+/// Looks the attempt up and hands the same bytes to the server again while it can still land, with a fee bump paid by
+/// `payer` that grows with its age.
+pub async fn follow<T: Transport>(
+    rpc: &Rpc<T>,
+    network: Network,
+    payer: &Key,
+    attempt: &Attempt,
+) -> Result<Fate, Error> {
+    let (fate, latest) = examine(rpc, attempt).await?;
+    if fate != Fate::Open {
+        return Ok(fate);
     }
     let mut bid = RAISE.bid(attempt.built_at, latest.closed_at);
     // No answer to a send changes what we believe about the attempt.

@@ -11,12 +11,13 @@ use toketoke_server::chain::fake::{GUARDIAN, Order, attestation_of};
 use toketoke_server::chain::{Event, Stage};
 use toketoke_server::work;
 
-const PASSES: [&str; 7] = [
+const PASSES: [&str; 8] = [
     "scan",
     "snapshot",
     "watch",
     "events",
     "credit",
+    "sent",
     "withdrawals",
     "payouts",
 ];
@@ -533,7 +534,17 @@ async fn a_refund_smaller_than_the_smallest_deposit_is_not_ours_to_pay() {
 
 #[tokio::test]
 async fn killed_at_every_call_to_a_chain() {
-    let Some(t) = start("killed").await else {
+    killed_everywhere("killed", false).await;
+}
+
+/// Ledgers close only for `sent`, so that it is the one to find out what became of every transaction.
+#[tokio::test]
+async fn killed_at_every_call_while_ledgers_take_their_time() {
+    killed_everywhere("killed_slow", true).await;
+}
+
+async fn killed_everywhere(name: &str, slow: bool) {
+    let Some(t) = start(name).await else {
         return;
     };
     let ids = prepare(&t).await;
@@ -545,6 +556,7 @@ async fn killed_at_every_call_to_a_chain() {
             loop {
                 let target = t.chains.state().calls + at;
                 t.chains.state().die_at = Some(target);
+                t.chains.state().hold = slow && kind != "sent";
                 let died = pass(&t, kind).await;
                 t.chains.state().die_at = None;
                 if !died {
@@ -556,8 +568,107 @@ async fn killed_at_every_call_to_a_chain() {
         }
         outside(&t).await;
     }
+    t.chains.state().hold = false;
     assert!(killed > 100, "only {killed} kills");
     finish(&t, &ids).await;
+}
+
+/// A deposit whose credit is sent and not in a ledger yet.
+async fn credit_on_its_way(t: &Test) -> String {
+    t.run("scan").await;
+    t.run("snapshot").await;
+    let deposit = t.deposit("in").await;
+    t.chains.pay(&address(&deposit), 150_000);
+    t.chains.state().hold = true;
+    for _ in 0..30 {
+        for kind in PASSES {
+            if t.chains.state().sends == 0 {
+                t.run(kind).await;
+            }
+        }
+        if t.chains.state().sends > 0 {
+            let id = &deposit["id"];
+            assert_eq!(transfer(t, id).await["status"], "settling");
+            return id.as_str().expect("an id").to_owned();
+        }
+        outside(t).await;
+    }
+    panic!("no credit was sent");
+}
+
+async fn all_jobs_due_soon(t: &Test) {
+    work::seed(&t.app).await.expect("jobs");
+    sqlx::query("UPDATE jobs SET run_at = now() + interval '10 seconds'")
+        .execute(&t.app.db)
+        .await
+        .expect("later");
+}
+
+async fn due(t: &Test) -> Vec<String> {
+    sqlx::query_scalar("SELECT kind FROM jobs WHERE run_at <= now() ORDER BY kind")
+        .fetch_all(&t.app.db)
+        .await
+        .expect("jobs")
+}
+
+async fn state_of_the_transaction(t: &Test) -> String {
+    sqlx::query_scalar("SELECT state FROM chain_txs")
+        .fetch_one(&t.app.db)
+        .await
+        .expect("one transaction")
+}
+
+#[tokio::test]
+async fn an_applied_transaction_is_found_by_looking_and_wakes_who_waits() {
+    let Some(t) = start("looked").await else {
+        return;
+    };
+    let id = credit_on_its_way(&t).await;
+    all_jobs_due_soon(&t).await;
+    t.run("sent").await;
+    assert_eq!(state_of_the_transaction(&t).await, "open");
+    assert!(due(&t).await.is_empty());
+
+    t.chains.state().hold = false;
+    t.run("sent").await;
+    assert_eq!(state_of_the_transaction(&t).await, "applied");
+    assert_eq!(due(&t).await, ["credit", "payouts", "withdrawals"]);
+    t.run("credit").await;
+    let done = transfer(&t, &json!(id)).await;
+    assert_eq!(done["status"], "completed", "{done}");
+    assert_eq!(t.chains.state().sends, 1, "nothing was sent again");
+}
+
+#[tokio::test]
+async fn a_job_that_is_woken_while_it_runs_runs_again() {
+    let Some(t) = start("running").await else {
+        return;
+    };
+    let pause = std::time::Duration::from_secs(5);
+    all_jobs_due_soon(&t).await;
+    sqlx::query("UPDATE jobs SET run_at = now() - interval '1 second' WHERE kind = 'credit'")
+        .execute(&t.app.db)
+        .await
+        .expect("due");
+    let lease = std::time::Duration::from_secs(120);
+    let claim = async || work::queue::claim(&t.app.db, lease).await.expect("a queue");
+    let running = claim().await.expect("the credits");
+    assert_eq!(running.kind, "credit");
+    let kinds = ["credit", "withdrawals"].map(String::from);
+    work::queue::wake(&t.app.db, &kinds).await.expect("woken");
+    // Nobody else gets the one that runs, and it comes back without its pause.
+    assert_eq!(due(&t).await, ["withdrawals"]);
+    let back = async |job: work::queue::Job| {
+        let given = work::queue::again(&t.app.db, &job, pause, None).await;
+        given.expect("given back");
+    };
+    back(running).await;
+    assert_eq!(due(&t).await, ["credit", "withdrawals"]);
+    // Once.
+    for _ in 0..2 {
+        back(claim().await.expect("a job that is due")).await;
+    }
+    assert!(due(&t).await.is_empty());
 }
 
 #[tokio::test]

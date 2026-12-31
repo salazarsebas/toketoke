@@ -21,6 +21,7 @@ use crate::api::network::{self, Read};
 use crate::api::problem::Problem;
 use crate::model::bytes32;
 use crate::relay::{MOST_VALID_SECONDS, RENEW_SECONDS, bytes, now, refused, wrong_signature};
+use crate::work::{ROUTE, queue};
 
 /// Rows offered of one kind and route, those never offered first, then the longest ago.
 const OFFERED: i64 = 100;
@@ -157,7 +158,7 @@ pub async fn attestation(
     let cosigner = whose(&app, route, &deposit, recipient, &a, &key, &signature).await?;
     let cosigner =
         cosigner.ok_or_else(|| wrong_signature("Not a guardian's attestation of this deposit."))?;
-    sqlx::query(
+    let stored = sqlx::query(
         "INSERT INTO route_attestations (asset, id, cosigner, guardian_set, expiry, key, signature) \
          VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING",
     )
@@ -170,7 +171,39 @@ pub async fn attestation(
     .bind(signature)
     .execute(&app.db)
     .await?;
+    if stored.rows_affected() == 1 {
+        let signed: (i64, i64) = sqlx::query_as(
+            "SELECT count(DISTINCT key) FILTER (WHERE NOT cosigner), \
+             count(DISTINCT key) FILTER (WHERE cosigner) \
+             FROM route_attestations WHERE asset = $1 AND id = $2",
+        )
+        .bind(route.asset())
+        .bind(id.as_slice())
+        .fetch_one(&app.db)
+        .await?;
+        wake(&app, route, signed, cosigner).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Has the route go on at once when the last signature it waits for came in. `signed` counts the operators and the
+/// co-signers, with the one who has just signed. Only the pass itself checks if they are enough.
+async fn wake(app: &App, route: &Route, signed: (i64, i64), cosigner: bool) -> Result<(), Problem> {
+    let g = &route.guardians;
+    let missing = |quorum: usize, signed: i64| {
+        let quorum = i64::try_from(quorum).map_err(Problem::internal)?;
+        Ok::<_, Problem>(quorum - signed)
+    };
+    let operators = missing(g.operator_quorum, signed.0)?;
+    let cosigners = missing(g.cosigner_quorum, signed.1)?;
+    let (own, other) = match cosigner {
+        true => (cosigners, operators),
+        false => (operators, cosigners),
+    };
+    if own == 0 && other <= 0 {
+        queue::wake(&app.db, &[format!("{ROUTE}{}", route.asset())]).await?;
+    }
+    Ok(())
 }
 
 /// Which group's guardian signed, if `signature` is the attestation of one for this deposit. Each group signs for
@@ -242,25 +275,37 @@ pub async fn signature(
     };
     let digest = route.courier.route().release(&release).digest();
     let g = &route.guardians;
-    let known = g
-        .operators
-        .iter()
-        .chain(&g.cosigners)
-        .any(|m| m.as_slice() == guardian);
-    if !known || signer(&digest, &signature).is_none_or(|who| who.as_slice() != guardian) {
+    let member = |group: &[[u8; 20]]| group.iter().any(|m| m.as_slice() == guardian);
+    let cosigner = member(&g.cosigners);
+    if !(cosigner || member(&g.operators))
+        || signer(&digest, &signature).is_none_or(|who| who.as_slice() != guardian)
+    {
         return Err(wrong_signature(
             "Not the signature of a vault's guardian over this release.",
         ));
     }
-    sqlx::query(
+    let stored = sqlx::query(
         "INSERT INTO route_signatures (asset, id, guardian, signature) VALUES ($1, $2, $3, $4) \
          ON CONFLICT DO NOTHING",
     )
     .bind(route.asset())
     .bind(id.as_slice())
-    .bind(guardian)
+    .bind(&guardian)
     .bind(signature.as_slice())
     .execute(&app.db)
     .await?;
+    if stored.rows_affected() == 1 {
+        let signed: (i64, i64) = sqlx::query_as(
+            "SELECT count(*) FILTER (WHERE guardian = ANY($3)), count(*) FILTER (WHERE guardian = ANY($4)) \
+             FROM route_signatures WHERE asset = $1 AND id = $2",
+        )
+        .bind(route.asset())
+        .bind(id.as_slice())
+        .bind(g.operators.iter().map(|m| m.to_vec()).collect::<Vec<_>>())
+        .bind(g.cosigners.iter().map(|m| m.to_vec()).collect::<Vec<_>>())
+        .fetch_one(&app.db)
+        .await?;
+        wake(&app, route, signed, cosigner).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::str::FromStr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
@@ -66,6 +67,8 @@ pub struct Live {
     hrp: BitcoinNetwork,
     contract: String,
     relayer: Key,
+    /// The newest ledger that a transaction of ours is in. What the next one is built on has to include it.
+    seen: AtomicU32,
     fee_wallet: SecretKey,
     fee_rate: u64,
     fee_rate_max: u64,
@@ -273,6 +276,7 @@ impl Live {
             hrp,
             contract: s.bridge,
             // The values stay out of the messages.
+            seen: AtomicU32::new(0),
             relayer: Key::from_secret(&s.relayer_secret)
                 .ok()
                 .context("RELAYER_SECRET is not a secret seed")?,
@@ -907,6 +911,20 @@ fn trustline(asset: &str) -> Option<TrustLineAsset> {
     })
 }
 
+impl Live {
+    /// Keeps the ledger of a transaction that is in one.
+    fn judged(&self, fate: &submit::Fate) -> Fate {
+        let (fate, ledger) = match *fate {
+            submit::Fate::Applied { ledger, .. } => (Fate::Applied, ledger),
+            submit::Fate::Failed { ledger } => (Fate::Failed, ledger),
+            submit::Fate::Dead => return Fate::Dead,
+            submit::Fate::Open => return Fate::Open,
+        };
+        self.seen.fetch_max(ledger, Ordering::Relaxed);
+        fate
+    }
+}
+
 #[async_trait]
 impl Chains for Live {
     async fn bridge(&self) -> Result<Bridge> {
@@ -1413,9 +1431,16 @@ impl Chains for Live {
             return Ok(None);
         };
         let call = stellar::call_of(&contract, function, args).map_err(refused)?;
-        let attempt = submit::prepare(&self.rpc, self.network, &self.relayer, &[], &call)
-            .await
-            .map_err(from_submit)?;
+        let attempt = submit::prepare(
+            &self.rpc,
+            self.network,
+            &self.relayer,
+            &[],
+            &call,
+            self.seen.load(Ordering::Relaxed),
+        )
+        .await
+        .map_err(from_submit)?;
         Ok(Some(Prepared {
             hash: attempt.hash,
             envelope: attempt.xdr,
@@ -1430,12 +1455,16 @@ impl Chains for Live {
         let fate = submit::follow(&self.rpc, self.network, &self.relayer, &attempt)
             .await
             .map_err(from_submit)?;
-        Ok(match fate {
-            submit::Fate::Applied { .. } => Fate::Applied,
-            submit::Fate::Failed { .. } => Fate::Failed,
-            submit::Fate::Dead => Fate::Dead,
-            submit::Fate::Open => Fate::Open,
-        })
+        Ok(self.judged(&fate))
+    }
+
+    async fn look(&self, tx: &Prepared) -> Result<Fate> {
+        let attempt = submit::resume(&tx.envelope, self.network, tx.built_at, tx.valid_until)
+            .map_err(from_submit)?;
+        let fate = submit::look(&self.rpc, &attempt)
+            .await
+            .map_err(from_submit)?;
+        Ok(self.judged(&fate))
     }
 }
 

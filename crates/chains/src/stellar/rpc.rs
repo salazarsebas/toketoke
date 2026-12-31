@@ -15,6 +15,10 @@ use stellar_xdr::{
 use super::rules::{Found, Ledger, Sent, Window};
 use crate::patience;
 
+/// How often, and after what pause, a server that has not seen a ledger yet is asked again.
+pub(super) const TRIES: u32 = 10;
+pub(super) const BEHIND: Duration = Duration::from_millis(700);
+
 /// Replies come from a server we may not run. Real ones are a handful of levels deep.
 const LIMITS: Limits = Limits {
     depth: 500,
@@ -401,10 +405,10 @@ impl<T: Transport> Rpc<T> {
             method: METHOD,
             reason: e.to_string(),
         })?;
-        for _ in 0..10 {
+        for _ in 0..TRIES {
             let raw: Raw = self.ask(METHOD, json!({ "keys": encoded })).await?;
             if raw.latest_ledger < at_least {
-                tokio::time::sleep(Duration::from_millis(700)).await;
+                tokio::time::sleep(BEHIND).await;
                 continue;
             }
             // Absent entries are left out of the answer, so the order says nothing.
@@ -421,10 +425,7 @@ impl<T: Transport> Rpc<T> {
             }
             return Ok((raw.latest_ledger, found));
         }
-        Err(Error::Unanswered {
-            method: METHOD,
-            reason: format!("no server has seen ledger {at_least}"),
-        })
+        Err(behind(METHOD, at_least))
     }
 
     /// Contract events of `contracts`, one page. Start with a ledger, go on with the cursor of the last page.
@@ -490,6 +491,13 @@ impl<T: Transport> Rpc<T> {
             cursor: raw.cursor,
             events,
         })
+    }
+}
+
+pub(super) fn behind(method: &'static str, at_least: u32) -> Error {
+    Error::Unanswered {
+        method,
+        reason: format!("no server has seen ledger {at_least}"),
     }
 }
 

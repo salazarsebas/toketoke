@@ -542,8 +542,9 @@ async fn credit(app: &App, route: &Route, d: &Open, gate: &mut Gate) -> anyhow::
     let c = &route.deployment.contracts;
     let id = model::bytes32(&d.id);
     let purpose = format!("route-credit:{}:{}", route.asset(), hex::encode(id));
-    if app.chains.gateway_credited(&c.gateway, &id).await? {
-        let tx = submit::applied(app, &purpose).await?;
+    // Ours, if it is applied, needs no answer from a server that may not have seen it yet.
+    let tx = submit::applied(app, &purpose).await?;
+    if tx.is_some() || app.chains.gateway_credited(&c.gateway, &id).await? {
         return credited(app, route, d, tx).await;
     }
     let holder = app
