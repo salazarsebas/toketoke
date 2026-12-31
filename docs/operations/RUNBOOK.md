@@ -108,7 +108,13 @@ It builds in the pinned container image and takes about five minutes on an ARM
 Mac, where the image is emulated.
 
 Hosting on Railway is described in `.railway/railway.ts`. Nothing is deployed
-there until the owner of the account agrees. Then, from a clean `main`:
+there until the owner of the account agrees.
+
+First stop everything else that runs with the same keys, and leave it stopped. A
+guardian keeps a journal so that it never signs two versions of one withdrawal,
+and two programs with the same key have two journals. The accounts of the server
+cannot be shared either. The journals on Railway start empty, so wait until no
+withdrawal is open. Then, from a clean `main`:
 
 ```sh
 infrastructure/railway.sh

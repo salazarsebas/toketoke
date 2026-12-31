@@ -6,6 +6,7 @@
 #
 # Needs the Railway CLI, logged in, bun, and the keys of the testnet deployment
 # in ~/.config/toketoke/testnet. No secret is printed or passed as an argument.
+# Stop whatever else runs with these keys first: docs/operations/RUNBOOK.md says why.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
