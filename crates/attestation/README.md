@@ -1,5 +1,7 @@
 # toketoke-attestation
 
+[![crates.io](https://img.shields.io/crates/v/toketoke-attestation)](https://crates.io/crates/toketoke-attestation) [![docs.rs](https://img.shields.io/docsrs/toketoke-attestation)](https://docs.rs/toketoke-attestation)
+
 The messages that the guardians of a bridge sign: "these coins arrived, create the tokens", "these tokens are gone, pay the coins", "these are the new guardians". Each is a typed structure, hashed as [EIP-712](https://eips.ethereum.org/EIPS/eip-712) prescribes, so a contract on any chain with Keccak-256 can compute the same 32 bytes.
 
 [toketoke](https://github.com/salazarsebas/toketoke) signs with it between Stellar and other networks. A signature can never be used in another place than the one it was made for, because every message names
