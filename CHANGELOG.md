@@ -10,7 +10,7 @@ What changes for those who use toketoke or build on it, newest first. A change t
 - The website offers all four assets: deposits, withdrawals and a choice of network.
 - The lab (`infrastructure/up.sh`) runs a node of Ethereum, Solana and Starknet too.
 - TypeScript SDK: transfers of the three assets with `routes` pinned from the deployment file, a new instruction `send_to_vault`, and `vaultAddress`, `readGateway`, `gatewayWithdrawal` and `parseAddress`. It now has runtime dependencies, the hashes and curves of `@noble` and `@scure`.
-- The crates [`toketoke-bitcoin`](crates/bitcoin) and [`toketoke-attestation`](crates/attestation) 0.1.0 are ready for crates.io, with a workflow that sends later versions without a stored key. They are not published yet.
+- The crates [`toketoke-bitcoin`](crates/bitcoin) and [`toketoke-attestation`](crates/attestation) 0.1.0 are on crates.io ([bitcoin](https://crates.io/crates/toketoke-bitcoin), [attestation](https://crates.io/crates/toketoke-attestation)), and a workflow sends later versions without a stored key.
 
 ### Changed in the API
 
@@ -25,6 +25,8 @@ Described in [`docs/api/openapi.yaml`](docs/api/openapi.yaml). Read it before yo
 
 ### Changed
 
+- Transfers settle sooner. Guardians look at all networks at once and at new work within seconds, and the server follows its Stellar transaction every second. In the lab, with a deposit and a withdrawal of all four assets at the same time, a transfer took 48 seconds on average before and 31 after. On public networks the wait until a payment is final is still nearly all of the time.
+- For those who run a guardian: the relay takes only attestations that end at midnight or noon UTC, as those of `toketoke-guardian` always did.
 - The website names the wallet Varial, as Freighter is called since October 2026, uses its current library and says where to switch it to testnet.
 
 ## Testnet release, 31 December 2026

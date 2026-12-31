@@ -1,5 +1,7 @@
 # toketoke-bitcoin
 
+[![crates.io](https://img.shields.io/crates/v/toketoke-bitcoin)](https://crates.io/crates/toketoke-bitcoin) [![docs.rs](https://img.shields.io/docsrs/toketoke-bitcoin)](https://docs.rs/toketoke-bitcoin)
+
 What a smart contract needs to know about Bitcoin, in Rust without `std` and without a single allocation: headers and difficulty, Merkle branches, transactions, the block signatures of signet, the scripts of a vault, and payouts that anybody can compute again.
 
 [toketoke](https://github.com/salazarsebas/toketoke) uses it on both sides of its bridge. Its contracts on Stellar check Bitcoin with it, and the programs around them use the same code to compute the same addresses and transactions, so that nobody has to be believed. It is not tied to Stellar: SHA-256 comes from outside, through a trait with one method.
