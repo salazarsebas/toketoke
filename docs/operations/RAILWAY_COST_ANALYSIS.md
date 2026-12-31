@@ -1,11 +1,12 @@
 # What hosting the testnet release on Railway costs
 
-Date: 2026-12-31. Nothing is deployed on Railway yet, so every usage figure is
-an estimate and no bill has confirmed it.
+Date: 2026-12-31. Nothing is deployed on Railway yet. The figures come from the
+lab with all four networks on a developer's machine, and no bill has confirmed
+them.
 
 **Expected: 5 USD a month**, the price of the Hobby plan, which includes 5 USD
-of usage. If every service sat at its memory limit all month, usage would be
-about 5 to 6 USD and the bill the same amount.
+of usage. We expect to use about 4.30 USD of it. If every service sat at its
+limit all month, usage and the bill would be about 7.80 USD.
 
 ## Prices
 
@@ -19,33 +20,48 @@ From <https://docs.railway.com/pricing/plans>, read on 2026-12-31.
 | Traffic sent | 0.05 USD per GB |
 | Volume and its backups | 0.15 USD per GB and month |
 
-Builds and received traffic cost nothing.
+Builds, received traffic and traffic between the services of a project cost
+nothing.
 
 ## Per service
 
-USD for one month.
+USD for one month, with Bitcoin, Ethereum, Solana and Starknet.
 
 | Service | Memory limit | Expected memory | Expected | At the limit |
 | --- | --- | --- | --- | --- |
 | `server` | 96 MB | 40 MB | 0.39 | 0.94 |
 | `guardians`, ten keys in one process | 96 MB | 40 MB | 0.39 | 0.94 |
 | `postgres` | 256 MB | 150 MB | 1.46 | 2.50 |
-| CPU, all three, 0.01 vCPU expected | | | 0.20 | 0.60 |
+| CPU, all three, 0.05 vCPU expected | | | 1.00 | 1.60 |
 | Volumes (database, guardian journals) under 1 GB | | | 0.15 | 0.23 |
 | Backups of both volumes | | | 0.10 | 0.20 |
-| Traffic sent, up to 8 GB (one request a second) | | | 0.40 | 0.40 |
-| **Usage** | | | **3.09** | **5.81** |
+| Questions to the five networks, 15 GB sent | | | 0.75 | 1.00 |
+| Visitors, 2 GB sent. 8 GB are one request a second | | | 0.10 | 0.40 |
+| **Usage** | | | **4.34** | **7.81** |
 
-On a developer's machine the running lab used 3 MB for the server, 2 MB for
-each guardian process and 45 MB for PostgreSQL. Railway also bills the file
-cache, which these figures leave out, hence the higher estimates above.
+What the lab used with nobody visiting, measured over 40 seconds:
+
+| | Memory with file cache | CPU |
+| --- | --- | --- |
+| `server` | 7 MB | 0.009 vCPU |
+| each of two guardian processes | 4 MB | under 0.001 vCPU |
+| `postgres` | 74 to 89 MB | 0.016 vCPU |
+
+A vCPU in a data center is slower than a core of that machine, so the table
+above counts twice the processor time.
+
+**The networks are the largest part of the traffic.** Every five seconds the
+server asks each of them, and Stellar, what is new. That is 4.8 kB a second or
+13 GB a month, whether or not anybody uses the bridge. It was 18 GB before the
+server remembered for a minute which guardians sign, instead of asking for each
+network on every round.
 
 ## Outside Railway
 
 | | Cost on the test network |
 | --- | --- |
-| Stellar testnet RPC, friendbot, signet explorers | free, public, without any promise of availability |
-| XLM for fees and storage, signet coins | free |
+| RPC servers of the four test networks, friendbot, signet explorers | free, public, without any promise of availability |
+| XLM, ETH, SOL and STRK for fees and storage, signet coins | free, from faucets |
 | Domain | optional, about 12 USD a year. Without it, a `railway.app` address |
 | GitHub CI for a public repository | free |
 
