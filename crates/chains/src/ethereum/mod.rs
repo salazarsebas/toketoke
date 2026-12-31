@@ -39,8 +39,8 @@ const RELEASE_GAS: u64 = 400_000;
 /// The vault passes on all the gas it has. Of `RELEASE_GAS`, less the margin of `prepare` and the work of the release
 /// itself, about this much is left for the recipient.
 const RECIPIENT_GAS: u64 = 200_000;
-/// What the account should have, in millionths of an Ether.
-const FUNDS: u64 = 50_000;
+/// What the account should have, in millionths of an Ether: two releases at the highest fee, and some more.
+const FUNDS: u64 = 20_000;
 
 const DEPOSIT: &str = "Deposit(uint256,bytes32,uint256)";
 const GUARDIANS: &str = "Guardians(address[],uint256,address[],uint256)";
