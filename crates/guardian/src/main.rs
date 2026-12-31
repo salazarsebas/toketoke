@@ -5,7 +5,7 @@ use std::{
     fmt::Display,
     path::{Path, PathBuf},
     sync::Arc,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
@@ -191,45 +191,43 @@ impl Guardian {
     }
 
     async fn bitcoin(&self, work: &Work, pace: &mut Pace) {
-        pace.forget(Instant::now());
-        for wanted in work.deposits.iter().filter(|_| self.has_operator) {
+        let deposits = work.deposits.iter().filter(|_| self.has_operator);
+        let deposits = deposits.map(|wanted| {
             let name = format!("deposit {}:{}", wanted.txid, wanted.vout);
-            let item = Item::new(&name, wanted);
-            pace.look(item, self.deposit(wanted)).await;
-        }
-        for order in &work.orders {
-            let item = Item::new(&format!("payout {order}"), order);
-            pace.look(item, self.payout(order)).await;
-        }
+            Item::new(&name, wanted, || self.deposit(wanted))
+        });
+        let payouts = work.orders.iter().map(|order| {
+            let name = format!("payout {order}");
+            Item::new(&name, order, || self.payout(order))
+        });
+        pace.round(deposits.chain(payouts).collect()).await;
     }
 
     async fn vault(&self, way: &Way, work: &Work, pace: &mut Pace) {
-        pace.forget(Instant::now());
         let gateway = &way.served.gateway;
-        for wanted in work.credits.iter().filter(|w| w.gateway == *gateway) {
+        let credits = work.credits.iter().filter(|w| w.gateway == *gateway);
+        let credits = credits.map(|wanted| {
             let name = format!("{} deposit {}", wanted.asset, wanted.id);
-            let item = Item::new(&name, wanted);
-            pace.look(item, self.credit(way, wanted)).await;
-        }
-        for wanted in work.releases.iter().filter(|w| w.gateway == *gateway) {
+            Item::new(&name, wanted, || self.credit(way, wanted))
+        });
+        let releases = work.releases.iter().filter(|w| w.gateway == *gateway);
+        let releases = releases.map(|wanted| {
             let name = format!("{} withdrawal {}", wanted.asset, wanted.id);
-            let item = Item::new(&name, wanted);
-            pace.look(item, self.release(way, wanted)).await;
-        }
+            Item::new(&name, wanted, || self.release(way, wanted))
+        });
+        pace.round(credits.chain(releases).collect()).await;
     }
 
     /// Names the vaults that the server has and the settings do not.
     async fn strangers(&self, work: &Work, pace: &mut Pace) {
-        pace.forget(Instant::now());
         let credits = work.credits.iter().map(|w| &w.gateway);
         let releases = work.releases.iter().map(|w| &w.gateway);
-        for gateway in credits.chain(releases) {
-            if self.ways.iter().all(|way| way.served.gateway != *gateway) {
-                let item = Item::new(&format!("gateway {gateway}"), gateway);
-                let refusal = async { Err("refused: it is not in the settings".into()) };
-                pace.look(item, refusal).await;
-            }
-        }
+        let unknown = |gateway: &&String| self.ways.iter().all(|w| w.served.gateway != **gateway);
+        let named = credits.chain(releases).filter(unknown).map(|gateway| {
+            let refusal = || async { Err("refused: it is not in the settings".into()) };
+            Item::new(&format!("gateway {gateway}"), gateway, refusal)
+        });
+        pace.round(named.collect()).await;
     }
 
     async fn deposit(&self, wanted: &relay::Deposit) -> Outcome {

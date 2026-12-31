@@ -1,8 +1,9 @@
 //! When to look at something, and when to look again.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fmt::Debug,
+    pin::Pin,
     time::{Duration, Instant},
 };
 
@@ -12,27 +13,35 @@ use crate::relay::line;
 
 /// Pause between two questions to the server. They cost the chains nothing, so what is new is seen soon.
 const ASK: Duration = Duration::from_secs(3);
-/// New items that get a look within the longest pause. The server cannot bring more than about ten a minute to Stellar,
-/// so nobody waits for this, and one that makes items up cannot use up what our nodes allow.
-const NEW: usize = 40;
+/// Looks within the longest pause, whatever the server names. It cannot bring more than about ten things a minute to
+/// Stellar, so nobody waits for this, and one that makes things up cannot use up what our nodes allow.
+const LOOKS: usize = 40;
 
 /// What came of a look, for the log. `Ok` if every key signed and the server took it.
 pub type Outcome = Result<String, String>;
 
+type Look<'a> = Pin<Box<dyn Future<Output = Outcome> + Send + 'a>>;
+
 /// Something the server named.
-pub struct Item {
+pub struct Item<'a> {
     /// For the log.
-    pub name: String,
+    name: String,
     /// All that the server said about it. Two entries that differ in anything are two items, so that a wrong one does
     /// not stand in the way of the right one.
     key: [u8; 32],
+    /// Makes the look. A look takes far more memory than what the server said, so only one that is due is made.
+    look: Box<dyn FnOnce() -> Look<'a> + Send + 'a>,
 }
 
-impl Item {
-    pub fn new(name: &str, entry: &impl Debug) -> Self {
+impl<'a> Item<'a> {
+    pub fn new<L>(name: &str, entry: &impl Debug, look: impl FnOnce() -> L + Send + 'a) -> Self
+    where
+        L: Future<Output = Outcome> + Send + 'a,
+    {
         Item {
             name: line(name),
             key: Native.sha256(format!("{entry:?}").as_bytes()),
+            look: Box::new(|| Box::pin(look())),
         }
     }
 }
@@ -50,8 +59,8 @@ struct Seen {
 pub struct Pace {
     longest: Duration,
     seen: HashMap<[u8; 32], Seen>,
-    /// When the count of new items began, and how many there were.
-    new: (Instant, usize),
+    /// When the count of looks began, and how many there were.
+    looks: (Instant, usize),
 }
 
 impl Pace {
@@ -59,7 +68,7 @@ impl Pace {
         Pace {
             longest,
             seen: HashMap::new(),
-            new: (Instant::now(), 0),
+            looks: (Instant::now(), 0),
         }
     }
 
@@ -68,34 +77,40 @@ impl Pace {
         ASK.min(self.longest)
     }
 
-    /// Looks if it is time for that, and says what came of it unless that is what it said the last time.
-    pub async fn look(&mut self, item: Item, look: impl Future<Output = Outcome>) {
-        if !self.is_due(&item, Instant::now()) {
-            return;
-        }
-        let outcome = look.await;
-        let signed = outcome.is_ok();
-        let what = outcome.unwrap_or_else(|refusal| refusal);
-        if self.looked(&item, signed, &what, Instant::now()) {
-            println!("{}: {what}", item.name);
+    /// Looks at what is due of all that the server names now. Says what came of it, unless that is what it said the
+    /// last time.
+    pub async fn round(&mut self, named: Vec<Item<'_>>) {
+        for Item { name, key, look } in self.due(named, Instant::now()) {
+            let outcome = look().await;
+            let signed = outcome.is_ok();
+            let what = outcome.unwrap_or_else(|refusal| refusal);
+            if self.looked(key, signed, &what, Instant::now()) {
+                println!("{name}: {what}");
+            }
         }
     }
 
-    /// Whoever is told that an item is due looks at it.
-    fn is_due(&mut self, item: &Item, now: Instant) -> bool {
-        if let Some(seen) = self.seen.get(&item.key) {
-            return now >= seen.next;
+    /// What is due, the new first and then what has waited longest. What is not named any more is forgotten.
+    fn due<'a>(&mut self, named: Vec<Item<'a>>, now: Instant) -> Vec<Item<'a>> {
+        let mut keys = HashSet::new();
+        let next = |seen: &HashMap<_, Seen>, item: &Item| seen.get(&item.key).map(|s| s.next);
+        let mut due: Vec<_> = named
+            .into_iter()
+            .filter(|item| keys.insert(item.key) && next(&self.seen, item).is_none_or(|n| now >= n))
+            .collect();
+        self.seen.retain(|key, _| keys.contains(key));
+        due.sort_by_key(|item| next(&self.seen, item));
+        if now >= self.looks.0 + self.longest {
+            self.looks = (now, 0);
         }
-        if now >= self.new.0 + self.longest {
-            self.new = (now, 0);
-        }
-        self.new.1 += 1;
-        self.new.1 <= NEW
+        due.truncate(LOOKS - self.looks.1);
+        self.looks.1 += due.len();
+        due
     }
 
     /// Notes what came of a look. True if that is not what was said the last time.
-    fn looked(&mut self, item: &Item, signed: bool, what: &str, now: Instant) -> bool {
-        let before = self.seen.get(&item.key);
+    fn looked(&mut self, key: [u8; 32], signed: bool, what: &str, now: Instant) -> bool {
+        let before = self.seen.get(&key);
         let pause = match before {
             _ if signed => self.longest,
             Some(seen) => (seen.pause * 2).min(self.longest),
@@ -107,35 +122,41 @@ impl Pace {
             pause,
             said: what.into(),
         };
-        self.seen.insert(item.key, seen);
+        self.seen.insert(key, seen);
         other
-    }
-
-    /// Forgets what was due long ago: the server names it no more.
-    pub fn forget(&mut self, now: Instant) {
-        self.seen.retain(|_, seen| now < seen.next + self.longest);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
     use super::*;
 
     const LONGEST: Duration = Duration::from_secs(20);
 
-    fn item(entry: &str) -> Item {
-        Item::new("an item", &entry)
+    fn item(name: &str) -> Item<'static> {
+        Item::new(name, &name, || async { Ok(String::new()) })
+    }
+
+    fn due(pace: &mut Pace, names: &[String], now: Instant) -> Vec<String> {
+        let named = names.iter().map(|name| item(name)).collect();
+        pace.due(named, now).into_iter().map(|i| i.name).collect()
+    }
+
+    fn names(numbers: std::ops::Range<usize>) -> Vec<String> {
+        numbers.map(|n| n.to_string()).collect()
     }
 
     /// The pauses after each of these looks, in seconds.
     fn pauses(longest: Duration, looks: &[bool]) -> Vec<u64> {
         let (mut pace, mut now) = (Pace::new(longest), Instant::now());
-        let (mut found, a) = (Vec::new(), item("a"));
+        let (mut found, a) = (Vec::new(), ["a".to_string()]);
+        assert_eq!(due(&mut pace, &a, now), a);
         for signed in looks {
-            assert!(pace.is_due(&a, now));
-            pace.looked(&a, *signed, "", now);
+            pace.looked(item("a").key, *signed, "", now);
             let start = now;
-            while !pace.is_due(&a, now) {
+            while due(&mut pace, &a, now).is_empty() {
                 now += Duration::from_secs(1);
             }
             found.push((now - start).as_secs());
@@ -165,58 +186,69 @@ mod tests {
     fn one_item_does_not_hold_up_another() {
         let (mut pace, now) = (Pace::new(LONGEST), Instant::now());
         // The same deposit once with a wrong recipient and once with the right one.
-        let (wrong, right) = (item("deposit 1 to a"), item("deposit 1 to b"));
-        pace.looked(&wrong, false, "", now);
-        assert!(!pace.is_due(&wrong, now));
-        assert!(pace.is_due(&right, now));
+        let both = ["deposit 1 to a", "deposit 1 to b"].map(String::from);
+        pace.looked(item(&both[0]).key, false, "", now);
+        assert_eq!(due(&mut pace, &both, now), both[1..]);
     }
 
     #[test]
-    fn a_server_that_makes_items_up_gets_only_so_many_looks() {
+    fn a_server_that_makes_things_up_gets_only_so_many_looks() {
+        let (mut pace, start) = (Pace::new(LONGEST), Instant::now());
+        for stretch in 1..=20u32 {
+            // It goes on naming all that was refused, and names as much again that is new.
+            let named = names(0..stretch as usize * LOOKS);
+            let mut looks = 0;
+            for second in 0..20 {
+                let now = start + LONGEST * stretch + Duration::from_secs(second);
+                for name in due(&mut pace, &named, now) {
+                    pace.looked(item(&name).key, false, "", now);
+                    looks += 1;
+                }
+            }
+            assert_eq!(looks, LOOKS);
+        }
+    }
+
+    #[test]
+    fn what_is_new_goes_first_and_then_what_has_waited_longest() {
         let (mut pace, now) = (Pace::new(LONGEST), Instant::now());
-        let known = item("known");
-        pace.looked(&known, true, "", now);
-        let due = |pace: &mut Pace, from: usize, now| {
-            (from..from + 1000)
-                .filter(|n| pace.is_due(&item(&n.to_string()), now))
-                .count()
-        };
-        assert_eq!(due(&mut pace, 0, now), NEW);
-        assert_eq!(due(&mut pace, 1000, now + LONGEST / 2), 0);
-        // What it knows keeps its turn, and the next stretch has room for new ones again.
-        assert!(pace.is_due(&known, now + LONGEST));
-        assert_eq!(due(&mut pace, 2000, now + LONGEST), NEW);
+        pace.looked(item("late").key, true, "", now);
+        pace.looked(item("early").key, false, "", now);
+        let named = ["late", "early", "new", "new"].map(String::from);
+        let order = due(&mut pace, &named, now + LONGEST);
+        assert_eq!(order, ["new", "early", "late"]);
     }
 
     #[tokio::test]
     async fn what_is_not_due_is_not_even_begun() {
-        let (mut pace, mut looks) = (Pace::new(LONGEST), 0);
+        let (mut pace, looks) = (Pace::new(LONGEST), AtomicUsize::new(0));
         for _ in 0..2 {
-            let look = async {
-                looks += 1;
+            let look = || async {
+                looks.fetch_add(1, Relaxed);
                 Ok("signed".into())
             };
-            pace.look(item("a"), look).await;
+            pace.round(vec![Item::new("a", &"a", look)]).await;
         }
-        assert_eq!(looks, 1);
+        assert_eq!(looks.into_inner(), 1);
     }
 
     #[test]
     fn it_says_a_thing_once() {
-        let (mut pace, now, a) = (Pace::new(LONGEST), Instant::now(), item("a"));
-        assert!(pace.looked(&a, false, "too early", now));
-        assert!(!pace.looked(&a, false, "too early", now));
-        assert!(pace.looked(&a, true, "signed", now));
-        assert_eq!(Item::new("a\nb", &"").name, "a b");
+        let (mut pace, now, a) = (Pace::new(LONGEST), Instant::now(), item("a").key);
+        assert!(pace.looked(a, false, "too early", now));
+        assert!(!pace.looked(a, false, "too early", now));
+        assert!(pace.looked(a, true, "signed", now));
+        assert_eq!(item("a\nb").name, "a b");
     }
 
     #[test]
-    fn it_forgets_only_what_was_not_named_for_long() {
+    fn it_forgets_what_is_not_named_any_more_and_nothing_else() {
         let (mut pace, now) = (Pace::new(LONGEST), Instant::now());
-        pace.looked(&item("a"), true, "", now);
-        pace.forget(now + LONGEST * 2 - Duration::from_secs(1));
-        assert_eq!(pace.seen.len(), 1);
-        pace.forget(now + LONGEST * 2);
-        assert!(pace.seen.is_empty());
+        for name in ["a", "b"] {
+            pace.looked(item(name).key, false, "", now);
+        }
+        // A round before this one may have taken very long.
+        due(&mut pace, &["a".into()], now + LONGEST * 100);
+        assert_eq!(Vec::from_iter(pace.seen.keys()), [&item("a").key]);
     }
 }
