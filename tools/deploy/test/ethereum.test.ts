@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { createPublicClient, http } from "viem";
+import {
+  createPublicClient,
+  createTestClient,
+  createWalletClient,
+  http,
+} from "viem";
+import { privateKeyToAccount } from "viem/accounts";
 
 import { ethereum } from "../src/vaults/ethereum.ts";
 import type { VaultRules } from "../src/vaults/types.ts";
@@ -54,6 +60,40 @@ describe.skipIf(!Bun.which("anvil"))("on a node of our own", () => {
     const other = { ...rules, minimum: 20_000n };
     const second = await ethereum.deploy({ rpc, key: KEY, rules: other });
     expect(second.address).not.toBe(first.address);
+  });
+
+  test("takes the place of a transaction that no block takes", async () => {
+    const node = createTestClient({ mode: "anvil", transport: http(rpc) });
+    const account = privateKeyToAccount(`0x${KEY}`);
+    const wallet = createWalletClient({ account, transport: http(rpc) });
+    await node.setAutomine(false);
+    // Sepolia's nodes suggested 2 wei for the builder, and no builder came.
+    const stuck = await wallet.sendTransaction({
+      chain: null,
+      to: account.address,
+      maxPriorityFeePerGas: 2n,
+    });
+    const made = ethereum.deploy({
+      rpc,
+      key: KEY,
+      rules: { ...rules, minimum: 30_000n },
+    });
+    const waits = () =>
+      chain.getTransaction({ hash: stuck }).then(
+        () => true,
+        () => false,
+      );
+    while (await waits()) await Bun.sleep(50);
+    await node.mine({ blocks: 1 });
+    await node.setAutomine(true);
+    const { start } = await made;
+    const { transactions } = await chain.getBlock({
+      blockNumber: BigInt(start),
+      includeTransactions: true,
+    });
+    expect(transactions.map((t) => t.maxPriorityFeePerGas)).toEqual([
+      100_000_000n,
+    ]);
   });
 
   test("adds to what an account has", async () => {

@@ -22,6 +22,11 @@ import { privateKeyToAccount } from "viem/accounts";
 
 import type { VaultRules, VaultTool } from "./types.ts";
 
+/**
+ * What we pay the block's builder for each unit of gas, in wei, the same as the server. What
+ * a node suggests can be next to nothing, and then no builder takes the transaction.
+ */
+const TIP = 100_000_000n;
 /** https://github.com/Arachnid/deterministic-deployment-proxy */
 const PROXY = "0x4e59b44847b379578588920cA78FbF26c0B4956C";
 const SALT = pad(stringToHex("toketoke vault"), { dir: "right" });
@@ -102,10 +107,15 @@ export const ethereum: VaultTool = {
       }
       const account = signer(key);
       const wallet = createWalletClient({ account, transport: http(rpc) });
+      const { baseFeePerGas } = await chain.getBlock();
       const hash = await wallet.sendTransaction({
         chain: null,
         to: PROXY,
         data: concat([SALT, code]),
+        // The next one of the last block, which replaces a transaction that nobody took.
+        nonce: await chain.getTransactionCount({ address: account.address }),
+        maxPriorityFeePerGas: TIP,
+        maxFeePerGas: 2n * (baseFeePerGas ?? 0n) + TIP,
       });
       const receipt = await chain.waitForTransactionReceipt({ hash });
       if (receipt.status !== "success") {
