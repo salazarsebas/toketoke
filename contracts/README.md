@@ -8,7 +8,7 @@ Four contracts on Stellar. None of them can be upgraded and none has an administ
 
 **`issuer`** administers the token. Only the bridge can call it, and that address is fixed for good. Each deposit creates tokens once, never faster than the limit and never more than the ceiling. It trusts the bridge to say who receives tokens, and limits the damage if the bridge is wrong.
 
-**`bridge`** holds the rules for the vault on Bitcoin. A deposit becomes tokens with `credit` when it is proven and a quorum has attested it, or goes back with `refuse`. A withdrawal starts with `request`, can be taken back with `cancel`, and becomes a Bitcoin transaction that the contract writes itself in `approve`. The holders of the vault sign what is on record and nothing else, and the record has all they need for that: the transaction, whom it pays, and what the address of every deposit in it stands for. `settle` completes a record with a proof. `report` proves that a coin moved without a record, and then the bridge closes until both councils name new holders. It trusts `bitcoin-client` for what happened on Bitcoin and the holders of the vault not to sign anything else: five of seven operators and two of three co-signers can steal the reserve together.
+**`bridge`** holds the rules for the vault on Bitcoin. A deposit becomes tokens with `credit` when it is proven and a quorum has attested it, or goes back with `refuse`. A withdrawal starts with `request`, can be taken back with `cancel`, and becomes a Bitcoin transaction that the contract writes itself in `approve`. The holders of the vault sign what is on record and nothing else, and the record has all they need for that: the transaction, whom it pays, and what the address of every deposit in it stands for. `settle` completes a record with a proof. `report` proves that a coin was spent without a record, and then the bridge closes until both councils name new holders. Whether a depositor can have done it depends on the age of the coin, so after a reorganization `restore` has to show it in its new block first. It trusts `bitcoin-client` for what happened on Bitcoin and the holders of the vault not to sign anything else: five of seven operators and two of three co-signers can steal the reserve together.
 
 ## Who may call what on the bridge
 
@@ -32,7 +32,7 @@ A stop blocks `credit` or `approve` and nothing else. Whoever has an open reques
 
 ## Known limits
 
-- A reorganization deeper than the confirmations we wait for is not undone. If it erases a deposit, `discount` shows the loss.
+- A reorganization deeper than the confirmations we wait for is not undone. If it erases a deposit, `discount` shows the loss. If an open record already spends that deposit, the record stays open and its payees wait, because nothing proves that the deposit will never come back. What `settle` and `report` concluded stays as well.
 - Four weeks after a deposit its depositor can take it back alone. If it was credited and nobody moved it into the vault, that is a loss. The relayer moves deposits after three days, and after a week anybody can.
 - A refused deposit that is older than that may be taken by the depositor or by the holders of the vault, and the bridge cannot tell which. It assumes the depositor.
 - After a `rotate`, only addresses of the current and the previous keys are accepted, and after a theft only the current ones. Money sent to an older address goes back with its refund key, after about 30 days. If the previous holders are under suspicion and nothing was stolen yet, call `rotate` twice, or they can still take new deposits to their old addresses.
@@ -56,12 +56,12 @@ One transaction may use 400 million instructions, 40 MB of memory, 200 written e
 | `bridge.cancel` | 0.9 | 1.3 | 4 | 908 |
 | `bridge.approve`, one deposit and one payee | 4.4 | 2.7 | 7 | 2,424 |
 | `bridge.settle` | 1.3 | 2.4 | 3 | 1,160 |
-| `bridge.approve`, 33 deposits and one payee | 23.6 | 7.1 | 39 | 15,512 |
+| `bridge.approve`, 33 deposits and one payee | 23.9 | 7.1 | 39 | 15,512 |
 | `bridge.approve`, one coin and 190 payees | 57.9 | 12.8 | 196 | 94,468 |
-| `bridge.relocate`, 34 deposits | 26.7 | 8.4 | 36 | 14,420 |
+| `bridge.relocate`, 34 deposits | 26.8 | 8.4 | 36 | 14,420 |
 | `bridge.refuse` | 6.3 | 2.9 | 7 | 2,052 |
 | `bridge.list` from a transaction of 53 kB | 6.5 | 2.5 | 2 | 612 |
-| `bridge.report` of a transaction of 53 kB | 5.8 | 2.6 | 2 | 612 |
+| `bridge.report` of a transaction of 53 kB | 6.3 | 2.7 | 2 | 612 |
 | `bridge.rotate` | 2.2 | 1.7 | 4 | 3,904 |
 | `bridge.pay_fees` | 1.6 | 1.6 | 3 | 728 |
 | `bridge.stop_payouts` | 1.4 | 1.5 | 2 | 3,552 |
@@ -80,7 +80,7 @@ One transaction may use 400 million instructions, 40 MB of memory, 200 written e
 | Contract | Size as deployed, bytes |
 | --- | --- |
 | `bitcoin_client` | 26,544 |
-| `bridge` | 63,240 |
+| `bridge` | 63,773 |
 | `guardian_registry` | 18,676 |
 | `issuer` | 7,330 |
 

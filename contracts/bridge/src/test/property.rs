@@ -312,6 +312,10 @@ impl History {
         self.w.chain.mined.contains_key(&tx.id())
     }
 
+    fn height(&self, id: &Id) -> u32 {
+        self.w.chain.mined[id].0
+    }
+
     /// Whether another transaction took an input for good.
     fn dead(&self, tx: &Tx) -> bool {
         let id = tx.id();
@@ -646,10 +650,20 @@ impl History {
     }
 
     fn report_input(&mut self, tx: &Tx, i: u32) {
-        let o = self.w.point(&tx.inputs[i as usize]);
-        let before = self.w.bridge.coin(&o);
+        let coin = tx.inputs[i as usize];
+        let mut before = self.w.bridge.coin(&self.w.point(&coin));
         let accused = self.w.bridge.books().stolen;
-        if ok(self.w.try_report(tx, i)).is_none() {
+        let first = self.w.try_report(tx, i);
+        let unknown = matches!(&first, Err(Ok(e)) if e.get_code() == Error::Moved as u32);
+        let mut told = ok(first);
+        if unknown {
+            assert!(self.show(&coin), "a coin that cannot be shown");
+            before = self.w.bridge.coin(&self.w.point(&coin));
+            told = ok(self.w.try_report(tx, i));
+            assert!(told.is_some(), "a spend that cannot be reported");
+            saw("reported after a move");
+        }
+        if told.is_none() {
             return;
         }
         assert!(
@@ -658,8 +672,9 @@ impl History {
         );
         let before = before.unwrap();
         let by = self.others.iter().find(|t| t.0 == *tx).unwrap().1;
-        let late = self.w.chain.mined[&tx.id()].0
-            >= before.height + if before.deposit { REFUND } else { RECOVER };
+        // By what Bitcoin says, and not by what the bridge has on record.
+        let late = self.height(&tx.id())
+            >= self.height(&coin.0) + if before.deposit { REFUND } else { RECOVER };
         assert!(late || by == By::Thief);
         let trusted = self.w.inside(|b| b.is_trusted(before.version));
         assert_eq!(
@@ -728,22 +743,34 @@ impl History {
     }
 
     fn restore(&mut self, n: u32) {
-        let missing =
-            |d: &Deposit| self.mined(&d.tx) && self.w.state(&d.coin()) == Some(Coin::Missing);
-        let list: Vec<usize> = (0..self.deposits.len())
-            .filter(|i| missing(&self.deposits[*i]))
-            .collect();
-        if let Some(i) = pick(&list, n) {
-            let tx = &self.deposits[i].tx;
-            if ok(self
-                .w
-                .bridge
-                .try_restore(&self.w.b(&tx.raw()), &1, &self.w.proof(&tx.id())))
-            .is_some()
-            {
-                saw("restored");
-            }
+        let known: Vec<Point> = self.known.iter().copied().collect();
+        if let Some(o) = pick(&known, n) {
+            self.show(&o);
         }
+    }
+
+    /// Proves where a coin is now. Everything but a credited deposit is listed
+    /// after `FINAL` blocks and does not move.
+    fn show(&mut self, o: &Point) -> bool {
+        let Some(tx) = self.deposits.iter().find(|d| d.coin() == *o).map(|d| &d.tx) else {
+            return false;
+        };
+        let state = self.w.state(o);
+        if state.is_none() || !self.mined(tx) {
+            return false;
+        }
+        let news = state == Some(Coin::Missing) || self.moved(o);
+        let raw = self.w.b(&tx.raw());
+        if ok(self.w.bridge.try_restore(&raw, &1, &self.w.proof(&o.0))).is_none() {
+            return false;
+        }
+        assert!(news, "restored a coin that never moved");
+        assert!(!self.moved(o));
+        saw(match state {
+            Some(Coin::Missing) => "restored",
+            _ => "shown in its new block",
+        });
+        true
     }
 
     // What has to be true
@@ -867,7 +894,10 @@ impl History {
                 // it. The bridge has to assume the first, or it would pay twice.
                 let left = |o: &Point| {
                     let takes = |t: &(Tx, By)| {
-                        t.1 == By::Thief && t.0.inputs.contains(o) && self.mined(&t.0)
+                        t.1 == By::Thief
+                            && t.0.inputs.contains(o)
+                            && self.mined(&t.0)
+                            && self.height(&t.0.id()) >= self.height(&o.0) + REFUND
                     };
                     self.others.iter().any(takes)
                 };
@@ -1024,6 +1054,8 @@ fn every_history_keeps_the_promises() {
         "depositor overtook the refund",
         "discounted",
         "restored",
+        "shown in its new block",
+        "reported after a move",
     ];
     for (cases_needed, list) in [(300, &often[..]), (3_000, &rarely[..])] {
         for what in list {

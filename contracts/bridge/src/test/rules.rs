@@ -599,6 +599,142 @@ fn a_depositor_can_overtake_the_refund() {
     );
 }
 
+/// Replaces the last blocks by others that have the transaction in block `n`.
+fn put_into(w: &mut World, tx: &Tx, n: u32) {
+    let depth = w.chain.height() + 1 - n.min(w.chain.mined[&tx.id()].0);
+    w.reorg(depth, |c| match c.height() + 1 == n {
+        true => vec![tx.clone()],
+        false => vec![],
+    });
+    assert_eq!(w.chain.mined[&tx.id()].0, n);
+}
+
+/// Proves a coin where it is now, which changes nothing else.
+fn show(w: &World, tx: &Tx, vout: u32) {
+    let coin = w.point(&(tx.id(), vout));
+    let restore = || {
+        w.bridge
+            .try_restore(&w.b(&tx.raw()), &vout, &w.proof(&tx.id()))
+    };
+    let (before, books) = (w.bridge.coin(&coin).unwrap(), w.bridge.books());
+    restore().unwrap().unwrap();
+    let after = w.bridge.coin(&coin).unwrap();
+    assert_eq!(after.height, w.chain.mined[&tx.id()].0);
+    let rest = |c: &CoinRecord| (c.state, c.sats, c.deposit, c.version, c.order.clone());
+    assert_eq!(rest(&after), rest(&before));
+    assert!(w.bridge.books() == books);
+    assert_eq!(code(restore()), Error::NothingToDo as u32);
+}
+
+/// Somebody spends the deposit when it has the given age. Only its new block
+/// says who it can have been.
+fn report_moved(w: &mut World, deposit: &Tx, age: u32) {
+    let spend = Tx::new(vec![(deposit.id(), 1)], vec![(4_999_000, thief())]);
+    let wait = w.chain.mined[&deposit.id()].0 + age - 1 - w.chain.height();
+    w.mine_empty(wait);
+    w.bury(&spend);
+    assert_eq!(code(w.try_report(&spend, 0)), Error::Moved as u32);
+    show(w, deposit, 1);
+    w.try_report(&spend, 0).unwrap().unwrap();
+    assert_eq!(code(w.try_report(&spend, 0)), Error::NothingToDo as u32);
+}
+
+/// One block earlier or later, and spent in the first block that is open to the
+/// depositor or in the last one that is not.
+const MOVES: [(bool, bool); 4] = [(true, true), (true, false), (false, true), (false, false)];
+
+#[test]
+fn a_moved_deposit_is_judged_by_its_real_age() {
+    for (earlier, depositor) in MOVES {
+        let mut w = World::new();
+        let user = w.user();
+        let tx = w.deposit(&user, 5_000_000);
+        w.mine_empty(1);
+        w.mine(one(&tx));
+        w.mine_empty(1);
+        w.try_credit(0, &user, &tx).unwrap().unwrap();
+        let seen = w.chain.mined[&tx.id()].0;
+        put_into(&mut w, &tx, if earlier { seen - 1 } else { seen + 1 });
+        report_moved(&mut w, &tx, if depositor { REFUND } else { REFUND - 1 });
+        assert_eq!(w.surplus(), -5_000_000);
+        assert_eq!(w.bridge.books().stolen, !depositor);
+    }
+}
+
+#[test]
+fn a_refund_of_a_moved_deposit_is_owed_until_somebody_got_it() {
+    for (earlier, depositor) in MOVES {
+        let mut w = World::new();
+        let user = w.user();
+        let tx = w.deposit(&user, 5_000_000);
+        w.mine_empty(1);
+        w.bury(&tx);
+        let id = w.bridge.deposit_id(&w.point(&(tx.id(), 1)));
+        w.try_refuse(0, &user, &tx).unwrap().unwrap();
+        let seen = w.chain.mined[&tx.id()].0;
+        put_into(&mut w, &tx, if earlier { seen - 1 } else { seen + 1 });
+        report_moved(&mut w, &tx, if depositor { REFUND } else { REFUND - 1 });
+        let b = w.bridge.books();
+        let expected = if depositor {
+            (0, 0, false, Stage::Paid)
+        } else {
+            (0, 5_000_000, true, Stage::Unpaid)
+        };
+        assert_eq!((b.reserve, b.owed, b.stolen, w.stage(&id)), expected);
+    }
+}
+
+#[test]
+fn a_payout_whose_input_moved_ends_like_any_other() {
+    for stolen in [true, false] {
+        let mut w = World::new();
+        let user = w.user();
+        let tx = w.deposit(&user, 5_000_000);
+        w.mine_empty(1);
+        w.bury(&tx);
+        w.try_credit(0, &user, &tx).unwrap().unwrap();
+        // All of it, so that the change needs the second coin.
+        let coins = [(tx.id(), 1), w.capital(&[3_000_000])[0]];
+        let all = w.balance(&user);
+        let (id, _) = w.request(&user, all);
+        let payout = w.approve(&coins, one(&id));
+        let seen = w.chain.mined[&tx.id()].0;
+        // The other coin goes along, but only the deposit is in another block.
+        let other = w.tx(&coins[1].0);
+        let depth = w.chain.height() + 1 - (seen - 1);
+        let mut blocks = vec![vec![], vec![other], vec![tx.clone()]];
+        w.reorg(depth, |_| blocks.pop().unwrap_or_default());
+        assert_eq!(w.chain.mined[&tx.id()].0, seen - 1);
+        if stolen {
+            report_moved(&mut w, &tx, REFUND - 1);
+            assert_eq!(w.stage(&id), Stage::Unpaid);
+            assert!(w.bridge.books().stolen);
+        } else {
+            // A proof of the payout itself asks nothing about its inputs.
+            w.finish(&payout);
+            assert_eq!(w.stage(&id), Stage::Paid);
+            assert_eq!(w.bridge.books().owed, 0);
+        }
+    }
+}
+
+#[test]
+fn a_vault_coin_that_moved_is_as_final_as_a_new_one() {
+    let mut w = World::new();
+    let coin = w.capital(&[3_000_000])[0];
+    let tx = w.tx(&coin.0);
+    w.reorg(FINAL, |_| vec![]);
+    w.mine(one(&tx));
+    let restore = |w: &World| {
+        w.bridge
+            .try_restore(&w.b(&tx.raw()), &coin.1, &w.proof(&tx.id()))
+    };
+    w.mine_empty(FINAL - 2);
+    assert_eq!(code(restore(&w)), Error::TooFewConfirmations as u32);
+    w.mine_empty(1);
+    show(&w, &tx, coin.1);
+}
+
 #[test]
 fn a_stolen_refund_is_paid_from_other_coins() {
     let mut w = World::new();
@@ -1066,6 +1202,9 @@ fn settings_that_cannot_work_are_refused() {
         .is_err()
     };
     assert!(!refused(&|_, _| ()));
+    assert!(refused(
+        &|c, _| c.min_confirmations = c.final_confirmations + 1
+    ));
     assert!(refused(
         &|c, _| c.fresh = c.refund_after - c.final_confirmations
     ));
