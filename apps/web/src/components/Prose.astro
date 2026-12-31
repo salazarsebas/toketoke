@@ -1,0 +1,5 @@
+---
+import { paragraphs } from "../lib/openapi.ts";
+const { text } = Astro.props as { text: string };
+---
+{paragraphs(text).map((parts) => <p class="prose mt-s">{parts.map((part, i) => (i % 2 ? <code class="break">{part}</code> : part))}</p>)}

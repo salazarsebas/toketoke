@@ -1,0 +1,36 @@
+{
+  "name": "@toketoke/web",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "build:mock": "MOCK_BUILD=1 astro build",
+    "mock": "bun run build:mock && bun mock/server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test test",
+    "test:browser": "bun run build:mock && playwright test && PUBLIC_BITCOIN_NETWORK=regtest bun run build:mock && PUBLIC_BITCOIN_NETWORK=regtest playwright test",
+    "shots": "bun run build:mock && bun e2e/shots.ts"
+  },
+  "dependencies": {
+    "@noble/curves": "1.9.7",
+    "@noble/hashes": "1.8.0",
+    "@stellar/freighter-api": "6.0.2",
+    "@stellar/stellar-sdk": "17.5.0",
+    "qrcode": "1.5.4",
+    "toketoke": "workspace:*"
+  },
+  "devDependencies": {
+    "@astrojs/sitemap": "3.7.8",
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1",
+    "@types/bun": "1.4.2",
+    "@types/qrcode": "1.5.6",
+    "astro": "7.5.3",
+    "typescript": "6.0.3",
+    "yaml": "2.9.1",
+    "ajv": "8.20.0"
+  }
+}
