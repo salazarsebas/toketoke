@@ -82,7 +82,7 @@ everything. The deploy tool refuses a program that can still be changed.
 ## Cost
 
 Compute units as the program's tests measured them (each try for an address adds 1 500, so they differ a little), rent
-and fees on a local validator of solana 3.1.15. The caller pays the rent and it stays in the accounts.
+and fees on a local validator. The caller pays the rent and it stays in the accounts.
 
 | Call | Compute units | Rent in lamports | Fee in lamports |
 | --- | --- | --- | --- |
