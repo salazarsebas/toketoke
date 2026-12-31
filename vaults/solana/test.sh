@@ -11,9 +11,15 @@ fresh=$(mktemp -d)
 trap 'rm -rf "$fresh"' EXIT
 CARGO_TARGET_DIR="$fresh" cargo build-sbf --sbf-out-dir target/deploy
 
-# The committed program is what this source builds.
+# The committed program is what this source builds on Linux x86-64. Solana's tools bring a compiled standard
+# library that is not the same on other systems, and so the program is not either.
 shasum -a 256 -c vault.so.sha256
-cmp vault.so target/deploy/toketoke_solana_vault.so
+if [ "$(uname -sm)" = "Linux x86_64" ]; then
+  cmp vault.so target/deploy/toketoke_solana_vault.so
+else
+  echo "vault.so was not compared with the source: only Linux x86-64 gives the same bytes"
+  export VAULT_SO=$PWD/target/deploy/toketoke_solana_vault.so
+fi
 
 cargo test -- --nocapture
 cargo test --manifest-path ../../Cargo.toml -p toketoke-chains --test solana -- --ignored

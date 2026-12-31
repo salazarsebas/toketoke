@@ -197,8 +197,9 @@ struct Chain {
 impl Chain {
     fn new() -> Self {
         let mut svm = LiteSVM::new();
-        // The one that gets deployed. test.sh compares it with what the source builds.
-        let program = concat!(env!("CARGO_MANIFEST_DIR"), "/vault.so");
+        // The one that gets deployed, or the one that test.sh has just built.
+        let program = std::env::var("VAULT_SO")
+            .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/vault.so").into());
         svm.add_program_from_file(PROGRAM, program).unwrap();
         let payer = Keypair::new();
         svm.airdrop(&payer.pubkey(), 100_000_000_000).unwrap();
