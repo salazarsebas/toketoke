@@ -4,9 +4,17 @@
 //   SHOTS=dir bun e2e/live.ts [http://localhost:8080]
 //
 // In a lab it pays and mines by itself. On signet it prints the address and waits.
+//
+// A stand-in answers for the wallet. With WALLET=dir it is the wallet itself: dir
+// holds the unpacked extension, as Chrome downloads it from its store.
 import { randomBytes } from "node:crypto";
 
-import { chromium, expect, type Page } from "@playwright/test";
+import {
+  type BrowserContext,
+  chromium,
+  expect,
+  type Page,
+} from "@playwright/test";
 import { Keypair } from "@stellar/stellar-sdk";
 
 import { segwitAddress } from "../../../packages/sdk/src/address.ts";
@@ -21,21 +29,87 @@ const MINUTES = 60_000;
 /** Longest a transfer may take from the payment to done. */
 const PATIENCE = Number(process.env.PATIENCE_MINUTES ?? 30) * MINUTES;
 
-const key = Keypair.random();
-const funded = await fetch(
-  `https://friendbot.stellar.org?addr=${key.publicKey()}`,
-);
-if (!funded.ok) throw new Error(`friendbot answered ${funded.status}`);
+const options = { baseURL: base, viewport: { width: 1440, height: 900 } };
 
-const browser = await chromium.launch();
-const context = await browser.newContext({
-  baseURL: base,
-  viewport: { width: 1440, height: 900 },
-});
+/** The page of the wallet, when it is the wallet itself. */
+let home = "";
+
+/** A browser with the wallet itself, on a new account that was switched to testnet. */
+async function withWallet(dir: string): Promise<BrowserContext> {
+  const context = await chromium.launchPersistentContext("", {
+    ...options,
+    channel: "chromium",
+    args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`],
+  });
+  const worker =
+    context.serviceWorkers()[0] ??
+    (await context.waitForEvent("serviceworker"));
+  home = `chrome-extension://${new URL(worker.url()).host}/index.html`;
+  const tab = await context.newPage();
+  await tab.goto(home);
+  await tab.getByText("Create new wallet").click();
+  const password = `aA1-${randomBytes(12).toString("hex")}`;
+  await tab.locator("#new-password-input").fill(password);
+  await tab.locator("#confirm-password-input").fill(password);
+  await tab.locator("#termsOfUse-input").check({ force: true });
+  await tab.getByRole("button", { name: "Confirm" }).click();
+  await tab.getByRole("button", { name: "Do this later" }).click();
+  await expect(tab.getByText("You’re all set!")).toBeVisible();
+  // The way to testnet that the site describes.
+  const popup = await context.newPage();
+  await popup.goto(home);
+  await popup.getByText("Account 1", { exact: true }).first().click();
+  await popup.getByTestId("account-sheet-settings").click();
+  await popup.getByText("Network", { exact: true }).first().click();
+  await popup.locator("select").selectOption({ label: "Test Net" });
+  await popup.goto(home);
+  await expect(popup.getByText("Fund with Friendbot")).toBeVisible();
+  await popup.close();
+  // Says yes in every window that the wallet opens to ask.
+  context.on("page", (asked) => {
+    void (async () => {
+      await asked.waitForURL(/#\/(grant-access|sign-transaction)/);
+      await asked.getByRole("button", { name: /^(Connect|Confirm)$/ }).click();
+    })().catch(() => undefined);
+  });
+  return context;
+}
+
+async function fund(address: string): Promise<void> {
+  const funded = await fetch(`https://friendbot.stellar.org?addr=${address}`);
+  if (!funded.ok) throw new Error(`friendbot answered ${funded.status}`);
+}
+
+const wallet = process.env.WALLET;
+const context = wallet
+  ? await withWallet(wallet)
+  : await (await chromium.launch()).newContext(options);
 const page = await context.newPage();
 page.setDefaultTimeout(2 * MINUTES);
 const errors = watch(page);
-await varial(page, {}, key);
+const account = await (async () => {
+  if (!wallet) {
+    const key = Keypair.random();
+    await varial(page, {}, key);
+    return key.publicKey();
+  }
+  await page.goto("/");
+  await page.getByRole("button", { name: "Connect a wallet" }).click();
+  const connected = await page.waitForFunction(() =>
+    sessionStorage.getItem("toketoke.wallet"),
+  );
+  return (await connected.jsonValue())!;
+})();
+await fund(account);
+if (wallet) {
+  // It refuses to sign until it has heard of the money.
+  const popup = await context.newPage();
+  await expect(async () => {
+    await popup.goto(home);
+    await expect(popup.getByText("10,000").first()).toBeVisible();
+  }).toPass({ timeout: MINUTES });
+  await popup.close();
+}
 
 let shots = 0;
 async function shot(name: string): Promise<void> {
@@ -71,7 +145,7 @@ async function deposit(): Promise<boolean> {
   await page.getByRole("button", { name: "Download the rescue key" }).click();
   await saved;
   await page.getByLabel("I saved the file").check();
-  await page.getByLabel("Recipient on Stellar").fill(key.publicKey());
+  await page.getByLabel("Recipient on Stellar").fill(account);
   const add = page.getByRole("button", { name: "Add tkBTC to my account" });
   const ready = page.locator("#to-check").getByText("can receive tkBTC");
   await expect(add.or(ready)).toBeVisible();
@@ -83,7 +157,8 @@ async function deposit(): Promise<boolean> {
     ).toBeVisible();
     await shot("trustline to sign");
     await page.getByRole("button", { name: "Sign in my wallet" }).click();
-    await expect(ready).toBeVisible();
+    // The wallet asks first, and then it takes a ledger.
+    await expect(ready).toBeVisible({ timeout: MINUTES });
   }
   await shot("form filled");
   await page.getByRole("button", { name: "Get a deposit address" }).click();
@@ -140,5 +215,6 @@ try {
   await shot("failed");
   throw error;
 } finally {
-  await browser.close();
+  await context.close();
+  await context.browser()?.close();
 }

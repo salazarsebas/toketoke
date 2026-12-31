@@ -49,4 +49,4 @@ bun run --cwd apps/web test            # units
 ci/browser.sh                          # every flow in a real browser, accessibility, page weight
 ```
 
-`e2e/live.ts` walks through both directions on a running lab with real programs behind it.
+`e2e/live.ts` walks through both directions on a running lab with real programs behind it. In all of these a stand-in answers for the wallet. `WALLET=dir bun e2e/live.ts` uses the wallet itself, from a folder with the unpacked extension. Run it when a new version of the wallet comes out.
