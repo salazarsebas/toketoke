@@ -88,6 +88,11 @@ describe.skipIf(!Bun.which("anvil"))("on a node of our own", () => {
     };
     const deploy = (minimum: bigint) =>
       ethereum.deploy({ rpc, key: KEY, rules: { ...rules, minimum } });
+    const outcome = (made: Promise<unknown>) =>
+      made.then(
+        () => "made",
+        (error: Error) => error.message,
+      );
     const last = async () =>
       Number(await chain.getBlockNumber({ cacheTime: 0 }));
 
@@ -122,15 +127,12 @@ describe.skipIf(!Bun.which("anvil"))("on a node of our own", () => {
       await made;
 
       await cost(25n);
-      await expect(deploy(70_000n)).rejects.toThrow("costs too much");
+      expect(await outcome(deploy(70_000n))).toContain("costs too much");
       await cost(1n);
     });
 
     test("outbids one of its own", async () => {
-      const earlier = deploy(40_000n).then(
-        () => "made",
-        (error: Error) => error.message,
-      );
+      const earlier = outcome(deploy(40_000n));
       await waits(100_000_000n);
       const made = deploy(50_000n);
       await waits(125_000_000n);
