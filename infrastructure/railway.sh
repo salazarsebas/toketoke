@@ -1,0 +1,48 @@
+#!/bin/bash
+# Put the testnet release on Railway. This creates services that cost money:
+# run it only when the owner of the Railway account has agreed.
+#
+#   infrastructure/railway.sh
+#
+# Needs the Railway CLI, logged in, bun, and the keys of the testnet deployment
+# in ~/.config/toketoke/testnet. No secret is printed or passed as an argument.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+keys=${TOKETOKE_HOME:-$HOME/.config/toketoke}/testnet
+[ -f deployments/testnet.json ] || {
+  echo "deployments/testnet.json is missing: deploy the contracts first" >&2
+  exit 1
+}
+for name in relayer fee-wallet operator-{1..7} cosigner-{1..3}; do
+  [ -f "$keys/$name.json" ] || {
+    echo "$keys/$name.json is missing" >&2
+    exit 1
+  }
+done
+
+# field <file> <name>
+field() {
+  bun -e 'const [f, n] = process.argv.slice(-2); process.stdout.write((await Bun.file(f).json())[n])' "$1" "$2"
+}
+# put <service> <variable>, the value on standard input
+put() {
+  railway variable set --service "$1" --skip-deploys --stdin "$2" > /dev/null
+}
+
+railway status > /dev/null 2>&1 || railway init --name toketoke
+(cd .railway && bun install)
+railway config apply
+
+field "$keys/relayer.json" stellar_secret | put server RELAYER_SECRET
+field "$keys/fee-wallet.json" bitcoin_key | put server FEE_WALLET_SECRET
+n=1
+for name in operator-{1..7} cosigner-{1..3}; do
+  put guardians "GUARDIAN_IDENTITY_$n" < "$keys/$name.json"
+  n=$((n + 1))
+done
+
+# The address first: the website is built with it.
+railway domain --service server --port 8080
+railway redeploy --service server --from-source --yes
+railway redeploy --service guardians --from-source --yes

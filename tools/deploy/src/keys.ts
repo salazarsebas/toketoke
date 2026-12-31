@@ -1,0 +1,128 @@
+/**
+ * One file per identity in ~/.config/toketoke/<environment>/, mode 600. A file
+ * is created when it is missing and never rewritten, so an interrupted
+ * deployment finds the same keys again.
+ */
+import { randomBytes } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+import { secp256k1 } from "@noble/curves/secp256k1.js";
+import { ripemd160 } from "@noble/hashes/legacy.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bech32 } from "@scure/base";
+import { Keypair } from "@stellar/stellar-sdk";
+
+export type Role = "operator" | "cosigner" | "recovery";
+
+/** The place of one identity in the vault, in the form the guardian program reads. */
+export interface Identity {
+  role: Role;
+  /** Hex secp256k1 key. */
+  bitcoin_key: string;
+  /** Hex ed25519 seed that signs attestations. Operators only. */
+  attestation_key?: string;
+}
+
+/** A Stellar account. An identity's account is kept in `<name>.stellar.json`. */
+interface Account {
+  stellar_secret: string;
+}
+
+export const configDir = (environment: string): string =>
+  join(
+    process.env.TOKETOKE_HOME ?? join(homedir(), ".config/toketoke"),
+    environment,
+  );
+
+/** Writes through a temporary file, so that an interruption leaves no half file. */
+export function writePrivate(path: string, value: unknown): void {
+  writeFileSync(`${path}.tmp`, `${JSON.stringify(value, null, 2)}\n`, {
+    mode: 0o600,
+  });
+  renameSync(`${path}.tmp`, path);
+}
+
+const bitcoinSecret = (): string =>
+  Buffer.from(secp256k1.utils.randomSecretKey()).toString("hex");
+
+export const bitcoinPublicKey = (secret: string): Buffer =>
+  Buffer.from(secp256k1.getPublicKey(Buffer.from(secret, "hex"), true));
+
+/** The segwit address of a version 0 program: `tb` on signet, `bcrt` on regtest. */
+export const scriptAddress = (prefix: string, program: Uint8Array): string =>
+  bech32.encode(prefix, [0, ...bech32.toWords(program)]);
+
+/** The P2WPKH address of a key. */
+export const walletAddress = (secret: string, prefix: string): string =>
+  scriptAddress(prefix, ripemd160(sha256(bitcoinPublicKey(secret))));
+
+export const ed25519PublicKey = (seed: string): Buffer =>
+  Buffer.from(
+    Keypair.fromRawEd25519Seed(Buffer.from(seed, "hex")).rawPublicKey(),
+  );
+
+function generate(role: Role): Identity {
+  const identity = { role, bitcoin_key: bitcoinSecret() };
+  return role === "operator"
+    ? { ...identity, attestation_key: randomBytes(32).toString("hex") }
+    : identity;
+}
+
+export class Keys {
+  readonly dir: string;
+
+  constructor(environment: string) {
+    this.dir = configDir(environment);
+    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+  }
+
+  path(name: string): string {
+    return join(this.dir, `${name}.json`);
+  }
+
+  private kept<T>(name: string, make: () => T): T {
+    const path = this.path(name);
+    if (!existsSync(path)) writePrivate(path, make());
+    return JSON.parse(readFileSync(path, "utf8")) as T;
+  }
+
+  stellar(name: string): Keypair {
+    const account = this.kept<Account>(name, () => ({
+      stellar_secret: Keypair.random().secret(),
+    }));
+    return Keypair.fromSecret(account.stellar_secret);
+  }
+
+  identity(name: string, role: Role): Identity {
+    return this.kept(name, () => generate(role));
+  }
+
+  /** The hex secp256k1 key of a Bitcoin wallet that is not part of the vault. */
+  wallet(name: string): string {
+    return this.kept(name, () => ({ bitcoin_key: bitcoinSecret() }))
+      .bitcoin_key;
+  }
+
+  /** The identities of a group and their Stellar accounts. */
+  group(
+    prefix: string,
+    role: Role,
+    size: number,
+  ): (Identity & { account: Keypair })[] {
+    return Array.from({ length: size }, (_, i) => {
+      const name = `${prefix}-${i + 1}`;
+      return {
+        ...this.identity(name, role),
+        account: this.stellar(`${name}.stellar`),
+      };
+    });
+  }
+}

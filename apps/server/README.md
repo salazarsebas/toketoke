@@ -69,6 +69,7 @@ The three most used reads, 50 concurrent clients for 15 seconds each, release bu
 | `/v1/transfers/{id}` | 14,160 | 3.4 ms | 4.2 ms | 5.7 ms | 16 MB | 155% |
 | `/v1/transfers?address=` | 6,094 | 8.1 ms | 9.2 ms | 10.4 ms | 19 MB | 179% |
 
-The limits on requests per address were off for this. With the real chains and nobody asking, the server takes 17 MB.
+The limits on requests per address were off for this. `load/run.sh` repeats the measurement and prints this table. With
+the real chains and nobody asking, the server takes 17 MB.
 
 A build with `--features fake` runs against the made up chains when `FAKE_CHAINS` is set.
