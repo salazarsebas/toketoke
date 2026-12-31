@@ -75,7 +75,9 @@ test("a server that lies can hide coins but not invent one", async () => {
     fetch(request) {
       const { pathname } = new URL(request.url);
       return pathname === "/v1/reserves"
-        ? Response.json({ data: [{ locked: { addresses: told } }] })
+        ? Response.json({
+            data: [{ asset: "btc", locked: { addresses: told } }],
+          })
         : fetch(`${SERVER}${pathname}`);
     },
   });

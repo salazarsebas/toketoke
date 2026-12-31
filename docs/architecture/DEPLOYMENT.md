@@ -12,7 +12,7 @@ Public addresses of the deployment are in [`deployments/`](../../deployments/). 
 
 With the routes of Ethereum, Solana and Starknet there are also, per network, a vault there and on Stellar a gateway, an issuer and a token, plus one registry of co-signers for all gateways. The server has an account on each network that pays for `sweep` and `release` (`<ASSET>_RPC_URL`, `<ASSET>_KEY`). That account holds no coins of the reserve and has no rights on a vault. Each guardian holds a message key besides its other keys.
 
-The whole-system test passed for all three networks in both directions on 31 December 2026, with local nodes of Ethereum, Solana and Starknet and the contracts on the public Stellar testnet. None of them is deployed on a public test network of its own, and `deployments/testnet.json` names no routes. The lab of `infrastructure/up.sh` has a node and a vault of each.
+The whole-system test passed for all three networks in both directions on 31 December 2026, with local nodes of Ethereum, Solana and Starknet and the contracts on the public Stellar testnet. Starknet is also deployed on its public test network, and `deployments/testnet.json` names that route. Ethereum and Solana are not. The lab of `infrastructure/up.sh` has a node and a vault of each.
 
 A guardian needs two Stellar RPC servers and two Bitcoin servers run by different people, and two servers of each network it has a route for. Guardians should not all use the same ones.
 

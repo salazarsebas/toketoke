@@ -159,7 +159,7 @@ const SECONDS: Record<string, number> = {
   btc: 1800,
   eth: 1200,
   sol: 120,
-  strk: 180,
+  strk: 60,
 };
 
 export function quote(request: Json): Json {

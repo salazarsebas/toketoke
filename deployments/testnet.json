@@ -14,7 +14,8 @@
     "guardian_registry": "29a430971964dc8f06f18a7ea071794604b42c5462d24c6ddd5534b7dfdd4bfa",
     "bitcoin_client": "46ac5dbfe79997348bbce6768982e9657d4d7bf8970bb2fef41a0896118f4f15",
     "issuer": "17bc3c3f57222a678cd4b9ce6e7c782b881deaf30edf0b27bb3877d89422329b",
-    "bridge": "7242ab48e5c96ec2c5c21c1a5dcb992f30db0a8f4ff72740d496033450c2aa02"
+    "bridge": "7242ab48e5c96ec2c5c21c1a5dcb992f30db0a8f4ff72740d496033450c2aa02",
+    "gateway": "0b9c9ed836e2f7fbb9ca73eedc41bc556de9b3ac2c32c6fcba34a29d7aa5dc7c"
   },
   "asset": {
     "code": "tkBTC",
@@ -223,6 +224,62 @@
       ]
     }
   },
+  "routes": [
+    {
+      "asset": "strk",
+      "kind": "starknet",
+      "chain": "starknet:SN_SEPOLIA",
+      "chain_name": "Starknet Sepolia",
+      "name": "Starknet Token",
+      "symbol": "STRK",
+      "decimals": 18,
+      "network": "00000000000000000000000000000000000000000000534e5f5345504f4c4941",
+      "vault": "037fcafae5d752fd43074ca3a443408d5d86ebfc085c5bc5728780b6792ac5a8",
+      "vault_address": "0x037fcafae5d752fd43074ca3a443408d5d86ebfc085c5bc5728780b6792ac5a8",
+      "coin": "04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+      "start": 20480536,
+      "explorer": "https://sepolia.voyager.online",
+      "contracts": {
+        "gateway": "CDEVKWF6ABW5TXOQWV5WD3C6JWEWSTTVGHOWQ7MFRBZAWCMA5KTCASO2",
+        "issuer": "CDO6QTY3JTFOHQXSIB6LERAXNAYJVPKSMOGIYUTL45PXENO2X4BLCPWX",
+        "token": "CBE7V4RRP4NMX4L3S2DNQWX6CIKSINOVGPW7TOF6UBEGVU7BX24NHHPP",
+        "operators": "CAXX5DNUAOICOYVQU4ZYSARN5YYXFPKW7PLP5CDNFL6WMT3764QJ54U7",
+        "cosigners": "CDKHWXMASJZ3IUJNQZLK2Q7UDKPWTAFHYHCY67DJSZTZE7WMSM5T3ODF"
+      },
+      "token_asset": "tkSTRK:GBJ3IJKZR4NE6NLIJAHSCYFKKX33Z7M2CHTI3YBWDH6ICCTNRR7G6MPZ",
+      "guardians": {
+        "operators": [
+          "02ef2169ce2eb6227b47145fd2eeabd1c8bb0229",
+          "3457d7e17154fd66c524203d2e6ed8732cdb6f73",
+          "419ee528c1fa2ebff055db378aa31b23997340a9",
+          "8090a2f610c61284efe87c34fbc3e1d514b09acc",
+          "b1d31fd78c5c924a4ddd6fa403a03ee9a75820a9",
+          "ba7563e8e72b806b7b7b0df791ec003e34566ca1",
+          "c80f3e188b104a6d55a8adc63075c734df0b73bd"
+        ],
+        "operator_quorum": 5,
+        "cosigners": [
+          "070d5a979089cd715eace310139570d439cd3cf3",
+          "307e662c2349955428954b0fe8eb47d3ec275831",
+          "51bf0df34ff5c0120055b781d87acea8342e5565"
+        ],
+        "cosigner_quorum": 2
+      },
+      "rules": {
+        "minimum": "100000000",
+        "maximum": "250000000000",
+        "burst": "1000000000000",
+        "per_day": "10000000000000",
+        "fee_min": "5000000",
+        "fee_ppm": "1000",
+        "withdrawal_minimum": "100000000"
+      },
+      "derivation": {
+        "class_hash": "0x06f423be542d86cb4ab99146c4095fcd3ba37ee42bc26d3bd7a53da1ca77de56",
+        "coin": "0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d"
+      }
+    }
+  ],
   "transactions": {
     "create the asset contract": "f9d64bfdea77eba1d3f5883f6d096c05bc6bdbf42676bd8c912c6b5909baf898",
     "treasury trusts the asset": "e3b68eb21985f8c2f7eb9665f48afa5eec41c4126edbba193641dc523cd6495e",
@@ -236,6 +293,16 @@
     "extend guardian_registry": "86ba9f7378c11519978af33cbe483c827b7f5edfe6c4e0a6bc85242d809587ab",
     "extend bitcoin_client": "ecee0e5bbbac865ee0312802de21da1bfb0b923015ebfc4e57101c38761206c1",
     "extend issuer": "56ea8d5447cac162af4eb6fb944e5b68ef2ffc51e1066ee5b1279ed06e3438be",
-    "extend bridge": "8ede9aa36c6fcf78e4a2dbb465740d42d258d2f2d2f5de1e3ede112e64bf1261"
+    "extend bridge": "8ede9aa36c6fcf78e4a2dbb465740d42d258d2f2d2f5de1e3ede112e64bf1261",
+    "create co-signers registry": "0ae519e9f80843eb97f16beb9536f7e0fde7c4334044d279af52552fe69e36c7",
+    "extend co-signers registry": "ad74f1a7abf9492f55778ab8343c07c3d01288fd6c2068a4380dbe365035051b",
+    "strk: create the asset contract": "a36eeb519abd31dbc1c7f20d77e11cabcd327504ca0d76640e40e5de6d5f02cf",
+    "strk: treasury trusts the asset": "7cec4b323991df7771f9b285e8d5b4da2d882cdf5221a66b96480217e2016766",
+    "create strk issuer": "a33eeb061514b2b47fccc2fb3404751231e9969f12c9fe195e6a9e51142db7c4",
+    "create strk gateway": "6850647fb797705230de3442e581aa08fc441c060f9f825d1a3e6e1d85eadd94",
+    "strk: make the issuer contract admin of the asset": "761cd1b82e726e8273566fb76f249dcf70db6fa573312f46af60db8d2b7e791e",
+    "strk: lock the issuing account": "b0fcbf22cf9731f77a6eb0c33ac0e36d57b00d343dd1c02c42d653ba49246803",
+    "extend strk issuer": "7ccda3e2b291af4fb47eb9db103813268ab5c0c17b1439fe1d2f5ddf9088b618",
+    "extend strk gateway": "ee9ff043d86d1eb0b78e47ebfa038d240d90fe4a0feb56fd82349f22eb67d439"
   }
 }

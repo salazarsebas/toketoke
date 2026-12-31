@@ -146,12 +146,12 @@ fn sides(route: &Route, deposit: bool) -> (&str, &str, u32, u32) {
 }
 
 /// Until nothing can undo the deposit or the release, roughly: two epochs of Ethereum, 32 slots of Solana, a block of
-/// Starknet, and the guardians.
+/// Starknet, and the guardians. On Starknet Sepolia it took 19 to 30 seconds.
 fn estimate(route: &Route) -> u32 {
     match route.deployment.kind {
         Kind::Solana => 120,
         Kind::Ethereum => 1_200,
-        Kind::Starknet => 180,
+        Kind::Starknet => 60,
     }
 }
 

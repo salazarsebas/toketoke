@@ -6,13 +6,18 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { Address, Asset, Operation, scValToNative } from "@stellar/stellar-sdk";
 
-import { balance, countVault } from "../../examples/count-reserve.ts";
+import {
+  balance,
+  countReserve,
+  countVault,
+} from "../../examples/count-reserve.ts";
 import {
   ApiError,
   chains,
   Toketoke,
   type TransferRequest,
 } from "../../packages/sdk/src/index.ts";
+import { esplora } from "./lib/esplora.ts";
 import { chain, type Fixture, fixture } from "./lib/fixture.ts";
 import {
   type Kind,
@@ -140,3 +145,22 @@ for (const kind of ["ethereum", "solana", "starknet"] as Kind[]) {
     }, 700_000);
   });
 }
+
+test("the bitcoin reserve is counted with other vaults next to it", async () => {
+  const explorer = esplora(f.bitcoin.node);
+  try {
+    const { rpc, passphrase } = f.deployment.stellar;
+    const horizon = process.env.STELLAR_HORIZON_URL;
+    const count = await countReserve({
+      bridge: f.deployment.contracts.bridge,
+      api: SERVER,
+      rpc,
+      horizon: horizon ?? "https://horizon-testnet.stellar.org",
+      bitcoin: explorer.url,
+      passphrase,
+    });
+    expect(count).toMatchObject({ covered: true, locked: 0n, tokens: 0n });
+  } finally {
+    await explorer.stop();
+  }
+}, 120_000);
