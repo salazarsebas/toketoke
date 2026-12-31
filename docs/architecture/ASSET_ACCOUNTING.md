@@ -54,4 +54,6 @@ The miner fee of a payout is not paid by the reserve. A separate child transacti
 2. Read the supply of tkBTC from the Stellar network. Use the network's own figure: holders can destroy tokens without telling the contract, which only helps the reserve.
 3. Ask a Bitcoin signet node which of the listed outputs are unspent.
 
+[`count-reserve.ts`](../../examples/count-reserve.ts) does this from the outside. It believes the explorer and the two Stellar servers you name, and our server only for the list of addresses.
+
 The answer lags behind reality by the confirmations needed and by the time until somebody reports a spend. It shows a shortfall. It does not prevent one, and it is not a proof of reserves in any audited sense.

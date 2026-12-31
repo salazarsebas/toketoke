@@ -106,6 +106,9 @@ export async function fixture(sources: Sources = {}) {
     tokens,
     mine,
 
+    /** Sats of tokens that exist. */
+    supply: async () => (await readBooks(chain, deployment)).supplySats,
+
     /** Asks for a deposit address and, unless told not to, pays it. */
     async deposit(sats: bigint, recipient = holder.address) {
       const refund = await bitcoin.wallet<string>("getnewaddress", [

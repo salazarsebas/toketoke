@@ -1,5 +1,11 @@
 ---
 import Shell from "../layouts/Shell.astro";
+import { LAB } from "../lib/network.ts";
+
+declare const __SETTINGS__: { bridge: string };
+const command = `git clone https://github.com/salazarsebas/toketoke
+cd toketoke && bun install && cd examples
+API_URL=${Astro.site!.origin} BRIDGE_ID=${__SETTINGS__.bridge} bun count-reserve.ts`;
 ---
 <Shell title="Reserve, supply and keys | toketoke" desc="How much bitcoin toketoke holds, how much tkBTC exists, what is owed, the surplus, the addresses and the keys, and what you have to trust." here="/transparency/">
   <section class="closed out page-head"><div class="wide">
@@ -7,6 +13,13 @@ import Shell from "../layouts/Shell.astro";
     <p class="prose">What is locked on Bitcoin, what exists on Stellar, and who can move it.</p>
   </div></section>
   <section class="closed out"><div class="wide" id="reserve"><p class="soft">Counting…</p></div></section>
+  {!LAB && (
+    <section class="closed out"><div class="wide stack-gap">
+      <h2>Count it yourself</h2>
+      <p class="prose">You do not have to believe these numbers. This asks a Bitcoin explorer and the bridge contract about every coin of the reserve, and compares the sum with the tokens that exist. We only say at which addresses to look.</p>
+      <div class="code"><header><span>With git and bun</span><button type="button" class="copy" data-copy={command}><span>Copy</span></button></header><pre tabindex="0" role="group" aria-label="Commands that count the reserve">{command}</pre></div>
+    </div></section>
+  )}
   <section class="closed out"><div class="wide">
     <h2>What you have to trust</h2>
     <p class="trust" id="trust">Five of seven operators and two of three co-signers release the reserve together. If both groups are compromised, it can be stolen. If they disappear, a third group can return it after about six months. No single key can close the way out. On this test network, one party runs all of them, so it shows that the software works and says nothing about decentralization. Nobody independent has audited the code.</p>

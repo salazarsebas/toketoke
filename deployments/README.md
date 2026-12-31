@@ -38,7 +38,7 @@ ci/build-contracts.sh --check     # builds the source again and compares, needs 
 
 Nobody can issue tkBTC by hand: on the page of the asset, the account that issues it has no signer with any weight, and the administrator of the token is `issuer`.
 
-What the vault holds is on its page above and on those of the deposits. What exists as tkBTC is on the page of the asset. A server compares the two at `/v1/reserves`.
+What the vault holds is on its page above and on those of the deposits, and what exists as tkBTC is on the page of the asset. [`count-reserve.ts`](../examples/count-reserve.ts) counts both, coin by coin, without believing a server.
 
 ## Earlier deployments
 

@@ -15,6 +15,7 @@ The first release: bitcoin from signet to Stellar testnet and back. Its addresse
 - TypeScript SDK without dependencies. It computes each deposit address again and does not believe the server.
 - `infrastructure/up.sh` runs all of it on one machine, on signet or with a Bitcoin chain of its own.
 - A way back without us: `examples/take-back.ts` returns a deposit that nobody moved for 4,320 blocks.
+- A count without us: `examples/count-reserve.ts` compares the coins on Bitcoin with the tokens on Stellar, one coin at a time.
 
 ### Fixed before the release
 
