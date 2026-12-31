@@ -48,8 +48,7 @@ jobs:
     environment: crates-io
     permissions:
       contents: read
-      # To prove to crates.io which file in which repository is asking.
-      id-token: write
+      id-token: write # proves to crates.io which file in which repository is asking
     env:
       CRATE: ${{ needs.check.outputs.crate }}
       VERSION: ${{ needs.check.outputs.version }}
