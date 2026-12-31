@@ -42,7 +42,7 @@ Moving a coin to another chain means trusting somebody with it for a while. Few 
 | --- | --- | --- | --- | --- | --- |
 | Bitcoin signet | BTC | tkBTC | 0.00005 to 3 | 30 minutes | It checks the Bitcoin chain itself, and 5 of 7 operators confirm |
 | Ethereum Sepolia | ETH | tkETH | 0.001 to 0.25 | 20 minutes | 5 of 7 operators and 2 of 3 co-signers sign |
-| Solana devnet | SOL | tkSOL | 0.01 to 12.5 | 2 minutes | 5 of 7 operators and 2 of 3 co-signers sign |
+| Solana devnet | SOL | tkSOL | 0.01 to 12.5 | 1 minute | 5 of 7 operators and 2 of 3 co-signers sign |
 | Starknet Sepolia | STRK | tkSTRK | 10 to 25,000 | 1 minute | 5 of 7 operators and 2 of 3 co-signers sign |
 
 Nearly all of that time is waiting until the other network can no longer undo the payment. The fee is 0.1 percent each way, with a small minimum. The tokens are ordinary Stellar assets with 7 decimals, so any Stellar wallet can hold them and any contract can use them.
@@ -134,12 +134,12 @@ The [threat model](THREAT_MODEL.md) goes through the cases one by one, including
 
 ## What works today
 
-| Part | Bitcoin | Starknet | Ethereum and Solana |
-| --- | --- | --- | --- |
-| Contracts | On Stellar testnet, with [addresses and explorer links](deployments/README.md) | On Starknet Sepolia and Stellar testnet, with [addresses and explorer links](deployments/README.md) | Written and tested, not yet on their public test networks |
-| Whole system, both directions | Tested with a Bitcoin chain of our own | Tested with a local node and Stellar testnet | Tested with a local node of each and Stellar testnet |
-| On the public test network | The light client follows signet. Nobody has moved signet coins through it yet | [There and back](deployments/README.md#the-first-transfers), under half a minute each way | Not yet |
-| Website, API and SDK | Deposit and withdrawal | Deposit and withdrawal | Deposit and withdrawal |
+| Part | Bitcoin | Ethereum, Solana and Starknet |
+| --- | --- | --- |
+| Contracts | On Stellar testnet, with [addresses and explorer links](deployments/README.md) | A vault on Ethereum Sepolia, Solana devnet and Starknet Sepolia, the rest on Stellar testnet, with [addresses and explorer links](deployments/README.md) |
+| Whole system, both directions | Tested with a Bitcoin chain of our own | Tested with a local node of each and Stellar testnet |
+| With coins of the public test networks | [Into Stellar](deployments/README.md#the-first-transfers). Nobody has taken signet coins back out yet | [There and back](deployments/README.md#the-first-transfers) |
+| Website, API and SDK | Deposit and withdrawal | Deposit and withdrawal |
 
 There is no public server yet, so you run your own, which takes one command. There are no webhooks and no tokens other than the four native coins. The [roadmap](ROADMAP.md) lists what is missing.
 

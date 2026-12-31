@@ -54,7 +54,7 @@ Sepolia has the rules of the Glamsterdam upgrade, where every byte of new state 
 | first sweep of a vault                              | 83,841             | 145,861    |
 | later sweep                                         | 66,741             | 47,929     |
 | release, 5 + 2 signatures                           | 118,444            | 208,044    |
-| release to an address that nobody has used          | 146,000, estimated | 399,000, estimated |
+| release to an address that nobody has used          | 146,000, estimated | 394,520            |
 
 The server pays for at most 600,000 gas in a release. Anvil 1.11 knows these rules, and the client's test runs with them.
 

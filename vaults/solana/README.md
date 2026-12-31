@@ -89,6 +89,9 @@ and fees on a local validator. The caller pays the rent and it stays in the acco
 | sweep | 13 264 | 1 398 960 (record) | 5 000 and 600 for priority |
 | release, 5 + 2 signatures | 187 354 | 890 880 (paid mark) | 5 000 and 4 000 for priority |
 
+On devnet a byte cost 2 575 lamports instead of 6 960 on 31 December 2026: 517 575 for the record, 329 600 for the paid
+mark, and 0.093 SOL for the program itself.
+
 ## Testing
 
 `./test.sh` does everything: format, lints, a fresh build, the program's tests against it, and the client against a

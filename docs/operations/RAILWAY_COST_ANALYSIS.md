@@ -56,6 +56,10 @@ server asks each of them, and Stellar, what is new. That is 4.8 kB a second or
 server remembered for a minute which guardians sign, instead of asking for each
 network on every round.
 
+Against the public test networks the same server sent less: 2.4 kB a second or
+6 GB a month, measured over one minute with all four routes open. The estimate
+stays at the higher figure until a longer run confirms the lower one.
+
 ## Outside Railway
 
 | | Cost on the test network |

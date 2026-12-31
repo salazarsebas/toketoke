@@ -158,7 +158,7 @@ function feeFor(asset: string, to: string, send: Json): Json {
 const SECONDS: Record<string, number> = {
   btc: 1800,
   eth: 1200,
-  sol: 120,
+  sol: 60,
   strk: 60,
 };
 

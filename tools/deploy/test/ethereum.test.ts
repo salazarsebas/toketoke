@@ -1,6 +1,20 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 
-import { createPublicClient, http } from "viem";
+import {
+  createPublicClient,
+  createTestClient,
+  createWalletClient,
+  http,
+} from "viem";
+import { privateKeyToAccount } from "viem/accounts";
 
 import { ethereum } from "../src/vaults/ethereum.ts";
 import type { VaultRules } from "../src/vaults/types.ts";
@@ -54,6 +68,78 @@ describe.skipIf(!Bun.which("anvil"))("on a node of our own", () => {
     const other = { ...rules, minimum: 20_000n };
     const second = await ethereum.deploy({ rpc, key: KEY, rules: other });
     expect(second.address).not.toBe(first.address);
+  });
+
+  describe("while a transaction waits that no block takes", () => {
+    const node = createTestClient({ mode: "anvil", transport: http(rpc) });
+    beforeEach(() => node.setAutomine(false));
+    afterEach(() => node.setAutomine(true));
+
+    /** Until this is the only one that waits, by what it offers the builder. */
+    const waits = async (tip: bigint) => {
+      for (;;) {
+        const { pending } = await node.getTxpoolContent();
+        const tips = Object.values(pending)
+          .flatMap((of) => Object.values(of))
+          .map((t) => BigInt(t.maxPriorityFeePerGas ?? 0));
+        if (tips.length === 1 && tips[0] === tip) return;
+        await Bun.sleep(50);
+      }
+    };
+    const deploy = (minimum: bigint) =>
+      ethereum.deploy({ rpc, key: KEY, rules: { ...rules, minimum } });
+    const outcome = (made: Promise<unknown>) =>
+      made.then(
+        () => "made",
+        (error: Error) => error.message,
+      );
+    const last = async () =>
+      Number(await chain.getBlockNumber({ cacheTime: 0 }));
+
+    test("takes its place", async () => {
+      const account = privateKeyToAccount(`0x${KEY}`);
+      const wallet = createWalletClient({ account, transport: http(rpc) });
+      // Sepolia's nodes suggested 2 wei for the builder, and no builder came.
+      await wallet.sendTransaction({
+        chain: null,
+        to: account.address,
+        maxPriorityFeePerGas: 2n,
+      });
+      const made = deploy(30_000n);
+      await waits(100_000_000n);
+      await node.mine({ blocks: 1 });
+      expect((await made).start).toBe(await last());
+    });
+
+    test("pays at most 20 gwei for a unit of gas", async () => {
+      const cost = async (gwei: bigint) => {
+        const baseFeePerGas = gwei * 1_000_000_000n;
+        await node.setNextBlockBaseFeePerGas({ baseFeePerGas });
+        await node.mine({ blocks: 1 });
+      };
+      await cost(15n);
+      const made = deploy(60_000n);
+      await waits(100_000_000n);
+      const { pending } = await node.getTxpoolContent();
+      const [offer] = Object.values(pending).flatMap((of) => Object.values(of));
+      expect(BigInt(offer?.maxFeePerGas ?? 0)).toBe(20_000_000_000n);
+      await node.mine({ blocks: 1 });
+      await made;
+
+      await cost(25n);
+      expect(await outcome(deploy(70_000n))).toContain("costs too much");
+      await cost(1n);
+    });
+
+    test("outbids one of its own", async () => {
+      const earlier = outcome(deploy(40_000n));
+      await waits(100_000_000n);
+      const made = deploy(50_000n);
+      await waits(125_000_000n);
+      await node.mine({ blocks: 1 });
+      expect((await made).start).toBe(await last());
+      expect(await earlier).toContain("the vault was not made");
+    });
   });
 
   test("adds to what an account has", async () => {

@@ -6,7 +6,7 @@ This is a testnet release. The coins have no value, one party runs every signer,
 
 Five of seven operators and two of three co-signers release the reserve together. **If both groups are compromised, it can be stolen.** If they disappear, a third group can return it after about six months. No single key can close the way out.
 
-That is Bitcoin. **The routes of Ethereum, Solana and Starknet trust the two groups for more**, and have no way back if they disappear: see [below](#ethereum-solana-and-starknet). The whole-system test passed for all three networks in both directions on 31 December 2026, with local nodes of Ethereum, Solana and Starknet and the contracts on the public Stellar testnet. Of the three, only Starknet is on its public test network.
+That is Bitcoin. **The routes of Ethereum, Solana and Starknet trust the two groups for more**, and have no way back if they disappear: see [below](#ethereum-solana-and-starknet). All four run on test networks only, where the coins have no value.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/who-can-do-what-dark.svg">
