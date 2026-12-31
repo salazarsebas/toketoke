@@ -27,6 +27,8 @@ import type { VaultRules, VaultTool } from "./types.ts";
  * a node suggests can be next to nothing, and then no builder takes the transaction.
  */
 const TIP = 100_000_000n;
+/** The most we pay for a unit of gas, also as the server does. */
+const MAX_FEE = 20_000_000_000n;
 /** https://github.com/Arachnid/deterministic-deployment-proxy */
 const PROXY = "0x4e59b44847b379578588920cA78FbF26c0B4956C";
 const SALT = pad(stringToHex("toketoke vault"), { dir: "right" });
@@ -73,6 +75,31 @@ function expected(s: ReturnType<typeof settings>) {
   };
 }
 
+/**
+ * Sends with a fee that the next blocks take. A node replaces a transaction that waits with the same nonce only for at
+ * least a tenth more, so the offer goes up until the node takes it.
+ */
+async function offer(
+  base: bigint,
+  send: (fees: {
+    maxPriorityFeePerGas: bigint;
+    maxFeePerGas: bigint;
+  }) => Promise<Hex>,
+): Promise<Hex> {
+  let tip = TIP;
+  let fee = 2n * base + TIP;
+  while (fee <= MAX_FEE) {
+    try {
+      return await send({ maxPriorityFeePerGas: tip, maxFeePerGas: fee });
+    } catch (error) {
+      if (!/underpriced|already/i.test(String(error))) throw error;
+      tip += tip / 4n;
+      fee += fee / 4n;
+    }
+  }
+  throw new Error("a unit of gas costs too much now, try again later");
+}
+
 export const ethereum: VaultTool = {
   account: (key) => signer(key).address,
 
@@ -108,17 +135,22 @@ export const ethereum: VaultTool = {
       const account = signer(key);
       const wallet = createWalletClient({ account, transport: http(rpc) });
       const { baseFeePerGas } = await chain.getBlock();
-      const hash = await wallet.sendTransaction({
-        chain: null,
-        to: PROXY,
-        data: concat([SALT, code]),
-        // The next one of the last block, which replaces a transaction that nobody took.
-        nonce: await chain.getTransactionCount({ address: account.address }),
-        maxPriorityFeePerGas: TIP,
-        maxFeePerGas: 2n * (baseFeePerGas ?? 0n) + TIP,
+      // The next one of the last block, so that this replaces a transaction that nobody took.
+      const nonce = await chain.getTransactionCount({
+        address: account.address,
       });
+      const hash = await offer(baseFeePerGas ?? 0n, (fees) =>
+        wallet.sendTransaction({
+          chain: null,
+          to: PROXY,
+          data: concat([SALT, code]),
+          nonce,
+          ...fees,
+        }),
+      );
       const receipt = await chain.waitForTransactionReceipt({ hash });
-      if (receipt.status !== "success") {
+      // The receipt may be of another one that took its place.
+      if (receipt.status !== "success" || receipt.transactionHash !== hash) {
         throw new Error(`the vault was not made, see ${hash}`);
       }
     }
