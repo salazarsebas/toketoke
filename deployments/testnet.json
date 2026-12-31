@@ -5,21 +5,21 @@
     "rpc": "https://soroban-testnet.stellar.org"
   },
   "contracts": {
-    "guardian_registry": "CCDHH2BRHBAEDG3EAMA35Z6FCVKJQXNFSNXMC43ILDIVMOQU2MWX5YVZ",
-    "bitcoin_client": "CBAL7DZKKOQZPD26HT7CFYR7AYISMPYBMCFPEDQ7LS2AK24BLXLLQI5A",
-    "issuer": "CD623HSGEZC6NEFJI75FURFC44YIUSBSPZWQX6QQU6UVBZF5LPGKZ2VC",
-    "bridge": "CDSCOTGXMMA2ZPH7NAHWMS73LJEEREI4JB5RP4M2I27ZWQXBD4RS6ZNT"
+    "guardian_registry": "CAXX5DNUAOICOYVQU4ZYSARN5YYXFPKW7PLP5CDNFL6WMT3764QJ54U7",
+    "bitcoin_client": "CBRWLNEZ245ETWSEVC77MHKOCX3J5IKTCHHDUVNFFTDBFL6RUIP56FRE",
+    "issuer": "CAZO6DSBIDYLJ6F2RBW4XGJ2GXMTU2D7JB45FDFS5CJKM3HZXQ4BPP2Q",
+    "bridge": "CBAO75VU3VNVHWRKRO5XLE7HWSYWV52HSSQ6XJOUV2FSGP3EF35S7BPC"
   },
   "wasm": {
     "guardian_registry": "29a430971964dc8f06f18a7ea071794604b42c5462d24c6ddd5534b7dfdd4bfa",
     "bitcoin_client": "46ac5dbfe79997348bbce6768982e9657d4d7bf8970bb2fef41a0896118f4f15",
     "issuer": "17bc3c3f57222a678cd4b9ce6e7c782b881deaf30edf0b27bb3877d89422329b",
-    "bridge": "3c15552d5b0a5c9fc1997d836f6f55b4499a7ec8f0476232ed26cfe51cdaca5f"
+    "bridge": "7242ab48e5c96ec2c5c21c1a5dcb992f30db0a8f4ff72740d496033450c2aa02"
   },
   "asset": {
     "code": "tkBTC",
-    "issuer": "GBQSKCTPYKONPJUUMUIPJ5V77JXJBA2IF5PTRI6URRWAADKV6CCE4XKW",
-    "contract": "CD56S2TVLP3BN5KKPNNNLPJUT4437N4BWPWDBWZ2ZCQDHOPG5XWBB5BO"
+    "issuer": "GCMQKLOOWIWBT77B4UF6DLUUWCGZUHXOKQVG3XREQLE6ACKF7BO7YLW2",
+    "contract": "CCGACP3G74DST4IESZHT2442YW5KXZEHZSCR3LLWNQ3INDR6LSAWS3UI"
   },
   "accounts": {
     "deployer": "GDU22BCTYOKUIHJ5KOJIRY5UTB7UXAJD2EZYFA7YR7I5D5GFMKMRKJWG",
@@ -211,8 +211,8 @@
   "bitcoin": {
     "network": "signet",
     "checkpoint": {
-      "height": 337530,
-      "hash": "0000000435628a0b589185ef1321ad49e29496d61123c2ef71fef9b949767234",
+      "height": 337544,
+      "hash": "0000000616aa3f7a77902bf7fa0f73ac75b5a3a96c47d4593b2949e8dd8a1aad",
       "period": {
         "bits": 487921895,
         "first_time": 1798186256
@@ -224,21 +224,18 @@
     }
   },
   "transactions": {
-    "set up council": "26f2325cb3613e900859f56e685355619a5710a9e0c3b301d82d90ee9d70998c",
-    "set up cosigner_council": "17ad8917bcc2432ea31f678864574ebba49736d951f91d26cba72c197c90225e",
-    "set up recovery_council": "a9e125ca94b40ac44c1827aecfafcabc47d3f0fd187207ef0ca5d17638f22032",
-    "create the asset contract": "2f1bbd19a93d1aeca918dc9284572d9d95f9c7325ca4ccf08bc3d3fc29081cbd",
-    "treasury trusts the asset": "45f8dab9092d8c97aed1de15b09e5f11d1a04b7164e856bacb7b2433ab1ec7ae",
-    "create guardian_registry": "c17f6ab95e69d75cc3a20f8e349abad1866ee3965dc2526f530d2a91892e0e47",
-    "create bitcoin_client": "c0fd2b6f3d853f2a10d896450627f168bd588923d96a7dd121f3698bafd44839",
-    "create issuer": "85d9962cb0381b91f6f392e21f5e4544aee12abd8fd7327cf2817721c51f4597",
-    "upload bridge": "6c802ff6223560903d2941b04795b5145a0eae11981c6e2780255771297fac4f",
-    "create bridge": "21c9b80bd55c76b0b035fbbd3788cb5b984b74346c550048213e5a803088d245",
-    "make the issuer contract admin of the asset": "2d0b863920df06a8c6041dbdebafd3c5b953f583daedeaa6e7fdd29f5fc102c9",
-    "lock the issuing account": "75183e6a0f1e65754042693a1483ef433485a352d3997a2b5ae9e53454645cd5",
-    "extend guardian_registry": "12614b6e08f84fcf1077d26940f9e816edfa8352757384cb53c8923d658ce591",
-    "extend bitcoin_client": "766d07f75b0c89650f0f3f85133b274eff21b2ffad29f35cccbecc5b72cfedc2",
-    "extend issuer": "a72c98456047c46cc4b6b64f4e3869edaab1e9697b4fc8bd692ca64191782b89",
-    "extend bridge": "f47178b7a6915bca70aa7c77fd3f705c9bf2bdcf4ad88fbe8d08f3235d2dc2b6"
+    "create the asset contract": "f9d64bfdea77eba1d3f5883f6d096c05bc6bdbf42676bd8c912c6b5909baf898",
+    "treasury trusts the asset": "e3b68eb21985f8c2f7eb9665f48afa5eec41c4126edbba193641dc523cd6495e",
+    "create guardian_registry": "fe64433342d720d9bdbb5efe38eee73b7d72bbfc2334354e8913ae4b1a35cd44",
+    "create bitcoin_client": "8849fb6fcf515c24c99f16c75b2cc28892020ed5f671f8a622cfeee5c5b0f59b",
+    "create issuer": "74d724c20ce36d7f79493c5d7ffbe525b452d77a8a85ebe839de5a067fb375f8",
+    "upload bridge": "1bf2af1d625c6622b12e9336c6b3eef4086f42a04fa7a3a2e1a79cba4a8321e6",
+    "create bridge": "5c6021dfae896ba31b7b06765318592ace4ac6d7270f758f52bb616fdf34d76b",
+    "make the issuer contract admin of the asset": "65c40baf00f1e8e6e6f60a7b860a234df05d113530186843296b06e4a120b1ce",
+    "lock the issuing account": "c1cefab7758110b667e18817075ce44f156fb9d0516d9dc4f7c98ed0014275d3",
+    "extend guardian_registry": "86ba9f7378c11519978af33cbe483c827b7f5edfe6c4e0a6bc85242d809587ab",
+    "extend bitcoin_client": "ecee0e5bbbac865ee0312802de21da1bfb0b923015ebfc4e57101c38761206c1",
+    "extend issuer": "56ea8d5447cac162af4eb6fb944e5b68ef2ffc51e1066ee5b1279ed06e3438be",
+    "extend bridge": "8ede9aa36c6fcf78e4a2dbb465740d42d258d2f2d2f5de1e3ede112e64bf1261"
   }
 }

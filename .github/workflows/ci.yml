@@ -119,6 +119,42 @@ jobs:
           persist-credentials: false
       - run: ci/browser.sh
 
+  # The image has to build, and the website with it.
+  image:
+    needs: changes
+    if: needs.changes.outputs.rust != 'false' || needs.changes.outputs.typescript != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/image.sh
+
+  # A deposit and a withdrawal through the real programs, with a Bitcoin and a
+  # Stellar network that belong to the test.
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.rust != 'false' || needs.changes.outputs.typescript != 'false' || needs.changes.outputs.contracts != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v6.1.0
+        with:
+          key: e2e-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+      - run: ci/e2e.sh
+
   workflows:
     needs: changes
     if: needs.changes.outputs.workflows != 'false'
@@ -151,7 +187,7 @@ jobs:
   # cancelled, because GitHub takes a required check that was skipped as passed.
   ci-ok:
     if: always()
-    needs: [changes, rust, contracts, typescript, browser, workflows, security]
+    needs: [changes, rust, contracts, typescript, browser, image, e2e, workflows, security]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}

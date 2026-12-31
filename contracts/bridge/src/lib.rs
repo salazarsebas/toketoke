@@ -49,6 +49,8 @@ impl BridgeContract {
         let valid = config.refund_after <= MAX_AGE
             && config.recover_after <= MAX_AGE
             && config.min_confirmations > 0
+            // Whoever can prove a spend can then also prove the coin.
+            && config.min_confirmations <= config.final_confirmations
             // Between the last use of a deposit and the opening of its refund
             // path there has to be time to mine the transaction that spends it.
             && config.fresh + config.final_confirmations < config.refund_after
@@ -454,6 +456,11 @@ impl BridgeContract {
         r.include(&txid, &proof, r.cfg.final_confirmations);
 
         let mut c = r.expect(r.coin(&o), Error::NothingToDo);
+        let over = matches!(c.state, Coin::Spent | Coin::Taken);
+        r.demand(!over, Error::NothingToDo);
+        // Nobody is judged by a wrong age. Whoever can prove the spend can also
+        // prove the coin in its new block, because both are in the same chain.
+        r.demand(r.in_best_chain(&c), Error::Moved);
         let by_others = proof.height >= r.second_branch_opens(&c);
         match c.state {
             Coin::Free => r.books.reserve -= c.sats,
@@ -469,8 +476,7 @@ impl BridgeContract {
                 }
                 r.set(&Key::Order(id), &order);
             }
-            Coin::Missing => {}
-            Coin::Spent | Coin::Taken => r.demand(false, Error::NothingToDo),
+            Coin::Missing | Coin::Spent | Coin::Taken => {}
         }
         c.state = Coin::Taken;
         r.set(&Key::Coin(o.clone()), &c);
@@ -533,16 +539,32 @@ impl BridgeContract {
         r.save();
     }
 
-    /// Counts it again after proving it in its new block.
+    /// Proves a coin in the block it is in now, after a reorganization moved it.
+    /// If it was discounted, it counts again. Permissionless.
     pub fn restore(env: Env, raw_tx: Bytes, vout: u32, proof: Proof) {
         let mut r = Bridge::load(&env);
         let mut buf = [0u8; MAX_TX];
         let (_, txid) = r.read_tx(&raw_tx, &mut buf);
         let o = r.outpoint(&txid.to_array(), vout);
-        let c = r.expect(r.coin(&o), Error::NothingToDo);
-        r.demand(c.state == Coin::Missing, Error::NothingToDo);
-        let at = r.include(&txid, &proof, r.cfg.min_confirmations);
-        r.list(&o, c.sats, c.version, proof.height, at.hash, c.deposit);
+        let mut c = r.expect(r.coin(&o), Error::NothingToDo);
+        match c.state {
+            Coin::Missing => {
+                c.state = Coin::Free;
+                r.books.reserve += c.sats;
+            }
+            Coin::Free | Coin::Reserved => r.demand(!r.in_best_chain(&c), Error::NothingToDo),
+            Coin::Spent | Coin::Taken => r.demand(false, Error::NothingToDo),
+        }
+        // As deep as the coin had to be when it was listed. Only the age of a
+        // deposit is looked at again before a payout.
+        let least = if c.deposit {
+            r.cfg.min_confirmations
+        } else {
+            r.cfg.final_confirmations
+        };
+        c.block = r.include(&txid, &proof, least).hash;
+        c.height = proof.height;
+        r.set(&Key::Coin(o), &c);
         r.save();
     }
 

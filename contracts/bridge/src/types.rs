@@ -55,6 +55,8 @@ pub enum Error {
     /// The transaction spends a listed coin. Report that first.
     SpendsListed = 142,
     NothingToDo = 143,
+    /// A reorganization moved the coin, so its age is unknown. See `restore`.
+    Moved = 144,
 
     NotAWatcher = 150,
     /// The same watcher stopped payouts less than `stop_pause` ago.

@@ -1,0 +1,24 @@
+# Only what infrastructure/Dockerfile copies reaches the build. A key or a local
+# setting that lies around can not end up in a layer.
+*
+!Cargo.toml
+!Cargo.lock
+!.cargo
+!crates
+!apps
+!packages
+!examples
+!tests/package.json
+!tools/deploy/package.json
+!deployments
+!docs/api
+!package.json
+!bun.lock
+!bunfig.toml
+!infrastructure/guardians.sh
+**/target
+**/node_modules
+**/dist
+**/dist-mock
+**/.env*
+**/.DS_Store
