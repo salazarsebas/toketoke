@@ -1,0 +1,189 @@
+/* What the screens need on top of the design system: live states and no inline styles. */
+.strip .less {
+  display: none;
+}
+@media (max-width: 1023px) {
+  .strip .less {
+    display: inline;
+  }
+}
+.theme {
+  margin-top: 24px;
+}
+.connect {
+  white-space: nowrap;
+}
+.ops.n {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.cells.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.stale strong {
+  font-weight: 600;
+}
+.stack-gap > * + * {
+  margin-top: 16px;
+}
+.mt {
+  margin-top: 24px;
+}
+.mt-s {
+  margin-top: 10px;
+}
+.break {
+  overflow-wrap: anywhere;
+}
+.page-head {
+  padding-block: clamp(32px, 4vw, 56px) 0;
+}
+.page-head .prose {
+  margin-top: 12px;
+}
+.closed h2 + * {
+  margin-top: 14px;
+}
+.amt.enter input {
+  font-size: inherit;
+  line-height: inherit;
+}
+.field input:focus-visible,
+.amt input:focus-visible {
+  outline: 0;
+}
+.check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 12px;
+  font: var(--type-small);
+}
+.check input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--solid);
+}
+.confirm {
+  margin-top: 24px;
+}
+.confirm .rows {
+  margin: 8px 0 16px;
+}
+.confirm .rows > dd {
+  overflow-wrap: anywhere;
+}
+.rows > dd {
+  overflow-wrap: anywhere;
+}
+.full-addr {
+  overflow-wrap: anywhere;
+}
+.give .qr canvas,
+.give .qr img {
+  width: 160px;
+  height: 160px;
+  image-rendering: pixelated;
+}
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+  max-width: 640px;
+}
+.search .field {
+  flex: 1;
+  min-width: min(100%, 280px);
+}
+.ledger a {
+  text-underline-offset: 0.22em;
+}
+.ledger td,
+.ledger tbody th {
+  overflow-wrap: anywhere;
+}
+.trust {
+  font-size: 1.0625rem;
+  line-height: 1.625rem;
+  max-width: 62ch;
+}
+.op {
+  border-top: 1px solid var(--line);
+  padding-block: 20px;
+}
+.op h3 {
+  overflow-wrap: anywhere;
+}
+.op .code,
+.closed .code {
+  margin-top: 12px;
+}
+.method {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  margin-right: 10px;
+}
+.history li {
+  display: grid;
+  grid-template-columns: minmax(0, 190px) minmax(0, 1fr);
+  gap: 4px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.history time {
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 719px) {
+  .history li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rows > dd {
+    min-width: 0;
+  }
+}
+/* The QR library sets its own size on the canvas. */
+.give .qr canvas {
+  width: 160px !important;
+  height: 160px !important;
+}
+.closed h2.mt {
+  margin-top: 48px;
+}
+.closed h2 + .two {
+  margin-top: 20px;
+}
+#state > .note:first-child {
+  margin-top: 0;
+}
+.page-head + .closed {
+  padding-top: clamp(32px, 3.4vw, 44px);
+}
+.amt input::placeholder {
+  color: var(--fg-2);
+  font-weight: 400;
+  opacity: 1;
+}
+.xfer .facts.stacked {
+  margin-top: 32px;
+  gap: 16px;
+}
+.xfer .facts h2 {
+  margin-bottom: 2px;
+}
+#wallet-problem .note {
+  margin-block: 16px;
+}
+.lab-line {
+  margin: 0;
+  padding: 4px 16px;
+  text-align: center;
+  font-size: 0.8125rem;
+  border-bottom: 1px solid currentColor;
+}
+.widget .code pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

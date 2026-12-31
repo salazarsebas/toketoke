@@ -93,6 +93,20 @@ jobs:
           persist-credentials: false
       - run: ci/typescript.sh
 
+  # The website as a person uses it, in a real browser and without real chains.
+  browser:
+    needs: changes
+    if: needs.changes.outputs.typescript != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/browser.sh
+
   workflows:
     needs: changes
     if: needs.changes.outputs.workflows != 'false'
@@ -125,7 +139,7 @@ jobs:
   # cancelled, because GitHub takes a required check that was skipped as passed.
   ci-ok:
     if: always()
-    needs: [changes, rust, contracts, typescript, workflows, security]
+    needs: [changes, rust, contracts, typescript, browser, workflows, security]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}

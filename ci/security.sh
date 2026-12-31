@@ -15,4 +15,8 @@ for lock in $(git ls-files '*Cargo.lock'); do
   "$deny" --manifest-path "$(dirname "$lock")/Cargo.toml" --locked --config deny.toml check
 done
 
-[ ! -f bun.lock ] || "$bun" audit --audit-level=high
+# Two findings in domutils, which only the optimizer of the website's own SVG
+# files uses while building. The fix is a new major version that its user does
+# not accept yet.
+[ ! -f bun.lock ] || "$bun" audit --audit-level=high \
+  --ignore=GHSA-42h4-gpjh-8xhf --ignore=GHSA-67qx-9g9r-35qr

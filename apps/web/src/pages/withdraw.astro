@@ -1,0 +1,8 @@
+---
+import { NETWORK } from "../lib/network.ts";
+import TransferPage from "../components/TransferPage.astro";
+import Shell from "../layouts/Shell.astro";
+---
+<Shell title="Move tkBTC from Stellar back to Bitcoin | toketoke" desc={`Turn tkBTC on Stellar testnet back into bitcoin on ${NETWORK}. See the fee, the time and who releases the coins, and what you sign before you sign it.`} here="/" flip>
+  <TransferPage direction="withdrawal" />
+</Shell>

@@ -1,0 +1,9 @@
+---
+import { NETWORK } from "../lib/network.ts";
+import TransferPage from "../components/TransferPage.astro";
+import Shell from "../layouts/Shell.astro";
+const desc = `Move test bitcoin from Bitcoin ${NETWORK} to Stellar testnet and back. See the fee, the limits, the time and who holds the coins before you send, then check every step on both chains.`;
+---
+<Shell title="Move test bitcoin to Stellar and back | toketoke" desc={desc} here="/" data={{ "@type": "WebApplication", name: "toketoke", description: desc, applicationCategory: "FinanceApplication", operatingSystem: "Web", url: Astro.site?.href }}>
+  <TransferPage direction="deposit" />
+</Shell>

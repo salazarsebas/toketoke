@@ -1,0 +1,23 @@
+---
+import Shell from "../layouts/Shell.astro";
+---
+<Shell title="Reserve, supply and keys | toketoke" desc="How much bitcoin toketoke holds, how much tkBTC exists, what is owed, the surplus, the addresses and the keys, and what you have to trust." here="/transparency/">
+  <section class="closed out page-head"><div class="wide">
+    <h1>Held and issued</h1>
+    <p class="prose">What is locked on Bitcoin, what exists on Stellar, and who can move it.</p>
+  </div></section>
+  <section class="closed out"><div class="wide" id="reserve"><p class="soft">Counting…</p></div></section>
+  <section class="closed out"><div class="wide">
+    <h2>What you have to trust</h2>
+    <p class="trust" id="trust">Five of seven operators and two of three co-signers release the reserve together. If both groups are compromised, it can be stolen. If they disappear, a third group can return it after about six months. No single key can close the way out. On this test network, one party runs all of them, so it shows that the software works and says nothing about decentralization. Nobody independent has audited the code.</p>
+  </div></section>
+  <section class="closed out"><div class="wide">
+    <h2>The thirteen keys</h2>
+    <p class="prose">Seven operators, three co-signers and three recovery holders. A signer is one computer or person with one key.</p>
+    <div id="keys"><p class="soft mt">Reading the keys…</p></div>
+    <div id="recovery"></div>
+  </div></section>
+  <script>
+    import "../scripts/transparency.ts";
+  </script>
+</Shell>

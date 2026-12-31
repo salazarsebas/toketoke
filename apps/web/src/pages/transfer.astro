@@ -1,0 +1,11 @@
+---
+import { NETWORK } from "../lib/network.ts";
+import Shell from "../layouts/Shell.astro";
+---
+<Shell title="Your transfer | toketoke" desc={`Follow one transfer between Bitcoin ${NETWORK} and Stellar testnet: its state, both transactions, what happens next and what you can do.`} here="/activity/" noindex>
+  <div id="stale"></div>
+  <div id="view"><section class="closed out"><div class="wide"><h1>Reading the transfer…</h1></div></section></div>
+  <script>
+    import "../scripts/status.ts";
+  </script>
+</Shell>
