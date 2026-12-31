@@ -98,6 +98,17 @@ pub fn smallest_withdrawal(b: &Bridge) -> i64 {
     request
 }
 
+/// The largest withdrawal that the reserve can pay. What is left has to be a coin that the bridge accepts, so that much
+/// stays behind.
+fn payable(b: &Bridge) -> u64 {
+    let most = b.issued_sats.saturating_sub(b.smallest_coin_sats);
+    if sats(most) < smallest_withdrawal(b) {
+        0
+    } else {
+        most
+    }
+}
+
 fn behind(b: &Bridge, tip: &Tip) -> bool {
     tip.height.saturating_sub(b.light_height) > LIGHT_CLIENT_LAG_BLOCKS
 }
@@ -142,7 +153,7 @@ fn direction(
         )
     } else {
         (
-            bridge.payout_available_sats,
+            bridge.payout_available_sats.min(payable(bridge)),
             bridge.maximum_payout_sats,
             smallest_withdrawal(bridge),
         )

@@ -56,6 +56,9 @@ pub struct Bridge {
     pub issue_total_remaining_sats: u64,
     pub payout_available_sats: u64,
     pub minimum_sats: u64,
+    /// What a payout leaves in the vault is nothing or at least this.
+    #[serde(default)]
+    pub smallest_coin_sats: u64,
     pub maximum_deposit_sats: u64,
     pub maximum_payout_sats: u64,
     pub large_payout_sats: u64,

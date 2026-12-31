@@ -39,6 +39,8 @@ pub struct State {
     /// The coins the last approval could choose from.
     pub offered: Vec<Coin>,
     pub credited: BTreeSet<(Txid, u32)>,
+    /// Satoshis of tokens that exist.
+    pub issued: u64,
     pub withdrawals: BTreeMap<[u8; 32], Withdrawal>,
     pub orders: BTreeMap<Txid, Order>,
     pub events: Vec<Event>,
@@ -342,6 +344,7 @@ fn apply(s: &mut State, call: &Call) -> bool {
         Call::Credit { deposit, .. } => {
             let done = s.credited.insert((deposit.txid, deposit.vout));
             if done {
+                s.issued += deposit.sats;
                 s.effects
                     .push(format!("credit {}", hex::encode(deposit.txid)));
                 s.events.push(Event::Credited {
@@ -364,6 +367,7 @@ fn apply(s: &mut State, call: &Call) -> bool {
                 }
                 w.stage = Stage::Approved;
                 w.order = Some(order);
+                s.issued = s.issued.saturating_sub(w.sats);
             }
             s.orders.insert(
                 order,
@@ -508,8 +512,10 @@ impl Chains for Fake {
             issue_total_remaining_sats: 10_000_000_000,
             payout_available_sats: 300_000_000,
             minimum_sats: 5_000,
+            smallest_coin_sats: 5_000,
             maximum_deposit_sats: 300_000_000,
             maximum_payout_sats: 300_000_000,
+            issued_sats: s.issued,
             large_payout_sats: 100_000_000,
             large_payout_wait_seconds: 21_600,
             fee_floor_sats: 500,
