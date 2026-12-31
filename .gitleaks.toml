@@ -1,0 +1,22 @@
+# The default rules know the keys of most services, but not the ones that hold
+# funds here.
+#
+# A test vector that everybody knows can stay: end its line with a comment that
+# says gitleaks:allow.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "stellar-secret-seed"
+description = "Stellar secret seed"
+regex = '''\bS[A-D][A-Z2-7]{54}\b'''
+
+[[rules]]
+id = "bitcoin-private-key"
+description = "Bitcoin private key in wallet import format"
+regex = '''\b(?:[59][1-9A-HJ-NP-Za-km-z]{50}|[KLc][1-9A-HJ-NP-Za-km-z]{51})\b'''
+
+[[rules]]
+id = "bitcoin-extended-private-key"
+description = "Bitcoin extended private key"
+regex = '''\b[tuvxyz]prv[1-9A-HJ-NP-Za-km-z]{107}\b'''

@@ -1,0 +1,17 @@
+[install]
+# A version can be used once it has been public for a week, as in
+# .cargo/config.toml. In seconds.
+minimumReleaseAge = 604800
+exact = true
+
+[fmt]
+sortImports = true
+# Only TypeScript and styles, and nothing in hidden folders. The rest has its own
+# formatter, or is test data that has to stay as it is.
+ignorePatterns = ["*.*", "!*.ts", "!*.tsx", "!*.css"]
+
+[lint]
+# With types, it also finds a promise that nobody waits for.
+typeAware = true
+maxWarnings = 0
+ignorePatterns = [".*/"]

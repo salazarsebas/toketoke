@@ -1,0 +1,8 @@
+# An exact version, because the compiler is part of what makes a contract build
+# reproducible. It has to be the one inside the image that ci/build-contracts.sh
+# names, so both change together.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
+targets = ["wasm32v1-none"]
