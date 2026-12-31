@@ -578,6 +578,19 @@ code {
   padding-right: 0;
 }
 
+/* A second line in the first cell, and 33 bytes in one line of their column. */
+:is(.table, .ledger) .under {
+  display: block;
+  font-weight: 400;
+}
+.table .key {
+  font-size: 0.75rem;
+  letter-spacing: 0;
+}
+:is(p, h3, .note) + .table {
+  margin-top: 16px;
+}
+
 /* code */
 .code {
   background: var(--sunk);

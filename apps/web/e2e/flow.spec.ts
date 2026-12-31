@@ -147,7 +147,7 @@ test("what the form refuses", async ({ page, request }) => {
     ["abc", "Enter an amount"],
     ["0.00000001", "smallest"],
     ["4", "largest"],
-    ["2.9", "limits leave"],
+    ["2.9", "can move right now"],
   ] as const) {
     await amount.fill(text);
     await expect(page.locator("#amt-note")).toContainText(said);

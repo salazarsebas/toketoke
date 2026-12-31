@@ -39,7 +39,7 @@ export function readAmount(
   if (units > limits.maximum.units)
     return `The largest transfer is ${coins(limits.maximum)} ${unit}.`;
   if (limits.status === "open" && units > limits.available.units)
-    return `The limits leave ${coins(limits.available)} ${unit} right now. Send less, or wait.`;
+    return `Only ${coins(limits.available)} ${unit} can move right now. Send less, or wait.`;
   return amount;
 }
 

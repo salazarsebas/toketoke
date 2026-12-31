@@ -1,0 +1,12 @@
+---
+/** How to count a reserve without us. The text says what is asked. */
+interface Props {
+  command: string;
+}
+const { command } = Astro.props;
+---
+<div class="card stack-gap">
+  <h2>Count it yourself</h2>
+  <p class="prose"><slot /></p>
+  <div class="code"><header><span>With git and bun</span><button type="button" class="copy" data-copy={command}><span>Copy</span></button></header><pre tabindex="0" role="group" aria-label="Commands that count the reserve">{command}</pre></div>
+</div>
