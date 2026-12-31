@@ -29,6 +29,8 @@ macro_rules! record {
     };
 }
 
+pub(crate) use record;
+
 macro_rules! codes {
     ($(#[$meta:meta])* $name:ident { $($variant:ident = $code:literal),* $(,)? }) => {
         $(#[$meta])*
