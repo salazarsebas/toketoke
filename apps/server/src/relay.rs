@@ -24,7 +24,10 @@ use crate::work::deposits::{FRESH_BLOCKS, OPEN, Open};
 /// Guardians leave an attestation that expires later than this alone.
 pub(crate) const RENEW_SECONDS: i64 = 3600;
 /// The registry accepts an attestation that lives at most this long.
-pub(crate) const MOST_VALID_SECONDS: i64 = 86_400 + 60;
+const MOST_VALID_SECONDS: i64 = 86_400 + 60;
+/// Attestations end at these times of the day and at no others. So those of several guardians fit together, and one of
+/// them cannot store thousands for the same deposit.
+const PERIOD: i64 = 43_200;
 /// Far more than the largest request: one signature per input of a payout.
 const BODY_LIMIT: usize = 16 * 1024;
 
@@ -155,6 +158,18 @@ struct Attestation {
     signature: String,
 }
 
+/// When an attestation ends, if it may end then.
+pub(crate) fn expiry(seconds: u64) -> Result<i64, Problem> {
+    let expiry = i64::try_from(seconds).map_err(|_| refused("The expiry is too far."))?;
+    if expiry <= now() || expiry > now() + MOST_VALID_SECONDS {
+        return Err(refused("The expiry is past or more than a day away."));
+    }
+    if expiry % PERIOD != 0 {
+        return Err(refused("The expiry is neither midnight nor noon UTC."));
+    }
+    Ok(expiry)
+}
+
 async fn attestation(
     State(app): State<App>,
     body: Result<Json<Attestation>, JsonRejection>,
@@ -162,10 +177,7 @@ async fn attestation(
     let Json(a) = body.map_err(|e| Problem::invalid(e.body_text()))?;
     let id = txid(&a.txid)?;
     let (key, signature) = (bytes(&a.key)?, bytes(&a.signature)?);
-    let expiry = i64::try_from(a.expiry).map_err(|_| refused("The expiry is too far."))?;
-    if expiry <= now() || expiry > now() + MOST_VALID_SECONDS {
-        return Err(refused("The expiry is past or more than a day away."));
-    }
+    let expiry = expiry(a.expiry)?;
     let vout = i32::try_from(a.vout).map_err(|_| Problem::invalid("No such output."))?;
     let open: Option<Open> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{OPEN} AND d.txid = $1 AND d.vout = $2"

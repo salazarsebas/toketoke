@@ -45,7 +45,7 @@ async fn a_call_is_read_prepared_sent_and_found_again() {
     let call = call_of(XLM, "transfer", args(5)).unwrap();
 
     // By hand, as the server does it.
-    let attempt = submit::prepare(&rpc, network, &from, &[], &call)
+    let attempt = submit::prepare(&rpc, network, &from, &[], &call, 0)
         .await
         .unwrap();
     let again =

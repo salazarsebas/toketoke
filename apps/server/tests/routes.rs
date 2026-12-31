@@ -257,7 +257,7 @@ async fn a_wrong_signature_is_refused() {
         async |path: &str, body: Value| t.request("POST", path, Some(body), None).await.0.as_u16();
     let good = eth.attestation(credit, 0, 1).await;
     for (field, value) in [
-        ("expiry", json!(good["expiry"].as_u64().map(|e| e + 1))),
+        ("expiry", json!(common::expiry(1))),
         ("signature", json!("00".repeat(64))),
     ] {
         let mut wrong = good.clone();
@@ -447,4 +447,115 @@ async fn no_withdrawal_to_an_address_that_takes_no_coins() {
         (422, &json!("recipient_cannot_receive"))
     );
     assert_eq!(count(&t, "SELECT count(*) FROM transfers").await, 0);
+}
+
+async fn due(t: &common::Test, kind: String) -> bool {
+    sqlx::query_scalar("SELECT run_at <= now() FROM jobs WHERE kind = $1")
+        .bind(kind)
+        .fetch_one(&t.app.db)
+        .await
+        .expect("a job")
+}
+
+#[tokio::test]
+async fn the_signature_that_completes_both_groups_wakes_the_route() {
+    let Some((t, networks)) = start_routes("route_wake", &["eth"]).await else {
+        return;
+    };
+    let eth = &networks[0];
+    let deposit = eth.deposit(&t, "in", ACCOUNT, UNITS).await;
+    eth.vault.pay(address(&deposit), UNITS);
+    t.run("route:eth").await;
+    eth.vault.finalize();
+    t.run("route:eth").await;
+    let withdrawal = eth.withdrawal(&t, "out", 200_000).await;
+    burn(&t, eth, &withdrawal, 200_000).await;
+    t.run("route:eth").await;
+    work::seed(&t.app).await.expect("jobs");
+
+    let work = t.get("/relay/v1/work").await.1;
+    let credit = &work["credits"][0];
+    let release = work["releases"][0]["id"].as_str().expect("a release");
+    let mut attestations = Vec::new();
+    // Two of each group are enough if theirs end at the same time. One more wakes it once more.
+    for (group, n, end) in [
+        (0, 1, 2),
+        (0, 2, 1),
+        (1, 11, 2),
+        (1, 12, 2),
+        (0, 2, 2),
+        (0, 3, 2),
+    ] {
+        let end = common::expiry(end);
+        attestations.push(eth.attestation_until(credit, group, n, end).await);
+    }
+    let mut signatures = Vec::new();
+    for n in [1, 2, 11, 12, 3] {
+        signatures.push(eth.signature(&t, release, n).await);
+    }
+    for (path, bodies, enough) in [
+        ("/relay/v1/route-attestations", attestations, 4..),
+        ("/relay/v1/route-signatures", signatures, 3..),
+    ] {
+        for (i, body) in bodies.into_iter().enumerate() {
+            sqlx::query("UPDATE jobs SET run_at = now() + interval '10 seconds'")
+                .execute(&t.app.db)
+                .await
+                .expect("later");
+            // The same one again is no news.
+            for body in [body.clone(), body] {
+                let (status, problem) = t.request("POST", path, Some(body), None).await;
+                assert_eq!(status, 204, "{problem}");
+            }
+            let woken = due(&t, eth.kind()).await;
+            assert_eq!(woken, enough.contains(&i), "{path}, number {i}");
+        }
+    }
+}
+
+/// Two routes with one credit each, and the first is sent while the second waits for the account.
+async fn two_credits_waiting(
+    name: &str,
+) -> Option<(common::Test, Vec<routes::Network>, Vec<Value>)> {
+    let (t, networks) = start_routes(name, &["eth", "sol"]).await?;
+    let mut deposits = Vec::new();
+    for network in &networks {
+        let deposit = network.deposit(&t, network.asset(), ACCOUNT, UNITS).await;
+        network.vault.pay(address(&deposit), UNITS);
+        t.run(&network.kind()).await;
+        network.vault.finalize();
+        t.run(&network.kind()).await;
+        deposits.push(deposit);
+    }
+    guardians(&t, &networks, &[0, 1]).await;
+    t.chains.state().hold = true;
+    t.run("route:eth").await;
+    Some((t, networks, deposits))
+}
+
+#[tokio::test]
+async fn a_route_sends_in_the_pass_that_finds_the_account_free() {
+    let Some((t, _networks, deposits)) = two_credits_waiting("route_turn").await else {
+        return;
+    };
+    t.run("route:sol").await;
+    assert!(t.chains.state().route_credits.is_empty());
+    t.chains.state().hold = false;
+    t.run("route:sol").await;
+    assert_eq!(t.chains.state().route_credits.len(), 2);
+    assert_eq!(read(&t, &deposits[1]).await["status"], "completed");
+}
+
+#[tokio::test]
+async fn an_applied_credit_needs_no_answer_from_the_gateway() {
+    let Some((t, _networks, deposits)) = two_credits_waiting("route_applied").await else {
+        return;
+    };
+    t.chains.state().hold = false;
+    t.run("sent").await;
+    // A server that has not seen the ledger yet.
+    t.chains.state().minted.clear();
+    t.run("route:eth").await;
+    assert_eq!(read(&t, &deposits[0]).await["status"], "completed");
+    assert_eq!(t.chains.state().route_credits.len(), 1);
 }

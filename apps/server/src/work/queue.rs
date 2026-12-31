@@ -15,7 +15,8 @@ pub struct Job {
 
 pub async fn claim(db: &PgPool, lease: Duration) -> sqlx::Result<Option<Job>> {
     sqlx::query_as(
-        "UPDATE jobs SET run_at = now() + $1::float8 * interval '1 second', attempts = attempts + 1 \
+        "UPDATE jobs SET run_at = now() + $1::float8 * interval '1 second', attempts = attempts + 1, \
+         running = true, woken = false \
          WHERE id = (SELECT id FROM jobs WHERE run_at <= now() ORDER BY run_at LIMIT 1 FOR UPDATE SKIP LOCKED) \
          RETURNING id, kind, payload, attempts",
     )
@@ -34,7 +35,8 @@ pub async fn finish(db: &PgPool, job: &Job) -> sqlx::Result<bool> {
     Ok(done.rows_affected() == 1)
 }
 
-/// Gives a job back, to run after `delay`. `error` is None for a job that simply runs again.
+/// Gives a job back, to run after `delay`, or at once if it was woken while it ran. `error` is None for a job that
+/// simply runs again.
 pub async fn again(
     db: &PgPool,
     job: &Job,
@@ -42,13 +44,28 @@ pub async fn again(
     error: Option<&str>,
 ) -> sqlx::Result<()> {
     sqlx::query(
-        "UPDATE jobs SET run_at = now() + $3::float8 * interval '1 second', last_error = $4 \
+        "UPDATE jobs SET last_error = $4, running = false, \
+         run_at = now() + CASE WHEN woken THEN 0 ELSE $3::float8 END * interval '1 second' \
          WHERE id = $1 AND attempts = $2",
     )
     .bind(job.id)
     .bind(job.attempts)
     .bind(delay.as_secs_f64())
     .bind(error)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Runs the jobs of these kinds now, instead of after their pause. One that is running stays with its worker, and runs
+/// again as soon as it is done.
+pub async fn wake(db: &PgPool, kinds: &[String]) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE jobs SET woken = true, \
+         run_at = CASE WHEN running THEN run_at ELSE LEAST(run_at, now()) END \
+         WHERE kind = ANY($1)",
+    )
+    .bind(kinds)
     .execute(db)
     .await?;
     Ok(())

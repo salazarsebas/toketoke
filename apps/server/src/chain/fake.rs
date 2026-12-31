@@ -43,6 +43,7 @@ pub struct State {
     pub orders: BTreeMap<Txid, Order>,
     pub events: Vec<Event>,
     prepared: BTreeMap<[u8; 32], Call>,
+    sent: BTreeSet<[u8; 32]>,
     applied: BTreeSet<[u8; 32]>,
     nonce: u64,
     /// Calls that changed something.
@@ -67,6 +68,10 @@ pub struct State {
     pub calls: u32,
     /// The answer to a sent transaction is lost once, after it was applied.
     pub lose_answer: bool,
+    /// Ledgers do not close: what is sent stays open.
+    pub hold: bool,
+    /// Transactions handed over, each time it happens.
+    pub sends: u32,
 
     /// What the gateways of the routes hold. Keys are the gateway's address and the id.
     pub gateway_events: Vec<(String, GatewayEvent)>,
@@ -84,6 +89,15 @@ pub struct State {
 }
 
 impl State {
+    /// The ledger that takes a sent transaction.
+    fn close(&mut self, hash: [u8; 32], call: &Call) -> Fate {
+        if !apply(self, call) {
+            return Fate::Failed;
+        }
+        self.applied.insert(hash);
+        Fate::Applied
+    }
+
     pub fn height(&self) -> u64 {
         BASE + self.blocks.len() as u64 - 1
     }
@@ -779,6 +793,7 @@ impl Chains for Fake {
 
     async fn send(&self, tx: &Prepared) -> Result<Fate> {
         let mut s = self.step();
+        s.sends += 1;
         if s.silent_credits && matches!(s.prepared.get(&tx.hash), Some(Call::Credit { .. })) {
             if let Some(call) = s.prepared.get(&tx.hash).cloned()
                 && apply(&mut s, &call)
@@ -794,13 +809,30 @@ impl Chains for Fake {
         let Some(call) = s.prepared.get(&tx.hash).cloned() else {
             return Ok(Fate::Dead);
         };
-        if !apply(&mut s, &call) {
-            return Ok(Fate::Failed);
+        s.sent.insert(tx.hash);
+        if s.hold {
+            return Ok(Fate::Open);
         }
-        s.applied.insert(tx.hash);
-        if std::mem::take(&mut s.lose_answer) {
+        let fate = s.close(tx.hash, &call);
+        if fate == Fate::Applied && std::mem::take(&mut s.lose_answer) {
             return Err(super::ChainError::Unreachable("the answer was lost".into()));
         }
-        Ok(Fate::Applied)
+        Ok(fate)
+    }
+
+    async fn look(&self, tx: &Prepared) -> Result<Fate> {
+        let mut s = self.step();
+        let silent =
+            s.silent_credits && matches!(s.prepared.get(&tx.hash), Some(Call::Credit { .. }));
+        if silent {
+            return Ok(Fate::Open);
+        }
+        if s.applied.contains(&tx.hash) {
+            return Ok(Fate::Applied);
+        }
+        match s.prepared.get(&tx.hash).cloned() {
+            Some(call) if !s.hold && s.sent.contains(&tx.hash) => Ok(s.close(tx.hash, &call)),
+            _ => Ok(Fate::Open),
+        }
     }
 }

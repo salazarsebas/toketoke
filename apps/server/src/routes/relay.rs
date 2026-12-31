@@ -20,7 +20,8 @@ use crate::App;
 use crate::api::network::{self, Read};
 use crate::api::problem::Problem;
 use crate::model::bytes32;
-use crate::relay::{MOST_VALID_SECONDS, RENEW_SECONDS, bytes, now, refused, wrong_signature};
+use crate::relay::{RENEW_SECONDS, bytes, expiry, now, refused, wrong_signature};
+use crate::work::{ROUTE, queue};
 
 /// Rows offered of one kind and route, those never offered first, then the longest ago.
 const OFFERED: i64 = 100;
@@ -130,10 +131,7 @@ pub async fn attestation(
     let route = route(&app, &a.asset)?;
     let id = id(&a.id)?;
     let (key, signature) = (bytes(&a.key)?, bytes(&a.signature)?);
-    let expiry = i64::try_from(a.expiry).map_err(|_| refused("The expiry is too far."))?;
-    if expiry <= now() || expiry > now() + MOST_VALID_SECONDS {
-        return Err(refused("The expiry is past or more than a day away."));
-    }
+    let expiry = expiry(a.expiry)?;
     let open: Option<(Vec<u8>, i64, String, String)> = sqlx::query_as(
         "SELECT d.commit, d.units, d.tx, a.recipient FROM route_deposits d \
          JOIN route_addresses a ON a.asset = d.asset AND a.commit = d.commit \
@@ -157,7 +155,7 @@ pub async fn attestation(
     let cosigner = whose(&app, route, &deposit, recipient, &a, &key, &signature).await?;
     let cosigner =
         cosigner.ok_or_else(|| wrong_signature("Not a guardian's attestation of this deposit."))?;
-    sqlx::query(
+    let stored = sqlx::query(
         "INSERT INTO route_attestations (asset, id, cosigner, guardian_set, expiry, key, signature) \
          VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING",
     )
@@ -170,7 +168,47 @@ pub async fn attestation(
     .bind(signature)
     .execute(&app.db)
     .await?;
+    if stored.rows_affected() == 1 {
+        // Only those of one guardian set that end at the same time fit together.
+        let (own, other) = sqlx::query_as(
+            "SELECT coalesce(max(n) FILTER (WHERE cosigner = $3 AND guardian_set = $4 AND expiry = $5), 0), \
+             coalesce(max(n) FILTER (WHERE cosigner <> $3), 0) \
+             FROM (SELECT cosigner, guardian_set, expiry, count(*) AS n FROM route_attestations \
+             WHERE asset = $1 AND id = $2 GROUP BY cosigner, guardian_set, expiry) fitting",
+        )
+        .bind(route.asset())
+        .bind(id.as_slice())
+        .bind(cosigner)
+        .bind(i64::from(a.guardian_set))
+        .bind(expiry)
+        .fetch_one(&app.db)
+        .await?;
+        wake(&app, route, cosigner, own, other).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Has the route go on at once when it has all signatures that it waits for. `own` counts those of the group whose
+/// guardian has just signed, `other` those of the other group. Each that comes later wakes it once more, because two
+/// that come in at the same moment both count the other. Only the pass itself checks if they are enough.
+async fn wake(
+    app: &App,
+    route: &Route,
+    cosigner: bool,
+    own: i64,
+    other: i64,
+) -> Result<(), Problem> {
+    let g = &route.guardians;
+    let quorum = |n: usize| i64::try_from(n).map_err(Problem::internal);
+    let (operators, cosigners) = (quorum(g.operator_quorum)?, quorum(g.cosigner_quorum)?);
+    let enough = match cosigner {
+        true => own >= cosigners && other >= operators,
+        false => own >= operators && other >= cosigners,
+    };
+    if enough {
+        queue::wake(&app.db, &[format!("{ROUTE}{}", route.asset())]).await?;
+    }
+    Ok(())
 }
 
 /// Which group's guardian signed, if `signature` is the attestation of one for this deposit. Each group signs for
@@ -242,25 +280,41 @@ pub async fn signature(
     };
     let digest = route.courier.route().release(&release).digest();
     let g = &route.guardians;
-    let known = g
-        .operators
-        .iter()
-        .chain(&g.cosigners)
-        .any(|m| m.as_slice() == guardian);
-    if !known || signer(&digest, &signature).is_none_or(|who| who.as_slice() != guardian) {
+    let member = |group: &[[u8; 20]]| group.iter().any(|m| m.as_slice() == guardian);
+    let cosigner = member(&g.cosigners);
+    if !(cosigner || member(&g.operators))
+        || signer(&digest, &signature).is_none_or(|who| who.as_slice() != guardian)
+    {
         return Err(wrong_signature(
             "Not the signature of a vault's guardian over this release.",
         ));
     }
-    sqlx::query(
+    let stored = sqlx::query(
         "INSERT INTO route_signatures (asset, id, guardian, signature) VALUES ($1, $2, $3, $4) \
          ON CONFLICT DO NOTHING",
     )
     .bind(route.asset())
     .bind(id.as_slice())
-    .bind(guardian)
+    .bind(&guardian)
     .bind(signature.as_slice())
     .execute(&app.db)
     .await?;
+    if stored.rows_affected() == 1 {
+        let signed: (i64, i64) = sqlx::query_as(
+            "SELECT count(*) FILTER (WHERE guardian = ANY($3)), count(*) FILTER (WHERE guardian = ANY($4)) \
+             FROM route_signatures WHERE asset = $1 AND id = $2",
+        )
+        .bind(route.asset())
+        .bind(id.as_slice())
+        .bind(g.operators.iter().map(|m| m.to_vec()).collect::<Vec<_>>())
+        .bind(g.cosigners.iter().map(|m| m.to_vec()).collect::<Vec<_>>())
+        .fetch_one(&app.db)
+        .await?;
+        let (own, other) = match cosigner {
+            true => (signed.1, signed.0),
+            false => signed,
+        };
+        wake(&app, route, cosigner, own, other).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }

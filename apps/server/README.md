@@ -26,6 +26,12 @@ end has confirmed it.
   <img src="../../docs/diagrams/transfer-states.svg" alt="The states of a transfer, from waiting for a payment to completed, and the ones it can stop at.">
 </picture>
 
+## Sending to Stellar
+
+A transaction that was sent to Stellar is looked at every second, and once it is over the jobs that wait for it run at
+once. So does a route when the last signature of its guardians comes in. All calls come from one account, which gets one
+transaction into each ledger, about ten a minute.
+
 ## Reading Bitcoin
 
 Deposits, the reserve and the coins of payouts come from mined blocks, read one by one, so the number of requests

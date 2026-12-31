@@ -504,4 +504,6 @@ pub trait Chains: Gateways {
     async fn prepare(&self, call: &Call) -> Result<Option<Prepared>>;
     /// Looks the transaction up and sends the same bytes again while it can still land.
     async fn send(&self, tx: &Prepared) -> Result<Fate>;
+    /// Looks the transaction up without sending anything.
+    async fn look(&self, tx: &Prepared) -> Result<Fate>;
 }

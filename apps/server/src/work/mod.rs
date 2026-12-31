@@ -33,8 +33,13 @@ const IDLE: Duration = Duration::from_millis(500);
 /// For Bitcoin and Stellar. Each route adds one, so that a network that does not answer holds up nobody else.
 const LOOPS: usize = 3;
 
+/// How often the open transaction on Stellar is looked at, as long as there are answers. A ledger closes every 5
+/// seconds.
+const LOOK: Duration = Duration::from_secs(1);
+const LOOK_AFTER_ERROR: Duration = Duration::from_secs(10);
+
 /// The job of one route, one pass of it.
-const ROUTE: &str = "route:";
+pub(crate) const ROUTE: &str = "route:";
 const ROUTE_SECONDS: u64 = 5;
 
 pub async fn seed(app: &App) -> sqlx::Result<()> {
@@ -89,6 +94,8 @@ pub async fn run(app: &App, kind: &str) -> anyhow::Result<()> {
             .await
             .map(|_| ()),
         "relocate" => deposits::relocate(app).await,
+        // Not a row in `jobs`, which would be two writes a second for nothing. `serve` calls it.
+        "sent" => submit::follow(app).await,
         other => match other
             .strip_prefix(ROUTE)
             .and_then(|asset| routes::find(app.chains.routes(), asset))
@@ -120,7 +127,26 @@ pub async fn serve(app: App, stop: watch::Receiver<bool>) {
             })
         })
         .collect();
-    for l in loops {
+    let sent = tokio::spawn({
+        let mut stop = stop.clone();
+        async move {
+            while !*stop.borrow() {
+                let looked = run(&app, "sent").await;
+                let pause = looked.map_or_else(
+                    |error| {
+                        tracing::warn!(job = "sent", error = format!("{error:#}"), "job failed");
+                        LOOK_AFTER_ERROR
+                    },
+                    |()| LOOK,
+                );
+                tokio::select! {
+                    () = tokio::time::sleep(pause) => {}
+                    _ = stop.changed() => {}
+                }
+            }
+        }
+    });
+    for l in loops.into_iter().chain([sent]) {
         let _ = l.await;
     }
 }

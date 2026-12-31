@@ -6,7 +6,7 @@
 mod codec;
 mod rpc;
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, PoisonError};
 
 use async_trait::async_trait;
 use bitcoin::secp256k1::SecretKey;
@@ -50,7 +50,8 @@ pub struct Ethereum {
     route: Route,
     start: u64,
     key: Option<SecretKey>,
-    guardians: OnceLock<Guardians>,
+    /// The last answer of a node about them.
+    guardians: Mutex<Option<Guardians>>,
 }
 
 impl Ethereum {
@@ -64,12 +65,17 @@ impl Ethereum {
             route,
             start,
             key,
-            guardians: OnceLock::new(),
+            guardians: Mutex::new(None),
         })
     }
 
     fn vault(&self) -> String {
         hex_of(&self.route.vault[12..])
+    }
+
+    fn kept(&self) -> Option<Guardians> {
+        let kept = self.guardians.lock();
+        kept.unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// Number and time of the block that `tag` names.
@@ -182,7 +188,11 @@ impl Ethereum {
             } => {
                 let digest = self.route.release(release).digest();
                 let args = codec::release_args(
-                    &self.guardians().await?,
+                    &match self.kept() {
+                        // Nodes forget old logs, so it is not asked again.
+                        Some(guardians) => guardians,
+                        None => self.guardians().await?,
+                    },
                     &release.id,
                     &release.recipient,
                     release.units,
@@ -278,16 +288,15 @@ impl Vault for Ethereum {
     }
 
     async fn guardians(&self) -> Result<Guardians> {
-        if let Some(guardians) = self.guardians.get() {
-            return Ok(guardians.clone());
-        }
         let made_at = self.view(codec::call("madeAt()", &[]), "latest").await?;
         let (_, low) = made_at.split_at(24);
         let made_at = u64::from_be_bytes(low.try_into().map_err(|_| odd("madeAt"))?);
         let logs = self.logs(made_at, made_at, GUARDIANS).await?;
         let data = rpc::bytes(&logs.first().ok_or_else(|| odd("guardians"))?["data"])?;
         let guardians = codec::decode_guardians(&data).ok_or_else(|| odd("guardians"))?;
-        Ok(self.guardians.get_or_init(|| guardians).clone())
+        let kept = self.guardians.lock();
+        *kept.unwrap_or_else(PoisonError::into_inner) = Some(guardians.clone());
+        Ok(guardians)
     }
 
     async fn deposit(&self, id: &Word, tx: &str) -> Result<Option<Deposit>> {

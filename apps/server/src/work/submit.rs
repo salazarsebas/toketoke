@@ -1,5 +1,6 @@
 //! Sign, store, send. A second transaction is built only when the first one is provably over.
 
+use super::{ROUTE, queue};
 use crate::App;
 use crate::chain::{Call, Fate, Prepared};
 
@@ -24,26 +25,42 @@ struct Row {
     valid_until: i64,
 }
 
-pub async fn call(app: &App, purpose: &str, call: &Call) -> anyhow::Result<Submitted> {
-    let account = app.chains.relayer();
-    let open: Option<Row> = sqlx::query_as(
+async fn open(app: &App, account: &str) -> sqlx::Result<Option<Row>> {
+    sqlx::query_as(
         "SELECT tx_hash, purpose, envelope, built_at, valid_until FROM chain_txs WHERE account = $1 AND state = 'open'",
     )
-    .bind(&account)
+    .bind(account)
     .fetch_optional(&app.db)
-    .await?;
-    if let Some(row) = open {
-        let prepared = Prepared {
-            hash: crate::model::bytes32(&row.tx_hash),
-            envelope: row.envelope,
-            built_at: u64::try_from(row.built_at)?,
-            valid_until: u64::try_from(row.valid_until)?,
-        };
+    .await
+}
+
+impl Row {
+    fn prepared(self) -> anyhow::Result<Prepared> {
+        Ok(Prepared {
+            hash: crate::model::bytes32(&self.tx_hash),
+            envelope: self.envelope,
+            built_at: u64::try_from(self.built_at)?,
+            valid_until: u64::try_from(self.valid_until)?,
+        })
+    }
+}
+
+pub async fn call(app: &App, purpose: &str, call: &Call) -> anyhow::Result<Submitted> {
+    let account = app.chains.relayer();
+    if let Some(row) = open(app, &account).await? {
+        let ours = row.purpose == purpose;
+        let prepared = row.prepared()?;
         let done = settle(app, &prepared).await?;
-        return Ok(match done {
-            Fate::Applied if row.purpose == purpose => Submitted::Applied(prepared.hash),
-            _ => Submitted::Pending,
-        });
+        if ours {
+            return Ok(match done {
+                Fate::Applied => Submitted::Applied(prepared.hash),
+                _ => Submitted::Pending,
+            });
+        }
+        // The account is free as soon as the other one is over.
+        if done == Fate::Open {
+            return Ok(Submitted::Pending);
+        }
     }
     let failed: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM chain_txs WHERE purpose = $1 AND state IN ('failed','dead') \
@@ -103,18 +120,49 @@ fn signers(call: &Call) -> Option<Vec<Vec<u8>>> {
 
 async fn settle(app: &App, tx: &Prepared) -> anyhow::Result<Fate> {
     let fate = app.chains.send(tx).await?;
+    record(app, tx, fate).await?;
+    Ok(fate)
+}
+
+/// Looks at the open transaction of the relayer, without sending it.
+pub async fn follow(app: &App) -> anyhow::Result<()> {
+    if let Some(row) = open(app, &app.chains.relayer()).await? {
+        let prepared = row.prepared()?;
+        let fate = app.chains.look(&prepared).await?;
+        record(app, &prepared, fate).await?;
+    }
+    Ok(())
+}
+
+/// Writes down that a transaction is over, if it is, and wakes the jobs that may wait for it or for the account. Only
+/// those, because every pass costs requests to public nodes.
+async fn record(app: &App, tx: &Prepared, fate: Fate) -> sqlx::Result<()> {
     let state = match fate {
         Fate::Applied => "applied",
         Fate::Failed => "failed",
         Fate::Dead => "dead",
-        Fate::Open => return Ok(fate),
+        Fate::Open => return Ok(()),
     };
     sqlx::query("UPDATE chain_txs SET state = $2 WHERE tx_hash = $1 AND state = 'open'")
         .bind(tx.hash.as_slice())
         .bind(state)
         .execute(&app.db)
         .await?;
-    Ok(fate)
+    let assets: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT asset FROM transfers WHERE status IN ('authorizing','settling')",
+    )
+    .fetch_all(&app.db)
+    .await?;
+    let kinds: Vec<String> = assets
+        .iter()
+        .flat_map(|asset| match asset.as_str() {
+            "btc" => ["credit", "withdrawals", "payouts"]
+                .map(String::from)
+                .to_vec(),
+            other => vec![format!("{ROUTE}{other}")],
+        })
+        .collect();
+    queue::wake(&app.db, &kinds).await
 }
 
 /// The transaction that carried out `purpose`, if one of ours did.

@@ -126,3 +126,31 @@ async fn a_lost_connection_says_why_but_not_where() {
     assert!(text.contains("connection refused"), "{text}");
     assert!(!text.contains("a-key-of-the-provider"), "{text}");
 }
+
+/// A node can answer wrongly once. What it said then must not be held against the vault for ever.
+#[tokio::test]
+async fn the_guardians_of_a_vault_are_asked_for_again() {
+    // Where each list starts, its quorum, and two empty lists.
+    let answer = |quorum: u64| -> [(&'static str, &'static str); 2] {
+        let words = [128, quorum, 160, quorum, 0, 0];
+        let data: String = words.iter().map(|w| format!("{w:064x}")).collect();
+        let reply = |result: String| -> &'static str {
+            format!(r#"{{"jsonrpc":"2.0","id":0,"result":{result}}}"#).leak()
+        };
+        [
+            ("200 OK", reply(format!(r#""0x{:064x}""#, 5))),
+            ("200 OK", reply(format!(r#"[{{"data":"0x{data}"}}]"#))),
+        ]
+    };
+    let (url, _served) = server([answer(1), answer(2)].concat());
+    let route = Route {
+        stellar: [1; 32],
+        gateway: [2; 32],
+        network: [3; 32],
+        vault: [4; 32],
+        coin: Vec::new(),
+    };
+    let ethereum = open(Kind::Ethereum, &url, route, 1, None).unwrap();
+    assert_eq!(ethereum.guardians().await.unwrap().operator_quorum, 1);
+    assert_eq!(ethereum.guardians().await.unwrap().operator_quorum, 2);
+}

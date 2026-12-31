@@ -736,19 +736,18 @@ pub async fn credit(app: &App) -> anyhow::Result<()> {
             .await?;
         let deposit = row.deposit()?;
         let purpose = credit_purpose(&deposit.txid, deposit.vout);
-        match app
-            .chains
-            .deposit_state(&deposit.txid, deposit.vout)
-            .await?
-        {
+        // Ours, if it is applied, needs no answer from a server that may not have seen it yet.
+        let ours = submit::applied(app, &purpose).await?;
+        let state = match ours {
+            Some(_) => DepositState::Credited,
+            None => {
+                let state = app.chains.deposit_state(&deposit.txid, deposit.vout);
+                state.await?
+            }
+        };
+        match state {
             DepositState::Credited => {
-                credited(
-                    app,
-                    &row.txid,
-                    row.vout,
-                    submit::applied(app, &purpose).await?,
-                )
-                .await?;
+                credited(app, &row.txid, row.vout, ours).await?;
                 continue;
             }
             DepositState::Refused => {

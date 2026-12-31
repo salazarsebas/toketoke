@@ -180,6 +180,11 @@ impl Network {
 
     /// One guardian's attestation of the deposit a `credits` entry names, as the program of a guardian makes it.
     pub async fn attestation(&self, work: &Value, group: usize, n: u8) -> Value {
+        self.attestation_until(work, group, n, crate::common::expiry(2))
+            .await
+    }
+
+    pub async fn attestation_until(&self, work: &Value, group: usize, n: u8, expiry: i64) -> Value {
         let id: [u8; 32] = hex::decode(work["id"].as_str().expect("an id"))
             .expect("hex")
             .try_into()
@@ -201,7 +206,6 @@ impl Network {
             .expect("an address")
             .to_xdr(Limits::none())
             .expect("xdr");
-        let expiry = time::OffsetDateTime::now_utc().unix_timestamp() + 40_000;
         let expiry = u64::try_from(expiry).expect("a time");
         let digest = self
             .vault
