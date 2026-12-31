@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { ripemd160 } from "@noble/hashes/legacy.js";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { bech32 } from "@scure/base";
 import { Keypair } from "@stellar/stellar-sdk";
 
@@ -27,8 +28,10 @@ export interface Identity {
   role: Role;
   /** Hex secp256k1 key. */
   bitcoin_key: string;
-  /** Hex ed25519 seed that signs attestations. Operators only. */
+  /** Hex ed25519 seed that signs attestations. Operators and co-signers. */
   attestation_key?: string;
+  /** Hex secp256k1 key that signs what vaults on other networks pay. */
+  message_key?: string;
 }
 
 /** A Stellar account. An identity's account is kept in `<name>.stellar.json`. */
@@ -64,6 +67,14 @@ export const scriptAddress = (prefix: string, program: Uint8Array): string =>
 export const walletAddress = (secret: string, prefix: string): string =>
   scriptAddress(prefix, ripemd160(sha256(bitcoinPublicKey(secret))));
 
+/** A guardian as the vaults know it: the last 20 bytes of the Keccak-256 of its key. */
+export const guardianName = (secret: string): Buffer =>
+  Buffer.from(
+    keccak_256(
+      secp256k1.getPublicKey(Buffer.from(secret, "hex"), false).subarray(1),
+    ).subarray(12),
+  );
+
 export const ed25519PublicKey = (seed: string): Buffer =>
   Buffer.from(
     Keypair.fromRawEd25519Seed(Buffer.from(seed, "hex")).rawPublicKey(),
@@ -71,9 +82,13 @@ export const ed25519PublicKey = (seed: string): Buffer =>
 
 function generate(role: Role): Identity {
   const identity = { role, bitcoin_key: bitcoinSecret() };
-  return role === "operator"
-    ? { ...identity, attestation_key: randomBytes(32).toString("hex") }
-    : identity;
+  return role === "recovery"
+    ? identity
+    : {
+        ...identity,
+        attestation_key: randomBytes(32).toString("hex"),
+        message_key: bitcoinSecret(),
+      };
 }
 
 export class Keys {
@@ -101,8 +116,24 @@ export class Keys {
     return Keypair.fromSecret(account.stellar_secret);
   }
 
+  /** A file from before keeps all it has and gets what is missing. */
   identity(name: string, role: Role): Identity {
-    return this.kept(name, () => generate(role));
+    const kept = this.kept(name, () => generate(role));
+    const complete = { ...generate(role), ...kept };
+    if (Object.keys(complete).length > Object.keys(kept).length) {
+      writePrivate(this.path(name), complete);
+    }
+    return complete;
+  }
+
+  /** The hex key of an account on another network: an ed25519 seed or a private key of either curve. */
+  account(name: string): string {
+    return this.kept(name, () => {
+      const key = randomBytes(32);
+      // Below the order of Starknet's curve, which is the smallest.
+      key[0]! &= 7;
+      return { key: key.toString("hex") };
+    }).key;
   }
 
   /** The hex secp256k1 key of a Bitcoin wallet that is not part of the vault. */

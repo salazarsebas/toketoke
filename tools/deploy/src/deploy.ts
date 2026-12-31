@@ -40,8 +40,9 @@ import {
   walletAddress,
   writePrivate,
 } from "./keys.ts";
+import { deployRoutes, type RouteRecord } from "./routes.ts";
 import type { Chain } from "./stellar.ts";
-import { type ContractName, CONTRACTS, type Wasm } from "./wasm.ts";
+import { type ContractName, CONTRACTS, type Files, type Wasm } from "./wasm.ts";
 
 export interface Options {
   environment: Environment;
@@ -49,7 +50,7 @@ export interface Options {
   /** Absent on a network without Horizon. */
   horizonUrl?: string;
   bitcoin: BitcoinSource[];
-  wasm: Record<ContractName, Wasm>;
+  wasm: Files;
   /** Where the public record goes. */
   output: string;
   /** Start a new deployment although one exists. */
@@ -60,7 +61,18 @@ interface State {
   nonce: string;
   checkpoint?: Checkpoint;
   transactions: Record<string, string>;
+  /** By asset. Kept, so that a later run without a network's node does not drop it from the record. */
+  routes?: Record<string, RouteRecord>;
 }
+
+/** Sends a transaction unless the chain shows that it is done. */
+export type Step = (
+  label: string,
+  done: () => Promise<boolean>,
+  operations: () => xdr.Operation | xdr.Operation[],
+  signers: Keypair[],
+  footprint?: xdr.LedgerKey[],
+) => Promise<void>;
 
 /** Enough for some tens of payouts at a few sats per byte. */
 const FEE_WALLET_SATS = 50_000;
@@ -68,10 +80,10 @@ const FEE_WALLET_SATS = 50_000;
 const LEDGERS_PER_DAY = 17_280;
 const TTL_DAYS = 30;
 
-const sha256 = (text: string) => Buffer.from(hash(Buffer.from(text)));
+export const sha256 = (text: string) => Buffer.from(hash(Buffer.from(text)));
 const address = (id: string) => new Address(id).toScVal();
 
-function expect(what: string, found: unknown, intended: unknown): void {
+export function expect(what: string, found: unknown, intended: unknown): void {
   const show = (v: unknown) =>
     JSON.stringify(v, (_, x: unknown) =>
       typeof x === "bigint" ? String(x) : x,
@@ -95,13 +107,7 @@ export async function deploy(options: Options) {
   const save = () => writePrivate(statePath, state);
   save();
 
-  const step = async (
-    label: string,
-    done: () => Promise<boolean>,
-    operations: () => xdr.Operation | xdr.Operation[],
-    signers: Keypair[],
-    footprint?: xdr.LedgerKey[],
-  ) => {
+  const step: Step = async (label, done, operations, signers, footprint) => {
     if (await done()) return;
     state.transactions[label] = await chain.send(
       label,
@@ -271,75 +277,34 @@ export async function deploy(options: Options) {
   ) as Record<ContractName, xdr.ScVal[]>;
 
   for (const name of CONTRACTS) {
-    const { code, hash: wasmHash } = wasm[name];
-    const running = await chain.contractCode(id[name]);
-    if (running !== undefined && running !== wasmHash.toString("hex")) {
-      throw new Error(
-        `${name} at ${id[name]} runs other code. Use --fresh for a new deployment`,
-      );
-    }
-    await step(
-      `upload ${name}`,
-      () => chain.hasCode(wasmHash),
-      () => Operation.uploadContractWasm({ wasm: code }),
-      [deployer],
-    );
-    await step(
-      `create ${name}`,
-      () => Promise.resolve(running !== undefined),
-      () =>
-        chain.createContract(
-          deployer.publicKey(),
-          wasmHash,
-          salt(name),
-          args[name],
-        ),
-      [deployer],
-    );
+    await create(chain, step, deployer, name, wasm[name], id[name], {
+      salt: salt(name),
+      args: args[name],
+    });
   }
 
-  // Hand over the asset, then close the issuing account for good.
-  const admin = async () =>
-    scValToNative(await chain.read(token, "admin")) as string;
-  await step(
-    "make the issuer contract admin of the asset",
-    async () => (await admin()) === id.issuer,
-    () =>
-      Operation.invokeContractFunction({
-        contract: token,
-        function: "set_admin",
-        args: [address(id.issuer)],
-      }),
-    [issuing],
-  );
-  const locked = async () =>
-    (await chain.account(issuing.publicKey()))!.thresholds.toXdr()[0] === 0;
-  if (!(await locked())) await expectNoSupply(options.horizonUrl, asset);
-  await step(
-    "lock the issuing account",
-    locked,
-    () => Operation.setOptions({ masterWeight: 0 }),
-    [issuing],
-  );
+  await handOver(options, step, {
+    asset,
+    issuing,
+    issuer: id.issuer,
+    label: "",
+  });
 
   for (const name of CONTRACTS) {
-    await step(
-      `extend ${name}`,
-      () => Promise.resolve(state.transactions[`extend ${name}`] !== undefined),
-      () =>
-        Operation.extendFootprintTtl({ extendTo: TTL_DAYS * LEDGERS_PER_DAY }),
-      [deployer],
-      chain.codeAndInstance(id[name], wasm[name].hash),
+    await extend(
+      chain,
+      step,
+      deployer,
+      name,
+      id[name],
+      wasm[name].hash,
+      state.transactions,
     );
   }
 
   // Read everything back and compare it with what was intended.
-  const same = async (name: ContractName, variant: string, argument: number) =>
-    expect(
-      `${name} ${variant}`,
-      (await chain.stored(id[name], variant)).toXdr("base64"),
-      args[name][argument]!.toXdr("base64"),
-    );
+  const same = (name: ContractName, variant: string, argument: number) =>
+    stored(chain, id[name], name, variant, args[name][argument]!);
   await same("guardian_registry", "Config", 0);
   await same("bitcoin_client", "Params", 0);
   await same("issuer", "Rules", 0);
@@ -386,13 +351,6 @@ export async function deploy(options: Options) {
     await options.bitcoin[0]!.blockHash(checkpoint.height),
     checkpoint.hash,
   );
-  expect("the administrator of the asset", await admin(), id.issuer);
-  expect("the issuing account is locked", await locked(), true);
-  expect(
-    "the signers of the issuing account",
-    (await chain.account(issuing.publicKey()))!.signers.length,
-    0,
-  );
   for (const [name, { key, members, threshold }] of Object.entries(councils)) {
     const account = (await chain.account(key.publicKey()))!;
     expect(
@@ -411,6 +369,22 @@ export async function deploy(options: Options) {
       members.map((m) => `${publicKey(m)}:1`).sort(),
     );
   }
+  const routes = await deployRoutes({
+    ...options,
+    transactions: state.transactions,
+    keys,
+    nonce: state.nonce,
+    records: (state.routes ??= {}),
+    save,
+    step,
+    deployer,
+    treasury,
+    council: councils.council.key.publicKey(),
+    cosignerCouncil: councils.cosigner_council.key.publicKey(),
+    operators,
+    cosigners,
+    operatorsRegistry: id.guardian_registry,
+  });
   console.log("everything on chain is as intended");
 
   const record = {
@@ -421,7 +395,9 @@ export async function deploy(options: Options) {
     },
     contracts: id,
     wasm: Object.fromEntries(
-      CONTRACTS.map((n) => [n, wasm[n].hash.toString("hex")]),
+      [...CONTRACTS, ...(routes.length ? ["gateway" as const] : [])].map(
+        (n) => [n, wasm[n].hash.toString("hex")],
+      ),
     ),
     asset: { code: ASSET_CODE, issuer: issuing.publicKey(), contract: token },
     accounts: {
@@ -463,7 +439,8 @@ export async function deploy(options: Options) {
         name: `${role}-${i + 1}`,
         role,
         account: publicKey(member),
-        ...(member.attestation_key
+        // The server matches it with the operators' registry, so co-signers list none.
+        ...(role === "operator" && member.attestation_key
           ? {
               attestation_key: ed25519PublicKey(
                 member.attestation_key,
@@ -495,6 +472,7 @@ export async function deploy(options: Options) {
         sources: options.bitcoin.map((s) => s.name),
       },
     },
+    ...(routes.length ? { routes } : {}),
     transactions: state.transactions,
   };
   mkdirSync(dirname(options.output), { recursive: true });
@@ -517,6 +495,114 @@ export async function deploy(options: Options) {
     );
   }
   return record;
+}
+
+/** Uploads the code and makes the contract, at an address that `salt` fixed before. */
+export async function create(
+  chain: Chain,
+  step: Step,
+  deployer: Keypair,
+  label: string,
+  { code, hash: wasmHash }: Wasm,
+  id: string,
+  { salt, args }: { salt: Buffer; args: xdr.ScVal[] },
+): Promise<void> {
+  const running = await chain.contractCode(id);
+  if (running !== undefined && running !== wasmHash.toString("hex")) {
+    throw new Error(
+      `${label} at ${id} runs other code. Use --fresh for a new deployment`,
+    );
+  }
+  await step(
+    `upload ${label}`,
+    () => chain.hasCode(wasmHash),
+    () => Operation.uploadContractWasm({ wasm: code }),
+    [deployer],
+  );
+  await step(
+    `create ${label}`,
+    () => Promise.resolve(running !== undefined),
+    () => chain.createContract(deployer.publicKey(), wasmHash, salt, args),
+    [deployer],
+  );
+}
+
+/** Makes the issuer contract the admin of the asset, then closes the issuing account for good. */
+export async function handOver(
+  { chain, horizonUrl }: Pick<Options, "chain" | "horizonUrl">,
+  step: Step,
+  {
+    asset,
+    issuing,
+    issuer,
+    label,
+  }: { asset: Asset; issuing: Keypair; issuer: string; label: string },
+): Promise<void> {
+  const token = asset.contractId(chain.network.passphrase);
+  const admin = async () =>
+    scValToNative(await chain.read(token, "admin")) as string;
+  await step(
+    `${label}make the issuer contract admin of the asset`,
+    async () => (await admin()) === issuer,
+    () =>
+      Operation.invokeContractFunction({
+        contract: token,
+        function: "set_admin",
+        args: [address(issuer)],
+      }),
+    [issuing],
+  );
+  const account = async () => (await chain.account(issuing.publicKey()))!;
+  const locked = async () => (await account()).thresholds.toXdr()[0] === 0;
+  if (!(await locked())) await expectNoSupply(horizonUrl, asset);
+  await step(
+    `${label}lock the issuing account`,
+    locked,
+    () => Operation.setOptions({ masterWeight: 0 }),
+    [issuing],
+  );
+  expect("the administrator of the asset", await admin(), issuer);
+  expect("the issuing account is locked", await locked(), true);
+  expect(
+    "the signers of the issuing account",
+    (await account()).signers.length,
+    0,
+  );
+}
+
+export async function extend(
+  chain: Chain,
+  step: Step,
+  deployer: Keypair,
+  label: string,
+  id: string,
+  wasmHash: Buffer,
+  /** Of the state file: nothing on chain says when this was last done. */
+  transactions: Record<string, string>,
+): Promise<void> {
+  await step(
+    `extend ${label}`,
+    () => Promise.resolve(transactions[`extend ${label}`] !== undefined),
+    () =>
+      Operation.extendFootprintTtl({ extendTo: TTL_DAYS * LEDGERS_PER_DAY }),
+    [deployer],
+    chain.codeAndInstance(id, wasmHash),
+  );
+}
+
+/** Compares what a contract keeps in its instance with the argument it was made with. */
+export async function stored(
+  chain: Chain,
+  id: string,
+  label: string,
+  variant: string,
+  argument: xdr.ScVal,
+): Promise<void> {
+  expect(
+    `${label} ${variant}`,
+    (await chain.stored(id, variant)).toXdr("base64"),
+    argument.toXdr("base64"),
+  );
 }
 
 const signerBytes = (key: xdr.SignerKey): Buffer => {
