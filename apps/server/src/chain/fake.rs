@@ -13,7 +13,7 @@ use super::{
     Txid, Wallet, Withdrawal,
 };
 use super::{Burned, GatewayEvent, Gateways, GuardianSet, Issuer, Stops};
-use crate::routes::Route;
+use crate::routes::{Current, Route};
 
 #[derive(Default)]
 pub struct Order {
@@ -416,9 +416,9 @@ impl Gateways for Fake {
         Ok(self.step().route_stops)
     }
 
-    async fn current_set(&self, _: &str) -> Result<u32> {
-        drop(self.step());
-        Ok(1)
+    async fn current_set(&self, registry: &str) -> Result<Current> {
+        let threshold = self.guardian_set(registry, 1).await?.threshold;
+        Ok(Current { set: 1, threshold })
     }
 
     async fn guardian_set(&self, registry: &str, version: u32) -> Result<GuardianSet> {

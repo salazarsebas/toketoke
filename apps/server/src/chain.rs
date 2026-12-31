@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use crate::routes::Route;
+use crate::routes::{Current, Route};
 
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
@@ -383,7 +383,8 @@ pub trait Gateways: Send + Sync {
     async fn gateway_credited(&self, gateway: &str, id: &[u8; 32]) -> Result<bool>;
     async fn gateway_withdrawal(&self, gateway: &str, id: &[u8; 32]) -> Result<Option<Burned>>;
     async fn gateway_stops(&self, gateway: &str) -> Result<Stops>;
-    async fn current_set(&self, registry: &str) -> Result<u32>;
+    /// A rotation shows up within a minute.
+    async fn current_set(&self, registry: &str) -> Result<Current>;
     /// Refused if the registry has no such version.
     async fn guardian_set(&self, registry: &str, version: u32) -> Result<GuardianSet>;
     async fn issuer(&self, issuer: &str) -> Result<Issuer>;

@@ -1,19 +1,54 @@
 //! The contracts on Stellar of the routes: one gateway, two registries and an issuer each.
 
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use stellar_xdr::ScVal;
 use toketoke_chains::bridge;
 use toketoke_chains::gateway::{self, Gateway};
 use toketoke_chains::stellar::{Http, rpc};
+use tokio::sync::Mutex;
 
 use super::{EVENTS_PER_PAGE, Live, entry, from_read, refused, unreachable};
 use crate::chain::{
     AccountState, Attestation, Burned, Call, GatewayEvent, Gateways, GuardianSet, Issuer, Result,
     Stops,
 };
-use crate::routes::Route;
+use crate::routes::{Current, Route};
+
+/// A set of guardians lasts for months, and every pass of every route wants to know it.
+const SETS: Duration = Duration::from_secs(60);
+
+/// What contracts said that seldom or never changes, by contract.
+pub(super) struct Remembered<T>(Mutex<HashMap<String, (Instant, T)>>);
+
+impl<T> Default for Remembered<T> {
+    fn default() -> Self {
+        Remembered(Mutex::default())
+    }
+}
+
+impl<T: Copy> Remembered<T> {
+    /// What the contract said at most `age` ago, or what it says now.
+    async fn or(
+        &self,
+        contract: &str,
+        age: Duration,
+        ask: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        if let Some((at, said)) = self.0.lock().await.get(contract)
+            && at.elapsed() < age
+        {
+            return Ok(*said);
+        }
+        let said = ask.await?;
+        let now = (Instant::now(), said);
+        self.0.lock().await.insert(contract.to_owned(), now);
+        Ok(said)
+    }
+}
 
 fn attestation(a: &Attestation) -> Result<ScVal> {
     bridge::attestation(a.guardian_set, a.expiry, &a.signatures).map_err(refused)
@@ -127,8 +162,14 @@ impl Gateways for Live {
         })
     }
 
-    async fn current_set(&self, registry: &str) -> Result<u32> {
-        self.views().current_set(registry).await.map_err(from_read)
+    async fn current_set(&self, registry: &str) -> Result<Current> {
+        let ask = async {
+            let set = self.views().current_set(registry).await;
+            let set = set.map_err(from_read)?;
+            let threshold = self.guardian_set(registry, set).await?.threshold;
+            Ok(Current { set, threshold })
+        };
+        self.sets.or(registry, SETS, ask).await
     }
 
     async fn guardian_set(&self, registry: &str, version: u32) -> Result<GuardianSet> {
@@ -141,12 +182,10 @@ impl Gateways for Live {
     }
 
     async fn issuer(&self, issuer: &str) -> Result<Issuer> {
-        let views = self.views();
-        let (state, rules) = tokio::try_join!(
-            async { views.issuer_state(issuer).await.map_err(from_read) },
-            self.ask(issuer, "rules", vec![]),
-        )?;
-        let ceiling: i128 = entry(&rules, "ceiling")?;
+        let ask = async { entry(&self.ask(issuer, "rules", vec![]).await?, "ceiling") };
+        // Its rules are set when it is made, and nothing can change them.
+        let ceiling: i128 = self.ceilings.or(issuer, Duration::MAX, ask).await?;
+        let state = self.views().issuer_state(issuer).await.map_err(from_read)?;
         Ok(Issuer {
             issued: units(state.issued),
             available: units(state.available),
@@ -156,5 +195,34 @@ impl Gateways for Live {
 
     async fn holder(&self, address: &str, asset: &str) -> Result<AccountState> {
         self.holder_of(address, asset).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Duration, Remembered, unreachable};
+
+    #[tokio::test]
+    async fn a_contract_is_asked_again_only_when_its_answer_is_too_old() {
+        let sets = Remembered::default();
+        let failed = async { Err(unreachable("no answer")) };
+        assert!(sets.or("a", Duration::MAX, failed).await.is_err());
+        // A failure is not an answer.
+        assert_eq!(
+            sets.or("a", Duration::MAX, async { Ok(1) }).await.ok(),
+            Some(1)
+        );
+        assert_eq!(
+            sets.or("a", Duration::MAX, async { Ok(2) }).await.ok(),
+            Some(1)
+        );
+        assert_eq!(
+            sets.or("b", Duration::MAX, async { Ok(3) }).await.ok(),
+            Some(3)
+        );
+        assert_eq!(
+            sets.or("a", Duration::ZERO, async { Ok(4) }).await.ok(),
+            Some(4)
+        );
     }
 }
