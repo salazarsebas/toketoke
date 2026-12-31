@@ -64,18 +64,9 @@ impl Rpc {
 
     async fn post(&self, body: &Value) -> Result<Value> {
         let lost = |e| Error::Unreachable(crate::reason(e));
-        let mut tries = 0;
-        let response = loop {
-            let request = self.client.post(&self.url).json(body);
-            let response = request.send().await.map_err(lost)?;
-            if !patience::is_busy(&response) || tries == patience::RETRIES {
-                break response;
-            }
-            tokio::time::sleep(patience::wait(tries, Some(&response))).await;
-            tries += 1;
-        };
-        let response = response.error_for_status().map_err(lost)?;
-        response.json().await.map_err(lost)
+        let response = patience::send(|| self.client.post(&self.url).json(body)).await;
+        let response = response.and_then(reqwest::Response::error_for_status);
+        response.map_err(lost)?.json().await.map_err(lost)
     }
 }
 

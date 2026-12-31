@@ -69,6 +69,20 @@ The server turns a route on when the deployment file names it and both variables
 
 Each key is 32 bytes in hex. The account pays for `sweep` and `release`, and the deploy tool deploys the vault with it (`eth-relayer`, `sol-relayer`, `strk-relayer` among its keys). It has no rights on a vault, so another funded account can take its place: set the variable and restart the server. On Starknet an account is a contract. The deploy tool makes it once its address holds STRK, and a key whose account was never made pays for nothing.
 
+The node of `ETH_RPC_URL` has to keep the logs of the vault since it was made. At every start the server reads there who guards the vault, and it serves the route only once it could. Ten guardians that share one address send about 40 requests at the same moment for each transfer. Measured without a key on 31 December 2026:
+
+| Node | 40 requests at once | Logs of old blocks |
+| --- | --- | --- |
+| `https://rpc.sepolia.ethpandaops.io` | All answered | There, also 3,000,000 blocks back |
+| `https://ethereum-sepolia-rpc.publicnode.com` | All answered | Often missing from 40,000 blocks back. Good for guardians, who read none |
+| `https://sepolia.drpc.org` | All answered | At most 100 blocks in one request. Good for guardians |
+| `https://api.devnet.solana.com` | All answered | Not needed |
+| `https://rpc.magicblock.app/devnet` | All answered | Not needed |
+| `https://starknet-sepolia-rpc.publicnode.com` | All answered | There, also 3,000,000 blocks back |
+| `https://starknet-sepolia.drpc.org` | All answered | There, also 3,000,000 blocks back |
+
+Of other free nodes for Solana devnet, `tatum.io` stops at five requests a minute and `onfinality.io` answered 3 of 40. An operator who takes part for real belongs on a node of their own.
+
 To stop a direction of a route, a watcher calls `stop_credits` or `stop_withdrawals` on that gateway, as below for the bridge, with the gateway's id from `deployments/`. The council ends it with `resume_credits` or `resume_withdrawals`. A stop does not reach the vault.
 
 If a watcher key of a gateway leaks, the council signs `gateway.appoint` with the new list of watchers, the ones who stay included, as for the bridge below (`-- appoint --watchers '["G...", "G...", ...]'`, without `--relayer`).

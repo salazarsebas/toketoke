@@ -26,8 +26,8 @@ const WEI_PER_UNIT: u128 = 100_000_000_000;
 const LOG_SPAN: u64 = 1_000;
 /// Such requests in one pass over the deposits.
 const LOG_CALLS: u32 = 5;
-/// Balances in one batch.
-const BATCH: usize = 100;
+/// Balances in one batch. Public servers stop at 25, or count each one against their limit.
+const BATCH: usize = 20;
 /// What we pay the block's builder for each unit of gas, in wei.
 const TIP: u128 = 100_000_000;
 /// The most we pay for a unit of gas, in wei. While the network asks more, we wait.

@@ -11,6 +11,7 @@ use std::{
 use toketoke_chains::{
     btc::{Chain, Source},
     stellar::rpc::{Error, Http, Rpc},
+    vault::{Kind, Route, open, word},
 };
 
 /// Gives `answers` in this order, one per connection.
@@ -77,6 +78,38 @@ async fn a_busy_bitcoin_server_is_asked_again() {
     let found = Source::from_url(&url).block_hash(0).await.unwrap();
     assert_eq!(found.to_string(), hash);
     assert!(start.elapsed().as_millis() >= 1000);
+}
+
+#[tokio::test]
+async fn busy_servers_of_the_other_networks_are_asked_again() {
+    let route = Route {
+        stellar: [1; 32],
+        gateway: [2; 32],
+        network: [3; 32],
+        vault: [4; 32],
+        coin: Vec::new(),
+    };
+    let block = r#"{"jsonrpc":"2.0","id":1,"result":{"number":"0x7","timestamp":"0x9"}}"#;
+    let (url, served) = server(vec![BUSY, BUSY, ("200 OK", block)]);
+    let ethereum = open(Kind::Ethereum, &url, route.clone(), 1, None).unwrap();
+    assert_eq!(ethereum.tip().await.unwrap(), (7, 9));
+    assert_eq!(served.join().unwrap(), 3);
+
+    let genesis = r#"{"jsonrpc":"2.0","id":1,"result":"11111111111111111111111111111112"}"#;
+    let (url, served) = server(vec![BUSY, BUSY, ("200 OK", genesis)]);
+    let solana = open(Kind::Solana, &url, route.clone(), 1, None).unwrap();
+    assert_eq!(solana.network().await.unwrap(), word(1));
+    assert_eq!(served.join().unwrap(), 3);
+
+    let block = r#"{"jsonrpc":"2.0","id":1,"result":{"block_number":7,"timestamp":9}}"#;
+    let (url, served) = server(vec![BUSY, BUSY, ("200 OK", block)]);
+    let starknet = Route {
+        coin: vec![5; 32],
+        ..route
+    };
+    let starknet = open(Kind::Starknet, &url, starknet, 1, None).unwrap();
+    assert_eq!(starknet.tip().await.unwrap(), (7, 9));
+    assert_eq!(served.join().unwrap(), 3);
 }
 
 #[tokio::test]

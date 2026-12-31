@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::{Key, key32};
 use crate::{
-    reason,
+    patience, reason,
     vault::{Error, Result},
 };
 
@@ -40,7 +40,7 @@ impl Rpc {
     pub async fn call(&self, method: &str, params: Value) -> Result<Value> {
         let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
         let failed = |e| Error::Unreachable(reason(e));
-        let response = self.client.post(&self.url).json(&body).send().await;
+        let response = patience::send(|| self.client.post(&self.url).json(&body)).await;
         let response = response
             .and_then(reqwest::Response::error_for_status)
             .map_err(failed)?;
