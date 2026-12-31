@@ -7,6 +7,7 @@ use toketoke_chains::{
         Books, Bridge, CoinRecord, Config, GuardianSet, IssuerState, Order, Stops, Terms, Vault,
         Withdrawal,
     },
+    gateway::{self, Gateway},
     stellar::{Http, Rpc, read},
 };
 
@@ -104,5 +105,68 @@ impl Ledger for Live {
     }
     async fn terms(&self, outpoint: &[u8; 36]) -> Answer<Option<Terms>> {
         said(self.bridge().terms(outpoint).await)
+    }
+}
+
+/// One source of what a gateway and its registries say.
+pub trait Gate: Send + Sync {
+    /// Close time of the newest ledger, in unix seconds.
+    fn now(&self) -> impl Future<Output = Answer<u64>> + Send;
+    fn config(&self) -> impl Future<Output = Answer<gateway::Config>> + Send;
+    fn stops(&self) -> impl Future<Output = Answer<gateway::Stops>> + Send;
+    fn withdrawal(
+        &self,
+        id: &[u8; 32],
+    ) -> impl Future<Output = Answer<Option<gateway::Withdrawal>>> + Send;
+    fn credited(&self, id: &[u8; 32]) -> impl Future<Output = Answer<bool>> + Send;
+    fn issuer(&self, issuer: &str) -> impl Future<Output = Answer<IssuerState>> + Send;
+    fn current_set(&self, registry: &str) -> impl Future<Output = Answer<u32>> + Send;
+    fn guardian_set(
+        &self,
+        registry: &str,
+        version: u32,
+    ) -> impl Future<Output = Answer<GuardianSet>> + Send;
+}
+
+/// An RPC server of the Stellar network, asked about one gateway.
+pub struct LiveGate(Live);
+
+impl LiveGate {
+    pub fn new(url: &str, gateway: &str) -> Self {
+        LiveGate(Live::new(url, gateway))
+    }
+
+    fn gateway(&self) -> Gateway<'_, Http> {
+        Gateway {
+            rpc: &self.0.rpc,
+            contract: &self.0.bridge,
+        }
+    }
+}
+
+impl Gate for LiveGate {
+    async fn now(&self) -> Answer<u64> {
+        self.0.now().await
+    }
+    async fn config(&self) -> Answer<gateway::Config> {
+        said(self.gateway().config().await)
+    }
+    async fn stops(&self) -> Answer<gateway::Stops> {
+        said(self.gateway().stops().await)
+    }
+    async fn withdrawal(&self, id: &[u8; 32]) -> Answer<Option<gateway::Withdrawal>> {
+        said(self.gateway().withdrawal(id).await)
+    }
+    async fn credited(&self, id: &[u8; 32]) -> Answer<bool> {
+        said(self.gateway().credited(id).await)
+    }
+    async fn issuer(&self, issuer: &str) -> Answer<IssuerState> {
+        self.0.issuer(issuer).await
+    }
+    async fn current_set(&self, registry: &str) -> Answer<u32> {
+        self.0.current_set(registry).await
+    }
+    async fn guardian_set(&self, registry: &str, version: u32) -> Answer<GuardianSet> {
+        self.0.guardian_set(registry, version).await
     }
 }

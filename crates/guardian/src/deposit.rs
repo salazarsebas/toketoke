@@ -19,8 +19,8 @@ use toketoke_chains::{
 };
 
 use crate::{
-    Identity, Journal, Ledger, Policy, Refusal, clock, depth, journal::Attested, journal::Entry,
-    transaction, unreachable,
+    Identity, Journal, Ledger, Policy, Refusal, Role, clock, depth, journal::Attested,
+    journal::Entry, transaction, unreachable,
 };
 
 /// Attestations made in the same half day are identical, and last 12 to 24 hours.
@@ -61,7 +61,7 @@ pub struct Signature {
     pub signature: [u8; 64],
 }
 
-fn party(address: &str) -> Result<Party, Refusal> {
+pub(crate) fn party(address: &str) -> Result<Party, Refusal> {
     match scval::parse_address(address).map_err(|_| Refusal::WrongScript)? {
         ScAddress::Account(a) => {
             let toketoke_chains::stellar::xdr::PublicKey::PublicKeyTypeEd25519(k) = a.0;
@@ -289,9 +289,11 @@ pub fn sign(
     facts: &Facts,
     now: u64,
 ) -> Result<Signature, Refusal> {
+    // Co-signers have an attestation key too, and no Bitcoin deposit is theirs to attest.
     let key = identity
         .attestation
         .as_ref()
+        .filter(|_| identity.role == Role::Operator)
         .ok_or(Refusal::NotMyKey("operators"))?;
     let public = key.verifying_key().to_bytes();
     if !facts.guardian_keys.contains(&public)

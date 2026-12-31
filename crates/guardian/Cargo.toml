@@ -20,6 +20,7 @@ toketoke-bitcoin = { path = "../bitcoin", features = ["native"] }
 toketoke-chains = { path = "../chains" }
 
 [dev-dependencies]
+async-trait = "0.1"
 serde_json = "1"
 
 [lints]

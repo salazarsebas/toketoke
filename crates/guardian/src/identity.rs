@@ -25,17 +25,21 @@ impl Role {
 pub struct Identity {
     pub role: Role,
     pub bitcoin: SecretKey,
-    /// Operators only.
+    /// Every operator has one. A co-signer needs it for the vaults of other networks only, and the bridge for Bitcoin
+    /// never takes it.
     pub attestation: Option<SigningKey>,
+    /// Signs what vaults of other networks pay.
+    pub message: Option<SecretKey>,
 }
 
-/// `{ "role": "operator", "bitcoin_key": "<hex>", "attestation_key": "<hex>" }`
+/// `{ "role": "operator", "bitcoin_key": "<hex>", "attestation_key": "<hex>", "message_key": "<hex>" }`
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
     role: Role,
     bitcoin_key: String,
     attestation_key: Option<String>,
+    message_key: Option<String>,
 }
 
 fn key(hex_text: &str) -> Result<[u8; 32], String> {
@@ -56,12 +60,17 @@ impl Identity {
         if role == Role::Operator && attestation.is_none() {
             return Err("an operator needs an attestation_key".into());
         }
-        let attestation = attestation.filter(|_| role == Role::Operator);
         Ok(Identity {
             role,
             bitcoin,
             attestation,
+            message: None,
         })
+    }
+
+    pub fn with_message_key(mut self, key: [u8; 32]) -> Result<Self, String> {
+        self.message = Some(SecretKey::from_slice(&key).map_err(|e| e.to_string())?);
+        Ok(self)
     }
 
     /// Refuses a file that others on the machine can read.
@@ -77,7 +86,11 @@ impl Identity {
         let file: File = serde_json::from_slice(&fs::read(path).map_err(with_path)?)
             .map_err(|_| format!("{}: not an identity file", path.display()))?;
         let attestation = file.attestation_key.as_deref().map(key).transpose()?;
-        Identity::new(file.role, key(&file.bitcoin_key)?, attestation)
+        let identity = Identity::new(file.role, key(&file.bitcoin_key)?, attestation)?;
+        match file.message_key {
+            Some(message) => identity.with_message_key(key(&message)?),
+            None => Ok(identity),
+        }
     }
 
     /// The public key in the vault script.

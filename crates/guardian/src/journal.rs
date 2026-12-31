@@ -53,6 +53,15 @@ struct Signed {
     payment: Payment,
 }
 
+/// Tokens for a deposit of a vault, or a payout from one, as it must never change for one id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Transferred {
+    /// `G...` or `C...` for tokens, the address on the vault's network in hex for a payout.
+    pub recipient: String,
+    pub units: u64,
+    pub at: u64,
+}
+
 /// Transactions by txid, with the outpoints that each one spends.
 pub type Transactions = BTreeMap<String, BTreeSet<String>>;
 
@@ -62,6 +71,12 @@ struct Content {
     deposits: BTreeMap<String, Attested>,
     /// Every transaction that pays somebody, by txid.
     transactions: BTreeMap<String, Signed>,
+    /// By gateway and id of the deposit.
+    #[serde(default)]
+    credits: BTreeMap<String, Transferred>,
+    /// By gateway and id of the withdrawal.
+    #[serde(default)]
+    releases: BTreeMap<String, Transferred>,
 }
 
 pub struct Journal {
@@ -95,6 +110,7 @@ impl Journal {
         let Content {
             deposits,
             transactions,
+            ..
         } = &mut self.content;
         let mut signed = transactions.values().map(|t| &t.payment);
         // Once this key has signed a transaction that spends it, no tokens may be created for it.
@@ -119,6 +135,31 @@ impl Journal {
             deposits.insert(outpoint, new);
         }
         // Also for a known one: it may only be in memory, after a write that failed.
+        self.save().map_err(Entry::Io)
+    }
+
+    /// Records an attestation for a deposit of a vault before it is signed. `per_day` bounds what one gateway gets
+    /// within a day.
+    pub fn credit(
+        &mut self,
+        gateway: &str,
+        id: &str,
+        new: Transferred,
+        per_day: u64,
+    ) -> Result<(), Entry> {
+        record(&mut self.content.credits, gateway, id, new, per_day)?;
+        self.save().map_err(Entry::Io)
+    }
+
+    /// The same for a release, before the vault can be made to pay.
+    pub fn release(
+        &mut self,
+        gateway: &str,
+        id: &str,
+        new: Transferred,
+        per_day: u64,
+    ) -> Result<(), Entry> {
+        record(&mut self.content.releases, gateway, id, new, per_day)?;
         self.save().map_err(Entry::Io)
     }
 
@@ -200,4 +241,31 @@ impl Journal {
             None => Ok(()),
         }
     }
+}
+
+/// Adds what was not signed before. What was signed has to say the same, and counts once.
+fn record(
+    signed: &mut BTreeMap<String, Transferred>,
+    gateway: &str,
+    id: &str,
+    new: Transferred,
+    per_day: u64,
+) -> Result<(), Entry> {
+    let key = format!("{gateway}/{id}");
+    if let Some(old) = signed.get(&key) {
+        return match (&old.recipient, old.units) == (&new.recipient, new.units) {
+            true => Ok(()),
+            false => Err(Entry::Contradiction),
+        };
+    }
+    let since = new.at.saturating_sub(86_400);
+    let day = signed
+        .iter()
+        .filter(|(key, t)| key.starts_with(gateway) && t.at > since);
+    let day = day.fold(new.units, |sum, (_, t)| sum.saturating_add(t.units));
+    if day > per_day {
+        return Err(Entry::OverLimit);
+    }
+    signed.insert(key, new);
+    Ok(())
 }
