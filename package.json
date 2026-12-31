@@ -3,7 +3,12 @@
   "license": "Apache-2.0",
   "workspaces": [
     "apps/*",
-    "packages/*"
+    "packages/*",
+    "examples",
+    "tools/*"
   ],
+  "overrides": {
+    "axios": "1.22.0"
+  },
   "trustedDependencies": []
 }
