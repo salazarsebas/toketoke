@@ -1,0 +1,108 @@
+//! The worker. Every job is one pass that reads the chains and the database, works out what is missing and does
+//! it. A pass can be killed anywhere and run again, by this process or another.
+
+pub mod deposits;
+pub mod queue;
+pub mod scan;
+pub mod signed;
+pub mod state;
+pub mod submit;
+pub mod withdrawals;
+
+use std::time::Duration;
+
+use tokio::sync::watch;
+
+use crate::App;
+
+/// Kind and seconds between two runs.
+const PERIODIC: [(&str, u64); 8] = [
+    ("scan", 5),
+    ("snapshot", 10),
+    ("watch", 10),
+    ("events", 5),
+    ("credit", 5),
+    ("withdrawals", 10),
+    ("payouts", 10),
+    ("headers", 5),
+];
+const RELOCATE: (&str, u64) = ("relocate", 600);
+/// Longer than any pass should take. A dead worker's job comes back after it.
+const LEASE: Duration = Duration::from_secs(120);
+const IDLE: Duration = Duration::from_millis(500);
+const LOOPS: usize = 3;
+
+pub async fn seed(app: &App) -> sqlx::Result<()> {
+    for (kind, _) in PERIODIC.iter().chain([&RELOCATE]) {
+        sqlx::query(
+            "INSERT INTO jobs (kind, dedup_key) VALUES ($1, $1) ON CONFLICT (dedup_key) DO NOTHING",
+        )
+        .bind(*kind)
+        .execute(&app.db)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Runs one due job. False when none is due.
+pub async fn step(app: &App) -> sqlx::Result<bool> {
+    let Some(job) = queue::claim(&app.db, LEASE).await? else {
+        return Ok(false);
+    };
+    let result = run(app, &job.kind).await;
+    let every = PERIODIC
+        .iter()
+        .chain([&RELOCATE])
+        .find(|(k, _)| *k == job.kind);
+    let delay = Duration::from_secs(every.map_or(60, |(_, s)| *s));
+    let error = result.err().map(|e| format!("{e:#}"));
+    if let Some(error) = &error {
+        tracing::warn!(job = %job.kind, %error, "job failed");
+    }
+    queue::again(&app.db, &job, delay, error.as_deref()).await?;
+    Ok(true)
+}
+
+/// One pass of one kind.
+pub async fn run(app: &App, kind: &str) -> anyhow::Result<()> {
+    match kind {
+        "scan" => scan::scan(app).await,
+        "snapshot" => deposits::snapshot(app).await,
+        "watch" => deposits::watch(app).await,
+        "events" => withdrawals::events(app).await,
+        "credit" => deposits::credit(app).await,
+        "withdrawals" => withdrawals::approve(app).await,
+        "payouts" => withdrawals::payouts(app).await,
+        "headers" => submit::call(app, "headers", &crate::chain::Call::Headers)
+            .await
+            .map(|_| ()),
+        "relocate" => deposits::relocate(app).await,
+        other => anyhow::bail!("unknown job {other}"),
+    }
+}
+
+/// Runs until `stop` turns true. A pass that is running is finished first.
+pub async fn serve(app: App, stop: watch::Receiver<bool>) {
+    let loops: Vec<_> = (0..LOOPS)
+        .map(|_| {
+            let (app, mut stop) = (app.clone(), stop.clone());
+            tokio::spawn(async move {
+                while !*stop.borrow() {
+                    let worked = step(&app).await.unwrap_or_else(|error| {
+                        tracing::error!(%error, "the queue cannot be read");
+                        false
+                    });
+                    if !worked {
+                        tokio::select! {
+                            () = tokio::time::sleep(IDLE) => {}
+                            _ = stop.changed() => {}
+                        }
+                    }
+                }
+            })
+        })
+        .collect();
+    for l in loops {
+        let _ = l.await;
+    }
+}

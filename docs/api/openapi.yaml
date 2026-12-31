@@ -307,12 +307,12 @@ components:
         source_chain: { type: string }
         destination_chain: { type: string }
         status: { type: string, enum: [open, paused] }
-        reason: { type: ['string', 'null'], description: 'Why it is paused, for people to read. Null while it is open.' }
+        reason: { type: ['string', 'null'], description: 'Why it is paused, as in `DirectionState`. Null while it is open.' }
         minimum:
           $ref: '#/components/schemas/Amount'
           description: 'In source units. A deposit: smallest amount sent. A withdrawal: the smallest amount whose payout after the fee reaches 5,000 sats.'
         maximum: { $ref: '#/components/schemas/Amount', description: Largest single transfer, in source units. }
-        available: { $ref: '#/components/schemas/Amount', description: What the limits leave right now, in source units. }
+        available: { $ref: '#/components/schemas/Amount', description: 'What the limits leave right now, in source units. Zero while it is paused.' }
         fee: { $ref: '#/components/schemas/FeeSchedule' }
         source_confirmations: { type: integer, minimum: 1 }
         destination_confirmations: { type: integer, minimum: 1 }
@@ -665,8 +665,17 @@ components:
         since: { type: ['string', 'null'], format: date-time, description: Since when it is in this state. }
         stopped_by: { type: ['string', 'null'], description: Stellar address of the watcher. }
         until: { type: ['string', 'null'], format: date-time, description: When a stop ends on its own. Null for deposits, which the council resumes. }
-        reason: { type: ['string', 'null'], description: 'Why it is not open, for people to read. Null while it is open.' }
-        available: { $ref: '#/components/schemas/Amount', description: What can move now, in bitcoin units (8 decimals). }
+        reason:
+          type: ['string', 'null']
+          description: |
+            Null while it is open. An open list:
+
+            - `stopped`: a watcher stopped it
+            - `bridge_unread`: the bridge contract cannot be read
+            - `light_client_behind`: the light client on Stellar lags behind Bitcoin
+            - `fee_wallet_empty`: nothing to pay the Bitcoin miner of a payout with
+            - `fee_wallet_unread`: that wallet has not been read lately
+        available: { $ref: '#/components/schemas/Amount', description: 'What can move now, in bitcoin units (8 decimals). Zero unless it is open.' }
         maximum: { $ref: '#/components/schemas/Amount', description: Largest single transfer (8 decimals). }
         total_remaining:
           description: What the issuer may still ever create. Deposits only.

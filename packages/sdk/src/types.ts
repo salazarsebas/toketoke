@@ -199,7 +199,7 @@ export interface NetworkStatus {
     since: string | null;
     stopped_by: string | null;
     until: string | null;
-    /** Why it is not open, for people to read. */
+    /** Why it is not open, such as `stopped` or `fee_wallet_empty`. An open list. */
     reason: string | null;
     available: Amount;
     maximum: Amount;

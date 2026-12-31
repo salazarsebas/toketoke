@@ -1,0 +1,74 @@
+# Server
+
+The public API (`docs/api/openapi.yaml`), the guardian relay under `/relay/v1`, the worker that carries transfers
+from one chain to the other, and the files of the website, in one program.
+
+```sh
+cargo run -p toketoke-server
+```
+
+It needs PostgreSQL, Stellar RPC and either a signet Esplora or a Bitcoin node. It applies its migrations at start,
+answers `/healthz` while it runs and `/readyz` while the database answers, logs JSON to standard output and stops
+cleanly on SIGINT or SIGTERM. Several copies may run at once, and any of them may be killed at any moment.
+
+## Reading Bitcoin
+
+Deposits, the reserve and the coins of payouts come from mined blocks, read one by one, so the number of requests
+does not grow with the number of deposit addresses. An empty database starts at the light client's checkpoint from
+`DEPLOYMENT_FILE`, or about a week behind the tip without one. The mempool is only asked about addresses made in
+the last hours, a few per pass. A payout that waits more than three blocks gets a child that pays twice the rate.
+A block reward counts as arrived, and can be spent, after 100 confirmations.
+
+## Settings
+
+All of them are environment variables. `.env.example` lists the ones without a default.
+
+| Name | Default | Meaning |
+|---|---|---|
+| `DATABASE_URL` | required | PostgreSQL |
+| `BRIDGE_CONTRACT` | required | id of the bridge contract, the others are read from it |
+| `RELAYER_SECRET` | required, secret | Stellar seed that sends and pays for contract calls |
+| `FEE_WALLET_SECRET` | required, secret | hex key of the Bitcoin wallet that pays payout fees |
+| `STELLAR_RPC_URL` | `https://soroban-testnet.stellar.org` | |
+| `STELLAR_PASSPHRASE` | testnet | |
+| `BITCOIN_URL` | `https://mempool.space/signet/api` | Esplora, or a node as `http://user:password@host:port` |
+| `BITCOIN_NETWORK` | `signet` | `signet` or `regtest` |
+| `BITCOIN_FEE_RATE` | `2` | satoshis per virtual byte of a payout |
+| `BITCOIN_FEE_RATE_MAX` | `50` | the most a payout that waits is raised to |
+| `RELAY_CACHE_MS` | `3000` | how old the guardians' work list may be |
+| `DEPLOYMENT_FILE` | none | `deployments/<environment>.json`, names the guardians |
+| `ROLES` | `api,worker` | which of the two this copy does |
+| `PORT` | `8080` | |
+| `BIND` | `0.0.0.0:$PORT` | |
+| `DATABASE_CONNECTIONS` | `8` | |
+| `WEB_DIR` | none | folder of the built website |
+| `TRUST_PROXY` | `false` | take the caller's address from the last `X-Forwarded-For` entry |
+| `READS_PER_MINUTE` | `600` | per address |
+| `WRITES_PER_MINUTE` | `60` | per address, and also for looking up a transaction. The relay allows 600, and 60 wrong signatures |
+| `CONNECT_SOURCES` | none | more origins for `connect-src` of the content security policy |
+| `RUST_LOG` | `info` | |
+
+## Tests
+
+```sh
+TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres cargo test -p toketoke-server --all-features
+```
+
+Without `TEST_DATABASE_URL` the tests that need a database do nothing. They run against made up chains and check
+answers against the openapi file, kill the worker at every call to a chain, lose the answers of sent transactions
+and run two workers at once.
+
+## Load
+
+The three most used reads, 50 concurrent clients for 15 seconds each, release build against made up chains with
+200 stored transfers, server, PostgreSQL and k6 on one Apple M5 (10 cores). Errors: none.
+
+| Read | Requests per second | p50 | p95 | p99 | Memory | CPU of one core |
+|---|---|---|---|---|---|---|
+| `/v1/status` | 12,245 | 4.0 ms | 4.6 ms | 5.3 ms | 15 MB | 166% |
+| `/v1/transfers/{id}` | 14,160 | 3.4 ms | 4.2 ms | 5.7 ms | 16 MB | 155% |
+| `/v1/transfers?address=` | 6,094 | 8.1 ms | 9.2 ms | 10.4 ms | 19 MB | 179% |
+
+The limits on requests per address were off for this. With the real chains and nobody asking, the server takes 17 MB.
+
+A build with `--features fake` runs against the made up chains when `FAKE_CHAINS` is set.
