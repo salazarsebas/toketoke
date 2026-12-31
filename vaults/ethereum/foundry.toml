@@ -1,0 +1,19 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "out"
+libs = []
+solc_version = "0.8.33"
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 1000
+# The same source gives the same bytes wherever it is built, which artifact.json relies on.
+bytecode_hash = "none"
+cbor_metadata = false
+fs_permissions = [{ access = "read", path = "../../crates/chains/vectors/vault.json" }]
+
+[fmt]
+line_length = 120
+
+[lint]
+lint_on_build = false
