@@ -596,23 +596,22 @@ async fn a_claimed_job_belongs_to_one_worker_and_comes_back() {
         return;
     };
     work::seed(&t.app).await.expect("jobs");
+    let lease = std::time::Duration::from_secs(60);
+    let claim = || work::queue::claim(&t.app.db, lease);
     let mut taken = Vec::new();
-    while let Some(job) = work::queue::claim(&t.app.db, std::time::Duration::from_millis(300))
-        .await
-        .expect("claim")
-    {
+    while let Some(job) = claim().await.expect("claim") {
         taken.push(job);
     }
     assert_eq!(taken.len(), 9);
-    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-    let again = work::queue::claim(&t.app.db, std::time::Duration::from_secs(60))
+    // A minute without a word from one of the workers.
+    let stale = &taken[4];
+    sqlx::query("UPDATE jobs SET run_at = run_at - interval '60 seconds' WHERE id = $1")
+        .bind(stale.id)
+        .execute(&t.app.db)
         .await
-        .expect("claim");
-    let again = again.expect("the lease ran out");
-    let stale = taken
-        .iter()
-        .find(|j| j.id == again.id)
-        .expect("the same job");
+        .expect("time passes");
+    let again = claim().await.expect("claim").expect("the lease ran out");
+    assert_eq!(again.id, stale.id);
     assert!(
         !work::queue::finish(&t.app.db, stale).await.expect("finish"),
         "the late worker writes nothing"
