@@ -24,8 +24,9 @@ Limits to know:
 
 - A sweep writes one event per deposit. An amount of thousands of times `maximum` at one address would take more gas
   than a block has, and could not be swept.
-- A recipient that refuses Ether, or needs more than about 200,000 gas to take it, is not paid by our server, and its
-  tokens on Stellar are already gone. The signatures stay valid, so it can still be paid once it accepts.
+- A recipient that refuses Ether, or needs more than about 200,000 gas to take it, cannot be paid. Our API asks the
+  chain and refuses such an address before anything is burned. Somebody who calls the gateway without it can still
+  name one, and then the tokens are gone. The signatures stay valid, so it can be paid once it accepts.
 - Deposit addresses rely on `SELFDESTRUCT` in the transaction that creates the contract. The opcode is deprecated
   (EIP-6049). If an upgrade of Ethereum took it away, coins could no longer be moved from a deposit address, so another
   vault would have to be in use before that.
