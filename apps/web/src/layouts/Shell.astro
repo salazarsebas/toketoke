@@ -53,7 +53,7 @@ const structured = data ?? { "@type": "WebPage", name: title, description: desc,
 <div class="bg" aria-hidden="true"><div class="grid"></div><i></i><i></i><i></i><i></i></div>
 <header>
   <p class="quiet-line">Test networks<span class="more">. These coins have no value.</span></p>
-  {LAB && <p class="quiet-line lab-line">Local lab: Bitcoin is a chain on this machine.</p>}
+  {LAB && <p class="quiet-line lab-line">Local lab: all networks but Stellar run on this machine.</p>}
   <div class="wide top-bar">
     <a class="wm" href="/" aria-label="toketoke, home"><svg viewBox={`0 0 ${2 * halfW} ${logo.box}`} fill="currentColor" aria-hidden="true"><path transform={`translate(0 ${logo.top})`} d={logo.toke}/><path class="second" transform={`translate(${logo.width + 2 * logo.seam} ${logo.top})`} d={logo.toke}/></svg></a>
     <nav aria-label="Main">{nav.map(([h, t]) => <a href={h} aria-current={h === here ? "page" : undefined}>{t}</a>)}</nav>

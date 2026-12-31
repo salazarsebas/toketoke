@@ -35,7 +35,7 @@ use crate::chain::{
     DepositScript, DepositState, Event, Fate, Member, OrderState, Output, Prepared, Result, Stage,
     Stop, Terms, Tip, Txid, Wallet, Withdrawal,
 };
-use crate::routes::{Deployment, Route};
+use crate::routes::{Current, Deployment, Route};
 
 mod gateway;
 
@@ -71,6 +71,8 @@ pub struct Live {
     fee_rate_max: u64,
     start: Option<u64>,
     cache: Mutex<Option<(Instant, Bridge, Config)>>,
+    sets: gateway::Remembered<Current>,
+    ceilings: gateway::Remembered<i128>,
     /// A node indexes one new address at a time and refuses the second one meanwhile.
     indexing: Mutex<()>,
     routes: Vec<Arc<Route>>,
@@ -281,6 +283,8 @@ impl Live {
             fee_rate_max: s.fee_rate_max,
             start: s.start,
             cache: Mutex::new(None),
+            sets: gateway::Remembered::default(),
+            ceilings: gateway::Remembered::default(),
             indexing: Mutex::new(()),
         })
     }

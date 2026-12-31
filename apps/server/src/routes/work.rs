@@ -5,7 +5,7 @@ use sqlx::PgConnection;
 use toketoke_chains::vault::{Call, Deposit, Release, Signature};
 use uuid::Uuid;
 
-use super::{Current, Route, Snapshot, tx};
+use super::{Route, Snapshot, tx};
 use crate::App;
 use crate::chain::{self, Attestation, Burned, GatewayEvent, Issuer};
 use crate::model;
@@ -108,11 +108,6 @@ async fn snapshot(app: &App, route: &Route) -> anyhow::Result<()> {
         let account = route.courier.account();
         tracing::warn!(asset = route.asset(), %account, "our account needs funds");
     }
-    let current = async |registry: &str| {
-        let set = app.chains.current_set(registry).await?;
-        let threshold = app.chains.guardian_set(registry, set).await?.threshold;
-        Ok::<_, chain::ChainError>(Current { set, threshold })
-    };
     let (held, issuer, coming, leaving) = books(app, route).await?;
     let stops = app.chains.gateway_stops(&c.gateway).await?;
     let snapshot = Snapshot {
@@ -128,8 +123,8 @@ async fn snapshot(app: &App, route: &Route) -> anyhow::Result<()> {
         withdrawals_until: stops.withdrawals_until,
         funds,
         funds_needed,
-        operators: current(&c.operators).await?,
-        cosigners: current(&c.cosigners).await?,
+        operators: app.chains.current_set(&c.operators).await?,
+        cosigners: app.chains.current_set(&c.cosigners).await?,
     };
     sqlx::query(
         "INSERT INTO snapshots (name, value) VALUES ($1, $2) \

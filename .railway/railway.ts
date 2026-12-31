@@ -8,6 +8,26 @@ import { defineRailway, image, preserve, project, service, volume } from "railwa
 
 import deployment from "../deployments/testnet.json" with { type: "json" };
 
+/** An entry of `routes` in the deployment, as far as the settings need it. */
+interface Route {
+  symbol: keyof typeof NODES;
+  kind: string;
+  network: string;
+  vault: string;
+  coin: string;
+  start: number;
+  contracts: { gateway: string };
+}
+
+// For each network beside Bitcoin two servers, run by different people. The guardians compare them, and the server
+// uses the first. A vault is served as soon as the deployment names it.
+const NODES = {
+  ETH: ["https://ethereum-sepolia-rpc.publicnode.com", "https://sepolia.drpc.org"],
+  SOL: ["https://api.devnet.solana.com", "https://solana-devnet.gateway.tatum.io"],
+  STRK: ["https://starknet-sepolia-rpc.publicnode.com", "https://starknet-sepolia.drpc.org"],
+};
+const routes = (deployment as { routes?: Route[] }).routes ?? [];
+
 const MB = 1024 * 1024;
 const region = "us-east4-eqdc4a";
 const source = { repo: "salazarsebas/toketoke", branch: "main" };
@@ -64,6 +84,12 @@ export default defineRailway(() => {
       // Set once by infrastructure/railway.sh. They pay fees and can move nothing else.
       RELAYER_SECRET: preserve(),
       FEE_WALLET_SECRET: preserve(),
+      ...Object.fromEntries(
+        routes.flatMap(({ symbol }) => [
+          [`${symbol}_RPC_URL`, NODES[symbol][0]],
+          [`${symbol}_KEY`, preserve()],
+        ]),
+      ),
     },
     deploy: { limitOverride: limits(96), restartPolicyType: "ALWAYS", drainingSeconds: 40 },
   });
@@ -89,6 +115,15 @@ export default defineRailway(() => {
         passphrase: deployment.stellar.passphrase,
         bitcoin: ["https://mempool.space/signet/api", "https://blockstream.info/signet/api"],
         state_dir: "/state",
+        routes: routes.map(({ symbol, kind, network, vault, coin, start, contracts }) => ({
+          kind,
+          gateway: contracts.gateway,
+          network,
+          vault,
+          coin,
+          start,
+          rpc: NODES[symbol],
+        })),
       }),
       ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`GUARDIAN_IDENTITY_${i + 1}`, preserve()])),
     },
