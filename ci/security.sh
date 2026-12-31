@@ -12,7 +12,7 @@ bun=$(ci/tool.sh bun)
 "$gitleaks" git --no-banner --redact --verbose
 
 for lock in $(git ls-files '*Cargo.lock'); do
-  "$deny" --manifest-path "$(dirname "$lock")/Cargo.toml" --locked check --config deny.toml
+  "$deny" --manifest-path "$(dirname "$lock")/Cargo.toml" --locked --config deny.toml check
 done
 
 [ ! -f bun.lock ] || "$bun" audit --audit-level=high
