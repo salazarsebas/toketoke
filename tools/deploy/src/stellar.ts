@@ -10,6 +10,7 @@ import {
   rpc,
   SorobanDataBuilder,
   StrKey,
+  type Transaction,
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
@@ -22,6 +23,10 @@ export interface Network {
 
 const INCLUSION_FEE = "10000";
 const TIMEOUT_SECONDS = 90;
+/** How often a transaction is made anew after its time ran out. */
+const TRANSACTIONS = 3;
+/** Looks for a transaction before it is sent again. */
+const LOOKS = 5;
 const BUSY_ATTEMPTS = 20;
 /** What a public RPC server says when it wants the question again later. */
 const BUSY =
@@ -46,7 +51,11 @@ async function patient<T>(request: () => Promise<T>): Promise<T> {
 export class Chain {
   readonly server: rpc.Server;
 
-  constructor(readonly network: Network) {
+  constructor(
+    readonly network: Network,
+    /** Milliseconds between two looks for a transaction. */
+    private readonly pause = 1000,
+  ) {
     this.server = new rpc.Server(network.rpcUrl, {
       allowHttp: network.rpcUrl.startsWith("http://"),
     });
@@ -127,6 +136,28 @@ export class Chain {
     /** An account with several signers. Without one, the first signer is the source. */
     from?: string,
   ): Promise<string> {
+    for (let made = 1; ; made++) {
+      const tx = await this.signed(operations, signers, footprint, from);
+      const { hash, status } = await this.settle(label, tx);
+      if (status === rpc.Api.GetTransactionStatus.SUCCESS) {
+        console.log(`${label}: ${hash}`);
+        return hash;
+      }
+      // One that is not in a block when its time is over never will be, so a new one cannot do the same twice.
+      if (
+        status === rpc.Api.GetTransactionStatus.FAILED ||
+        made === TRANSACTIONS
+      )
+        throw new Error(`${label}: ${status} ${hash}`);
+    }
+  }
+
+  private async signed(
+    operations: xdr.Operation | xdr.Operation[],
+    signers: Keypair[],
+    footprint?: xdr.LedgerKey[],
+    from?: string,
+  ): Promise<Transaction> {
     const list = [operations].flat();
     const account = await this.server.getAccount(
       from ?? signers[0]!.publicKey(),
@@ -148,7 +179,12 @@ export class Chain {
       tx = await patient(() => this.server.prepareTransaction(unprepared));
     }
     tx.sign(...signers);
-    // The same signed bytes, so sending them again changes nothing.
+    return tx;
+  }
+
+  /** Sends until the transaction is in a block, or its time is over. */
+  private async settle(label: string, tx: Transaction) {
+    const until = Number(tx.timeBounds!.maxTime);
     const sent = await patient(async () => {
       const reply = await this.server.sendTransaction(tx);
       if (reply.status === "TRY_AGAIN_LATER") throw new Error(reply.status);
@@ -157,14 +193,20 @@ export class Chain {
     if (sent.status === "ERROR") {
       throw new Error(`${label}: ${sent.errorResult?.result.type}`);
     }
-    const done = await this.server.pollTransaction(sent.hash, {
-      attempts: TIMEOUT_SECONDS,
-      sleepStrategy: () => 1000,
-    });
-    if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS)
-      throw new Error(`${label}: ${done.status} ${sent.hash}`);
-    console.log(`${label}: ${sent.hash}`);
-    return sent.hash;
+    for (let look = 1; ; look++) {
+      await Bun.sleep(this.pause);
+      const { status, latestLedgerCloseTime } = await patient(() =>
+        this.server.getTransaction(sent.hash),
+      );
+      // A minute more for a network that closes no ledgers at all.
+      const over =
+        Number(latestLedgerCloseTime) > until || Date.now() / 1000 > until + 60;
+      if (status !== rpc.Api.GetTransactionStatus.NOT_FOUND || over)
+        return { hash: sent.hash, status };
+      // A node drops what has waited for four ledgers. The same signed bytes count once, however often they are sent.
+      if (look % LOOKS === 0)
+        await this.server.sendTransaction(tx).catch(() => undefined);
+    }
   }
 
   /** What a contract keeps in its instance under an enum key such as `Config`. */

@@ -10,6 +10,18 @@ The messages that the guardians of a bridge sign: "these coins arrived, create t
 - asset, amount and recipient,
 - the set of guardians, and the second in which it expires.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/salazarsebas/toketoke/main/docs/diagrams/attestation-reuse-dark.svg">
+  <img src="https://raw.githubusercontent.com/salazarsebas/toketoke/main/docs/diagrams/attestation-reuse.svg" alt="A table of what somebody could try with a signature, and the field of the message that stops it: another contract, another action, another deposit, coin, amount or recipient, later guardians, a later time, a second time.">
+</picture>
+
+## How a message is made
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/salazarsebas/toketoke/main/docs/diagrams/attestation-message-dark.svg">
+  <img src="https://raw.githubusercontent.com/salazarsebas/toketoke/main/docs/diagrams/attestation-message.svg" alt="The fields of a transfer are hashed with Keccak-256 and joined with the domain into a digest of 32 bytes, as EIP-712 prescribes. secp256k1 keys sign the digest itself, ed25519 keys sign its SEP-53 form.">
+</picture>
+
 ## Example
 
 ```rust

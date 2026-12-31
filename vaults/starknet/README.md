@@ -2,6 +2,11 @@
 
 Holds the STRK behind tkSTRK. Cairo contracts, made once: no owner, no upgrade, no pause.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../docs/diagrams/vault-release-dark.svg">
+  <img src="../../docs/diagrams/vault-release.svg" alt="Before a vault pays it checks that 5 of 7 operators and 2 of 3 co-signers signed, that the message is meant for it, that the id was never paid and that enough may leave now.">
+</picture>
+
 ## What it does
 
 - **Deposit address.** Every commit has its own address, that of a `DepositAddress` contract which the vault would

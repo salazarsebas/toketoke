@@ -18,6 +18,11 @@ What a smart contract needs to know about Bitcoin, in Rust without `std` and wit
 
 Is this the second transaction of block 100,000? A Merkle branch and the header answer that.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/salazarsebas/toketoke/main/docs/diagrams/bitcoin-proof-dark.svg">
+  <img src="https://raw.githubusercontent.com/salazarsebas/toketoke/main/docs/diagrams/bitcoin-proof.svg" alt="Block 100,000 has four transactions. The hash of transaction 1 and two given hashes lead to the Merkle root, which has to equal the one in the header of 80 bytes.">
+</picture>
+
 ```rust
 use toketoke_bitcoin::{hash::{Native, Sha256}, header::Header, merkle, tx::Tx};
 
@@ -50,6 +55,22 @@ assert_eq!(
 ```
 
 `root_from_plain` shows the idea. A contract that hands out money should use `root_from_half_hashed`, which takes each sibling one hash earlier: read the documentation of the module for the attack that this stops.
+
+## Scripts and payouts
+
+`script` builds the two kinds of address that a vault needs. Anybody can compute a deposit address again from the public keys and the recipient, so nobody has to be believed when they show one.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/salazarsebas/toketoke/main/docs/diagrams/bitcoin-scripts-dark.svg">
+  <img src="https://raw.githubusercontent.com/salazarsebas/toketoke/main/docs/diagrams/bitcoin-scripts.svg" alt="The spending conditions of a deposit address and of the vault: 5 of 7 operators with 2 of 3 co-signers, the way back for the depositor, and the recovery path.">
+</picture>
+
+`payout` writes the transaction that pays out of the vault. Contract, server and every signer compute it on their own from the same coins and payees, and arrive at the same bytes and the same id.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/salazarsebas/toketoke/main/docs/diagrams/bitcoin-payout-dark.svg">
+  <img src="https://raw.githubusercontent.com/salazarsebas/toketoke/main/docs/diagrams/bitcoin-payout.svg" alt="Coins, payees and what goes back to the vault become a transaction of version 3 with an anchor of 0 satoshis. Its id is known before anybody signs.">
+</picture>
 
 ## Features
 
