@@ -37,8 +37,11 @@ async function fundFeeWallet(
 }
 
 const BLOCK_MS = 10_000;
-/** Longest that the bridge may take to learn that a payout is final. */
-const SETTLE_MS = 60_000;
+/**
+ * Longest that the bridge may take to learn that a payout is final. What a killed
+ * server was doing at that moment is taken up again after two minutes.
+ */
+const SETTLE_MS = 180_000;
 
 export interface Sources {
   /** The server's Stellar RPC. */
