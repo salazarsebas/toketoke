@@ -69,7 +69,7 @@ The server turns a route on when the deployment file names it and both variables
 
 Each key is 32 bytes in hex. The account pays for `sweep` and `release`, and the deploy tool deploys the vault with it (`eth-relayer`, `sol-relayer`, `strk-relayer` among its keys). It has no rights on a vault, so another funded account can take its place: set the variable and restart the server. On Starknet an account is a contract. The deploy tool makes it once its address holds STRK, and a key whose account was never made pays for nothing.
 
-The account also pays for making the vault, once. Asked on 31 December 2026 without sending anything, Sepolia estimated 7.6 million gas, and Starknet Sepolia 30 STRK for the account, two classes and the vault. On Solana devnet the rent of the program is 0.11 SOL. An account with 0.05 ETH, 1 SOL or 100 STRK has enough for both.
+The account also pays for making the vault, once. Asked on 31 December 2026 without sending anything, Sepolia estimated 7.6 million gas. On Starknet Sepolia the account, two classes and the vault cost 13.3 STRK that day. On Solana devnet the rent of the program is 0.11 SOL. An account with 0.05 ETH, 1 SOL or 100 STRK has enough for both.
 
 The node of `ETH_RPC_URL` has to keep the logs of the vault since it was made. At every start the server reads there who guards the vault, and it serves the route only once it could. Ten guardians that share one address send about 40 requests at the same moment for each transfer. Measured without a key on 31 December 2026:
 

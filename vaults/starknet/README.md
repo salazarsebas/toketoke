@@ -40,6 +40,10 @@ Measured on starknet-devnet 0.12.0, where one L2 gas costs 10^9 fri. The fee fol
 | later sweep of the same address       | 3 million   | 0.003 STRK |
 | release, 5 + 2 signatures             | 181 million | 0.18 STRK  |
 
+On Starknet Sepolia one L2 gas cost 11.6 times as much on 31 December 2026: 0.06 STRK for the first sweep of an address
+and 2.1 STRK for a release. The smallest fee of a withdrawal is 0.5 STRK, so whoever runs the server pays the rest of a
+small one. The fee covers the release from 2,100 STRK on.
+
 A release is expensive because secp256k1 is checked in Cairo.
 
 A sweep records one event for every `maximum` at the address, in one transaction. Many hundred times `maximum` at one

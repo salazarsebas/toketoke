@@ -95,12 +95,14 @@ async function supply(s: Sources, token: string): Promise<bigint> {
 
 /** Coins that Bitcoin and the bridge agree on. */
 async function held(s: Sources, bridge: Bridge): Promise<[string, bigint][]> {
-  const { data } = await get<{ data: { locked: { addresses: string[] } }[] }>(
-    `${s.api}/v1/reserves`,
-  );
+  const { data } = await get<{
+    data: { asset: string; locked: { addresses: string[] } }[];
+  }>(`${s.api}/v1/reserves`);
+  // The server lists the vaults of the other networks too.
+  const bitcoin = data.filter((r) => r.asset === "btc");
   const tip = await get<number>(`${s.bitcoin}/blocks/tip/height`);
   const seen = new Map<string, bigint>();
-  for (const address of data.flatMap((r) => r.locked.addresses)) {
+  for (const address of bitcoin.flatMap((r) => r.locked.addresses)) {
     const at = `${s.bitcoin}/address/${address}`;
     for (const u of await get<{ txid: string; vout: number; value: number }[]>(
       `${at}/utxo`,
