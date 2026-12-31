@@ -188,3 +188,7 @@ fn uint(v: impl Into<u64>) -> Word {
 fn keccak(bytes: &[u8]) -> Word {
     Keccak256::digest(bytes).into()
 }
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

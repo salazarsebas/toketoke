@@ -1,11 +1,14 @@
 [package]
 name = "toketoke-attestation"
-description = "The message a toketoke guardian signs"
-version = "0.0.0"
-publish = false
+version = "0.1.0"
+description = "The typed messages that the guardians of a bridge sign, hashed as EIP-712 so that any chain can check them"
+keywords = ["bridge", "cross-chain", "eip712", "stellar", "attestation"]
+categories = ["cryptography::cryptocurrencies", "encoding"]
+rust-version = "1.89"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = ["crates-io"]
 
 [dependencies]
 sha2 = "0.10"

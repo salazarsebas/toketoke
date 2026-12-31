@@ -19,3 +19,7 @@ pub mod script;
 pub mod signet;
 pub mod tx;
 pub mod u256;
+
+#[cfg(all(doctest, feature = "native"))]
+#[doc = include_str!("../README.md")]
+struct Readme;
