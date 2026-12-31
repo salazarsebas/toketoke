@@ -18,7 +18,7 @@ beforeAll(async () => {
   explorer = esplora(f.bitcoin.node);
 }, 900_000);
 afterAll(async () => {
-  explorer?.stop();
+  await explorer?.stop();
   await f?.stop();
 });
 afterEach(() => f.checkBooks());
@@ -64,22 +64,25 @@ test("a server that lies can hide coins but not invent one", async () => {
   const miner = await f.bitcoin.wallet<string>("getnewaddress");
   await f.bitcoin.wallet("sendtoaddress", [miner, 5]);
   await f.bitcoin.mine(1);
-  let addresses: (real: string[]) => string[] = (real) => [...real, miner];
+  const real = (await (await fetch(`${SERVER}/v1/reserves`)).json()) as {
+    data: { locked: { addresses: string[] } }[];
+  };
+  const listed = real.data[0]!.locked.addresses;
+  let told = [...listed, miner];
   const liar = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
-    async fetch(request) {
+    fetch(request) {
       const { pathname } = new URL(request.url);
-      const answer = await (await fetch(`${SERVER}${pathname}`)).json();
-      const { locked } = (answer as any).data[0];
-      if (locked) locked.addresses = addresses(locked.addresses);
-      return Response.json(answer);
+      return pathname === "/v1/reserves"
+        ? Response.json({ data: [{ locked: { addresses: told } }] })
+        : fetch(`${SERVER}${pathname}`);
     },
   });
   try {
     const url = `http://127.0.0.1:${liar.port}`;
     expect(await count(url)).toEqual(honest);
-    addresses = () => [miner];
+    told = [miner];
     expect(await count(url)).toMatchObject({ locked: 0n, covered: false });
   } finally {
     await liar.stop(true);
