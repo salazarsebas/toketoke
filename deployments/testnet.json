@@ -278,6 +278,57 @@
         "class_hash": "0x06f423be542d86cb4ab99146c4095fcd3ba37ee42bc26d3bd7a53da1ca77de56",
         "coin": "0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d"
       }
+    },
+    {
+      "asset": "eth",
+      "kind": "ethereum",
+      "chain": "eip155:11155111",
+      "chain_name": "Ethereum Sepolia",
+      "name": "Ether",
+      "symbol": "ETH",
+      "decimals": 18,
+      "network": "0000000000000000000000000000000000000000000000000000000000aa36a7",
+      "vault": "00000000000000000000000068ee953e22001ec08663cbe1f935fb83340493ea",
+      "vault_address": "0x68ee953E22001ec08663cBe1f935Fb83340493Ea",
+      "coin": "",
+      "start": 12451546,
+      "explorer": "https://sepolia.etherscan.io",
+      "contracts": {
+        "gateway": "CBFNBDOUYNOO23C6DKW2A4LY5EXEZO4DUEW353CNEBRJ4BC3NLJ2YT7H",
+        "issuer": "CAFJNFSGV4KJ5WQ7KEK6SQTVQTXCNDXVT52YNZWBKXQ634S7ZY5O6SBD",
+        "token": "CAUFEWUS4B3O4IAH332SDE5MFSZYPBZX3RW4XBQYCSPE446OKGZ3QFHD",
+        "operators": "CAXX5DNUAOICOYVQU4ZYSARN5YYXFPKW7PLP5CDNFL6WMT3764QJ54U7",
+        "cosigners": "CDKHWXMASJZ3IUJNQZLK2Q7UDKPWTAFHYHCY67DJSZTZE7WMSM5T3ODF"
+      },
+      "token_asset": "tkETH:GDQF7H7P23NKWFIVNOC67YDUO65ZLFAZJHYUBKVCNTUWCEC6GX3EFKY3",
+      "guardians": {
+        "operators": [
+          "02ef2169ce2eb6227b47145fd2eeabd1c8bb0229",
+          "3457d7e17154fd66c524203d2e6ed8732cdb6f73",
+          "419ee528c1fa2ebff055db378aa31b23997340a9",
+          "8090a2f610c61284efe87c34fbc3e1d514b09acc",
+          "b1d31fd78c5c924a4ddd6fa403a03ee9a75820a9",
+          "ba7563e8e72b806b7b7b0df791ec003e34566ca1",
+          "c80f3e188b104a6d55a8adc63075c734df0b73bd"
+        ],
+        "operator_quorum": 5,
+        "cosigners": [
+          "070d5a979089cd715eace310139570d439cd3cf3",
+          "307e662c2349955428954b0fe8eb47d3ec275831",
+          "51bf0df34ff5c0120055b781d87acea8342e5565"
+        ],
+        "cosigner_quorum": 2
+      },
+      "rules": {
+        "minimum": "10000",
+        "maximum": "2500000",
+        "burst": "10000000",
+        "per_day": "100000000",
+        "fee_min": "1000",
+        "fee_ppm": "1000",
+        "withdrawal_minimum": "10000"
+      },
+      "derivation": {}
     }
   ],
   "transactions": {
@@ -303,6 +354,14 @@
     "strk: make the issuer contract admin of the asset": "761cd1b82e726e8273566fb76f249dcf70db6fa573312f46af60db8d2b7e791e",
     "strk: lock the issuing account": "b0fcbf22cf9731f77a6eb0c33ac0e36d57b00d343dd1c02c42d653ba49246803",
     "extend strk issuer": "7ccda3e2b291af4fb47eb9db103813268ab5c0c17b1439fe1d2f5ddf9088b618",
-    "extend strk gateway": "ee9ff043d86d1eb0b78e47ebfa038d240d90fe4a0feb56fd82349f22eb67d439"
+    "extend strk gateway": "ee9ff043d86d1eb0b78e47ebfa038d240d90fe4a0feb56fd82349f22eb67d439",
+    "eth: create the asset contract": "6d8073a88e5b22c882ea8b7610d04b0035b12b5f0c52064560419274c7d0068d",
+    "eth: treasury trusts the asset": "e50a045fbba2ac6a2d035980cfed78f013af6db9e0a6c5cf541667f78f8a53ef",
+    "create eth issuer": "9e50ec5643952b053b9357f817e8f1b16a437e36497445457c9a4805909e2bc3",
+    "create eth gateway": "d06bb2db776cb0aa62c08b58a286dc3571030af41100309af8ad6f17404fc075",
+    "eth: make the issuer contract admin of the asset": "15c9daea59a1db36ae71b275b2955d8dd0f5b813c19089aa8652ea77823a8bb0",
+    "eth: lock the issuing account": "494265d083d996deedae7b9a7a60fa6b806c03e210055af247de17217464297d",
+    "extend eth issuer": "bb86739fc89268ecb3ede19b040dd24d4c84e446f362725e2f027e8d4ddb1bc8",
+    "extend eth gateway": "aee982956c66c37de2ee7a24bee1c525b56e8cddc687f216da9816dfebd5700c"
   }
 }

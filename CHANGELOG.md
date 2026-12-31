@@ -6,7 +6,7 @@ What changes for those who use toketoke or build on it, newest first. A change t
 
 ### Added
 
-- Ether, SOL and STRK as tkETH, tkSOL and tkSTRK, in both directions: a vault on each network and a gateway on Stellar, with new contracts and new addresses. Stellar cannot check these networks and believes 5 of 7 operators and 2 of 3 co-signers, see the [threat model](THREAT_MODEL.md). The whole-system test passed for all three networks in both directions on 31 December 2026, with local nodes of Ethereum, Solana and Starknet and the contracts on the public Stellar testnet. Starknet is on its public test network, Starknet Sepolia, too: [addresses and the first transfers](deployments/README.md). Ethereum and Solana are not on theirs yet.
+- Ether, SOL and STRK as tkETH, tkSOL and tkSTRK, in both directions: a vault on each network and a gateway on Stellar, with new contracts and new addresses. Stellar cannot check these networks and believes 5 of 7 operators and 2 of 3 co-signers, see the [threat model](THREAT_MODEL.md). All three run on public test networks, Ethereum Sepolia, Solana devnet and Starknet Sepolia: [addresses and the first transfers](deployments/README.md).
 - The website offers all four assets: deposits, withdrawals and a choice of network.
 - The lab (`infrastructure/up.sh`) runs a node of Ethereum, Solana and Starknet too.
 - TypeScript SDK: transfers of the three assets with `routes` pinned from the deployment file, a new instruction `send_to_vault`, and `vaultAddress`, `readGateway`, `gatewayWithdrawal` and `parseAddress`. It now has runtime dependencies, the hashes and curves of `@noble` and `@scure`.

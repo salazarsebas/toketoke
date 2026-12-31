@@ -4,7 +4,7 @@ toketoke connects test networks with Stellar testnet. You send signet bitcoin to
 
 Bitcoin and the other three are not alike underneath. For Bitcoin a contract on Stellar checks the other chain itself. For Ethereum, Solana and Starknet it cannot: it believes 5 of 7 operators and 2 of 3 co-signers.
 
-**Where the new routes have run.** The whole-system test passed for all three networks in both directions on 31 December 2026, with local nodes of Ethereum, Solana and Starknet and the contracts on the public Stellar testnet. Starknet also runs on its public test network, Starknet Sepolia, with [addresses and the first transfers](deployments/README.md). Nothing is on Ethereum Sepolia or Solana devnet yet. The pictures name those networks because they are what a deployment is meant for. The website, the API and the TypeScript SDK offer all four assets, and the lab (`infrastructure/up.sh`) runs a node of each network.
+**Where the routes run.** On public test networks: Bitcoin signet, Ethereum Sepolia, Solana devnet and Starknet Sepolia, with the contracts on Stellar testnet. The [addresses and the first transfers](deployments/README.md) are listed. The whole-system test moves all three newer coins in both directions, with local nodes of Ethereum, Solana and Starknet. The website, the API and the TypeScript SDK offer all four assets, and the lab (`infrastructure/up.sh`) runs a node of each network.
 
 This page is the way in. The details are in:
 

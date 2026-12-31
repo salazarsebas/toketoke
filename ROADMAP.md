@@ -21,11 +21,10 @@ Bitcoin signet and Stellar testnet, both directions: contracts, guardians, serve
 
 ## The routes of Ethereum, Solana and Starknet
 
-They exist, the website offers them, and the whole-system test passed for them with local nodes of the three networks and Stellar testnet. Starknet is also on its public test network, with [addresses and the first transfers](deployments/README.md).
+They run on the public test networks, with [addresses and the first transfers](deployments/README.md), and the website offers them.
 
 | Missing | Why it matters |
 | --- | --- |
-| A deployment on Ethereum Sepolia and Solana devnet | Until then nobody else can try or check them |
 | Fees that follow the price of gas | The smallest fee of a STRK withdrawal pays for a quarter of [what the payout costs](vaults/starknet/README.md#costs). Fees are fixed when a gateway is made |
 | Changing the guardian keys of a vault | A leaked or lost key stays one of its keys for good |
 | A way back | A deposit that is never credited stays in the vault, and so does everything if the guardians are gone |

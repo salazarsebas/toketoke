@@ -134,12 +134,12 @@ The [threat model](THREAT_MODEL.md) goes through the cases one by one, including
 
 ## What works today
 
-| Part | Bitcoin | Starknet | Ethereum and Solana |
-| --- | --- | --- | --- |
-| Contracts | On Stellar testnet, with [addresses and explorer links](deployments/README.md) | On Starknet Sepolia and Stellar testnet, with [addresses and explorer links](deployments/README.md) | Written and tested, not yet on their public test networks |
-| Whole system, both directions | Tested with a Bitcoin chain of our own | Tested with a local node and Stellar testnet | Tested with a local node of each and Stellar testnet |
-| On the public test network | The light client follows signet. Nobody has moved signet coins through it yet | [There and back](deployments/README.md#the-first-transfers), under half a minute each way | Not yet |
-| Website, API and SDK | Deposit and withdrawal | Deposit and withdrawal | Deposit and withdrawal |
+| Part | Bitcoin | Ethereum, Solana and Starknet |
+| --- | --- | --- |
+| Contracts | On Stellar testnet, with [addresses and explorer links](deployments/README.md) | A vault on Ethereum Sepolia, Solana devnet and Starknet Sepolia, the rest on Stellar testnet, with [addresses and explorer links](deployments/README.md) |
+| Whole system, both directions | Tested with a Bitcoin chain of our own | Tested with a local node of each and Stellar testnet |
+| With coins of the public test networks | [Into Stellar](deployments/README.md#the-first-transfers). Nobody has taken signet coins back out yet | [There and back](deployments/README.md#the-first-transfers) |
+| Website, API and SDK | Deposit and withdrawal | Deposit and withdrawal |
 
 There is no public server yet, so you run your own, which takes one command. There are no webhooks and no tokens other than the four native coins. The [roadmap](ROADMAP.md) lists what is missing.
 

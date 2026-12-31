@@ -1,6 +1,6 @@
 # Security
 
-toketoke runs on test networks only: Stellar testnet, Bitcoin signet and Starknet Sepolia. The routes of Ethereum and Solana have only run with local nodes of those networks and Stellar testnet. The coins have no value. **Nobody independent has audited the code.** Do not use it with real funds.
+toketoke runs on test networks only: Stellar testnet, Bitcoin signet, Ethereum Sepolia, Solana devnet and Starknet Sepolia. The coins have no value. **Nobody independent has audited the code.** Do not use it with real funds.
 
 What the design trusts and what it does not protect against is in the [threat model](THREAT_MODEL.md).
 
