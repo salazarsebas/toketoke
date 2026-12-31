@@ -196,6 +196,7 @@ export function reserves(faults: Faults): Json[] {
 
 export function status(faults: Faults): Json {
   const direction = (name: string, stopped: boolean) => ({
+    asset: "btc",
     direction: name,
     status: stopped ? "stopped" : "open",
     since: stopped ? before(600) : before(90_000),
