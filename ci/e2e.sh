@@ -30,8 +30,6 @@ export STELLAR_RPC_URL=$horizon/rpc
 export STELLAR_HORIZON_URL=$horizon
 export STELLAR_FRIENDBOT_URL=$horizon/friendbot
 export STELLAR_PASSPHRASE="Standalone Network ; February 2017"
-# The second address of the same node, which a guardian insists on.
-export E2E_SECOND_RPC=http://localhost:${STELLAR_PORT:-8000}/rpc
 
 echo "waiting for the Stellar network"
 ready=

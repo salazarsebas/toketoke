@@ -37,6 +37,8 @@ async function fundFeeWallet(
 }
 
 const BLOCK_MS = 10_000;
+/** Longest that the bridge may take to learn that a payout is final. */
+const SETTLE_MS = 60_000;
 
 export interface Sources {
   /** The server's Stellar RPC. */
@@ -153,16 +155,29 @@ export async function fixture(sources: Sources = {}) {
       return BigInt(Math.round(btc * 1e8));
     },
 
-    /** Stellar's books against Bitcoin. Holds whenever nothing is in flight. */
+    /**
+     * Stellar's books against Bitcoin. Holds whenever nothing is in flight: a
+     * payout is done when Bitcoin says so, and the bridge learns it one
+     * transaction later.
+     */
     async checkBooks() {
-      const { books, supplySats } = await readBooks(chain, deployment);
-      const held = await coins(
-        chain,
-        bitcoin.node,
-        deployment,
-        depositAddresses,
-      );
-      expect(problems(books, supplySats, held)).toEqual([]);
+      const found = async () => {
+        const { books, supplySats } = await readBooks(chain, deployment);
+        const held = await coins(
+          chain,
+          bitcoin.node,
+          deployment,
+          depositAddresses,
+        );
+        return problems(books, supplySats, held);
+      };
+      const deadline = Date.now() + SETTLE_MS;
+      let wrong = await found();
+      while (wrong.length > 0 && Date.now() < deadline) {
+        await Bun.sleep(3000);
+        wrong = await found();
+      }
+      expect(wrong).toEqual([]);
     },
 
     async stop() {
