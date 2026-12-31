@@ -32,11 +32,14 @@ A change of the first kind also needs new contracts, because the deployed ones c
 
 ## Publication
 
-None of these crates is on crates.io, and `publish = false` prevents it from happening by accident. A crate is published when its interface has stopped moving and somebody outside this repository has a use for it. `toketoke-bitcoin` and `toketoke-attestation` come first, because they stand alone. Then, from a clean `main`:
+[`toketoke-bitcoin`](https://crates.io/crates/toketoke-bitcoin) and [`toketoke-attestation`](https://crates.io/crates/toketoke-attestation) are on crates.io, because they stand alone and are of use to others. The other crates belong to this system, and `publish = false` prevents that they get there by accident.
 
-1. set the version, remove `publish = false`, and write what changed into a `CHANGELOG.md` next to the crate, in the form of [ours](../CHANGELOG.md)
-2. `cargo publish --dry-run -p <crate>` and read the list of files it would send
-3. an owner of the crate runs `cargo publish -p <crate>`; no key for it is stored in CI
-4. tag the commit `<crate>-v<version>`
+A release needs no key, only a tag. [`release.yml`](../.github/workflows/release.yml) checks it and sends the crate, and crates.io trusts exactly that file in this repository, for tags of releases:
 
-The [TypeScript SDK](../packages/sdk) follows the same rules on npm.
+1. In a pull request: set the version, and write what changed into the `CHANGELOG.md` next to the crate.
+2. On `main`: `ci/release.sh <crate>-v<version>` says whether something is missing and lists the files that would be sent.
+3. `git tag <crate>-v<version>` and push the tag.
+
+The first version of a crate is sent by a person with `cargo publish -p <crate>`. Then an owner tells crates.io whom to trust, in the settings of the crate: this repository, `release.yml`, environment `crates-io`.
+
+The [TypeScript SDK](../packages/sdk) follows the same rules on npm, where it is not published yet.

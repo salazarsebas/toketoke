@@ -1,0 +1,69 @@
+name: release
+
+# The tag <crate>-v<version> on a commit of main sends that crate to crates.io.
+#
+# No key is kept for it, here or anywhere. crates.io knows this file, in this
+# repository, in the environment below, and gives it a token that ends with the
+# job. The first version of a crate is the exception: a person has to send it,
+# because crates.io can only be told whom to trust once a crate exists.
+on:
+  push:
+    tags: ["toketoke-*-v*"]
+
+# Nothing, unless a job asks for it.
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  # Half a release is worse than two in a row.
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Runs the code of the crate, so it gets nothing that could publish.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      crate: ${{ steps.release.outputs.crate }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: release
+        run: ci/release.sh "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only a tag of a release gets in here, whatever a workflow says.
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write # proves to crates.io which file in which repository is asking
+    env:
+      CRATE: ${{ needs.check.outputs.crate }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - id: crates-io
+        uses: rust-lang/crates-io-auth-action@v1.0.6
+      # Without a build: the token is there, and code of others would run next to it.
+      - run: |
+          if curl -fsS -o /dev/null -A "$GITHUB_REPOSITORY" "https://crates.io/api/v1/crates/$CRATE/$VERSION"; then
+            echo "crates.io has $CRATE $VERSION already"
+          else
+            cargo publish --locked --no-verify -p "$CRATE"
+          fi
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-io.outputs.token }}
