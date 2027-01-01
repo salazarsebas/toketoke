@@ -69,28 +69,53 @@ For these there is no light client. The contracts on Stellar believe 5 operators
 reads is all that stands between a lie and the tokens. Each vault is one entry of `routes` in the settings, with two
 servers of its network. As above, every check is made once with each pair of sources. Both roles sign here.
 
-Before a key attests a deposit:
+Before a key signs the order to take the coins at a deposit address into the vault. Until that happens whoever sent them
+can take them back without any guardian:
 
 1. Both servers of the network serve the network of the settings, and the gateway on Stellar is set up for this network,
    vault and asset.
 2. No watcher has stopped credits.
-3. The vault has this deposit, and nothing can undo it.
-4. The address it was sent to stands for the recipient and the salt that the server names.
-5. The gateway has not credited it.
-6. It is no more than the limit for one deposit.
-7. With the tokens for this deposit, the issuer has created no more than the vault holds.
-8. The registries of the gateway ask for at least 5 and 2 signatures, and this key is in the one of its role.
-9. The key never attested the same deposit with another recipient or amount, and stays within the limit per day.
+3. The address stands for the recipient, the salt, the memo and the refund address that the server names. A contract gets
+   no memo.
+4. At least the gateway's minimum waits there, and no part that the vault makes of it is above this key's limit for one
+   deposit.
+5. The recipient can receive the tokens now: an account has an authorized trustline with enough room, a contract exists.
+   It is none of the gateway's own contracts.
+6. This key is in the vault's current group of its role. The signature is for the set number read from the vault.
+
+An order that is signed within the same half hour is the same for all, and it lasts 60 to 90 minutes.
+
+Before a key attests a deposit:
+
+1. The same as checks 1 and 2 above.
+2. The vault has this deposit, and nothing can undo it.
+3. The address it was sent to stands for the recipient, the salt, the memo and the refund address that the server names.
+   The memo is part of what the key signs.
+4. The gateway has not credited it.
+5. It is no more than the limit for one deposit.
+6. With the tokens for this deposit, the issuer has created no more than the vault holds.
+7. The registries of the gateway ask for at least 5 and 2 signatures, and this key is in the one of its role.
+8. The key never attested the same deposit with another recipient, memo or amount, and stays within the limit per day.
 
 Before a key signs a release:
 
-1. The same as check 1 above.
+1. The same as check 1 for an order.
 2. The gateway has a record of the withdrawal, and both Stellar servers have the same one.
 3. No watcher has stopped withdrawals.
 4. The vault has not paid it.
 5. It is no more than the limit for one payout.
-6. The key never signed the same withdrawal with another recipient or amount, and stays within the limit per day. This
+6. This key is in the vault's current group of its role. The signature is for the set number read from the vault, and
+   after a change of keys the same withdrawal is signed again for the new one.
+7. The key never signed the same withdrawal with another recipient or amount, and stays within the limit per day. This
    is written to the journal before the signature is made.
+
+The guardian also looks at the keys of each vault, at least every 10 minutes:
+
+- When the vault saw no sign of its guardians for 90 days, or for half of its `quiet` time if that is shorter, the
+  guardian signs a proposal of the groups that the vault has already. That changes nothing and keeps the recovery
+  holders out. It signs only for groups whose hash is in the settings, and not while other groups that the guardians
+  proposed wait for acceptance, because the proposal would take their place.
+- It warns every hour of groups that are not in the settings and of a recovery that the operator did not expect.
 
 A co-signer attests deposits of these vaults and never a deposit of Bitcoin.
 
@@ -147,11 +172,17 @@ With vaults on other networks:
       "vault": "<64 hex>",
       "coin": "",
       "start": 123,
-      "rpc": ["https://one.example", "https://two.example"]
+      "rpc": ["https://one.example", "https://two.example"],
+      "groups": ["<64 hex>"]
     }
   ]
 }
 ```
+
+`groups` holds the hashes of the groups of guardians that this operator has compared. Without the right one the guardian
+signs everything but the sign of life, and says so. Before the keys change, add the hash of the next groups.
+`expected_recovery` holds the hashes of groups that the recovery holders are expected to name. The guardian neither warns
+of those nor stops them.
 
 Take the values from the file of the deployment and compare the vault's settings on its own network. The limits are in
 units of the token (7 decimals), and `policy` of a route overrides them:
@@ -169,7 +200,37 @@ An identity file holds the keys of one signer, each 32 bytes in hex, and has to 
 { "role": "operator", "bitcoin_key": "...", "attestation_key": "...", "message_key": "..." }
 ```
 
-`message_key` signs releases and is needed only when there are `routes`. A co-signer needs `attestation_key` only then.
+`message_key` signs what the vaults of `routes` take and is needed only when there are some. The file of a recovery holder
+has nothing but `message_key`. A co-signer needs `attestation_key` only then.
+
+## Changing the keys of a vault on another network
+
+People do this at a terminal, and none of it goes to the server. The next groups are in a file that everybody gets from
+the holders and compares:
+
+```json
+{
+  "operators": { "quorum": 5, "names": ["<40 hex>"] },
+  "cosigners": { "quorum": 2, "names": ["<40 hex>"] },
+  "recovery": { "quorum": 2, "names": ["<40 hex>"] }
+}
+```
+
+```sh
+# Shows what there is to sign: who comes, who goes, the quorums, until when it is good, and the digest.
+toketoke-guardian keys propose --config guardian.json --gateway C... --groups next.json
+# Signs it. All who sign need the same --expiry.
+toketoke-guardian keys propose --config guardian.json --gateway C... --groups next.json --expiry 1800000000 \
+  --identity operator-1.json --sign
+# Brings enough signatures to the vault, paid by any account of its network.
+toketoke-guardian keys propose --config guardian.json --gateway C... --groups next.json --expiry 1800000000 \
+  --signature <hex> --signature <hex> --payer payer.key
+```
+
+The current guardians sign `propose`, then the next ones sign `accept`. From then on nothing that was signed before is
+worth anything. If the guardians are gone, the recovery holders sign `recover` once `quiet` has passed without a sign of
+them, and the next ones `accept` after `delay`. An order, or a proposal of the guardians, stops a recovery until then.
+`payer.key` holds one key of 32 bytes in hex and nothing else, with `chmod 600`.
 
 ## The vaults
 

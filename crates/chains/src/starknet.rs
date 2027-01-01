@@ -11,8 +11,8 @@ use starknet_crypto::{Felt, get_public_key};
 use toketoke_attestation::Word;
 
 use crate::vault::{
-    Call, Courier, Deposit, Error, Fate, Guardian, Guardians, Prepared, Release, Result, Route,
-    Signature, Vault, signer,
+    Call, Courier, Deposit, Error, Fate, Group, Groups, Guardian, Guardians, Keys, Pending,
+    Prepared, Result, Route, Signature, Vault,
 };
 use rpc::{Rpc, parse};
 use tx::{Bound, Bounds, ESTIMATE, INVOKE, Invoke, contract_address, execute, selector};
@@ -125,7 +125,7 @@ impl Starknet {
             "l1_accepted"
         };
         self.rpc
-            .call(contract, selector(function), calldata, block)
+            .call(contract, selector(function), calldata, json!(block))
             .await
     }
 
@@ -193,34 +193,84 @@ impl Starknet {
         fri(&self.view(self.coin, "balance_of", &[account]).await?)
     }
 
-    /// The arguments of `release`, with a quorum of each group picked from `signatures`.
-    async fn release_arguments(
-        &self,
-        release: &Release,
-        signatures: &[Signature],
-    ) -> Result<Vec<Felt>> {
-        let guardians = self.guardians().await?;
-        let digest = self.route.release(release).digest();
-        let signed: Vec<(Guardian, &Signature)> = signatures
-            .iter()
-            .filter_map(|s| Some((signer(&digest, s)?, s)))
-            .collect();
-
-        let mut arguments = Vec::from(split(&release.id));
-        arguments.push(felt(&release.recipient)?);
-        arguments.push(release.units.into());
-        for (group, quorum) in [
-            (&guardians.operators, guardians.operator_quorum),
-            (&guardians.cosigners, guardians.cosigner_quorum),
-        ] {
-            let (bitmap, picked) = pick(group, quorum, &signed)?;
-            arguments.push(bitmap.into());
-            arguments.push(picked.len().into());
-            for signature in picked {
-                arguments.extend(serialize(signature));
+    /// Function and arguments of a call, with a quorum of each group picked from its signatures.
+    async fn arguments(&self, call: &Call) -> Result<(&'static str, Vec<Felt>)> {
+        let now = self.guardians().await?;
+        let (route, set, current) = (&self.route, now.set, &now.groups);
+        let hash = |groups: &Groups| {
+            let hash = groups.hash();
+            hash.ok_or_else(|| Error::Refused("groups that no vault takes".to_owned()))
+        };
+        Ok(match call {
+            Call::Sweep {
+                commit,
+                expiry,
+                signatures,
+                ..
+            } => {
+                let digest = route.sweep(*commit, set, *expiry).digest();
+                let mut arguments = Vec::from(split(commit));
+                arguments.push((*expiry).into());
+                arguments.extend(both(current, &digest, signatures)?);
+                ("sweep", arguments)
             }
+            Call::Release {
+                release,
+                signatures,
+            } => {
+                let digest = route.release(release, set).digest();
+                let mut arguments = Vec::from(split(&release.id));
+                arguments.push(felt(&release.recipient)?);
+                arguments.push(release.units.into());
+                arguments.extend(both(current, &digest, signatures)?);
+                ("release", arguments)
+            }
+            Call::Propose {
+                groups,
+                expiry,
+                signatures,
+            } => {
+                let digest = route.propose(hash(groups)?, set, *expiry).digest();
+                let mut arguments = write_groups(groups);
+                arguments.push((*expiry).into());
+                arguments.extend(both(current, &digest, signatures)?);
+                ("propose", arguments)
+            }
+            Call::Accept { expiry, signatures } => {
+                let pending = self.keys().await?.pending;
+                let next =
+                    pending.ok_or_else(|| Error::Refused("no groups are pending".to_owned()))?;
+                let digest = route.accept(hash(&next.groups)?, set, *expiry).digest();
+                let mut arguments = vec![Felt::from(*expiry)];
+                arguments.extend(both(&next.groups, &digest, signatures)?);
+                ("accept", arguments)
+            }
+            Call::Recover {
+                groups,
+                expiry,
+                signatures,
+            } => {
+                let digest = route.recover(hash(groups)?, set, *expiry).digest();
+                let mut arguments = write_groups(groups);
+                arguments.push((*expiry).into());
+                arguments.extend(signers(&current.recovery, &digest, signatures)?);
+                ("recover", arguments)
+            }
+        })
+    }
+
+    /// What these views of the vault answer, all in the same block.
+    async fn views<const N: usize>(&self, views: [&str; N]) -> Result<[Vec<Felt>; N]> {
+        let block = self.block("latest").await?.block_number;
+        let mut answers = Vec::with_capacity(N);
+        for view in views {
+            let block = json!({ "block_number": block });
+            let answer = self.rpc.call(self.vault, selector(view), &[], block);
+            answers.push(answer.await?);
         }
-        Ok(arguments)
+        answers
+            .try_into()
+            .map_err(|_| Error::Unreachable("answers are missing".to_owned()))
     }
 
     /// What became of a transaction, or `None` if the server does not have it.
@@ -295,29 +345,29 @@ impl Vault for Starknet {
         contract_address(self.vault, Felt::ZERO, DEPOSIT_CLASS, &calldata).to_bytes_be()
     }
 
+    fn refund(&self, inner: &Word, refund: &Word) -> Value {
+        let calldata: Vec<_> = [inner, refund].into_iter().flat_map(split).collect();
+        json!({ "contractAddress": self.vault, "entrypoint": "refund", "calldata": calldata })
+    }
+
     async fn guardians(&self) -> Result<Guardians> {
-        let answer = self.view(self.vault, "guardians", &[]).await?;
-        let mut answer = answer.into_iter();
-        let mut group = || {
-            let size = u128_of(answer.next()?).ok()?;
-            let names = (0..size)
-                .map(|_| {
-                    let mut name = [0; 20];
-                    name.copy_from_slice(&answer.next()?.to_bytes_be()[12..]);
-                    Some(name)
-                })
-                .collect::<Option<Vec<Guardian>>>()?;
-            let quorum = usize::try_from(u128_of(answer.next()?).ok()?).ok()?;
-            Some((names, quorum))
+        let [groups, set] = self.views(["guardians", "guardian_set"]).await?;
+        guardians_of(groups, &set)
+    }
+
+    async fn keys(&self) -> Result<Keys> {
+        let views = ["guardians", "guardian_set", "pending", "active", "settings"];
+        let [groups, set, pending, active, settings] = self.views(views).await?;
+        // The two are the last of the settings.
+        let Some((_, [quiet, delay])) = settings.split_last_chunk::<2>() else {
+            return Err(Error::Unreachable("bad settings".to_owned()));
         };
-        let (operators, cosigners) = group()
-            .zip(group())
-            .ok_or_else(|| Error::Unreachable("bad list of guardians".to_owned()))?;
-        Ok(Guardians {
-            operators: operators.0,
-            operator_quorum: operators.1,
-            cosigners: cosigners.0,
-            cosigner_quorum: cosigners.1,
+        Ok(Keys {
+            guardians: guardians_of(groups, &set)?,
+            pending: pending_of(pending)?,
+            active: single(&active)?,
+            quiet: units(u128_of(*quiet)?)?,
+            delay: units(u128_of(*delay)?)?,
         })
     }
 
@@ -439,16 +489,8 @@ impl Courier for Starknet {
 
     async fn prepare(&self, call: &Call) -> Result<Prepared> {
         let (key, account) = self.key()?;
-        let calldata = match call {
-            Call::Sweep { commit, .. } => execute(self.vault, "sweep", &split(commit)),
-            Call::Release {
-                release,
-                signatures,
-            } => {
-                let arguments = self.release_arguments(release, signatures).await?;
-                execute(self.vault, "release", &arguments)
-            }
-        };
+        let (function, arguments) = self.arguments(call).await?;
+        let calldata = execute(self.vault, function, &arguments);
         let chain = Felt::from_bytes_be(&self.route.network);
         let nonce = self.nonce(account).await.map_err(|error| match error {
             Error::Refused(_) => {
@@ -575,29 +617,99 @@ fn checksum(address: &Word) -> String {
     cased.collect()
 }
 
-/// The bitmap and the signatures of the first `quorum` guardians of a group that signed.
-fn pick<'a>(
-    group: &[Guardian],
-    quorum: usize,
-    signed: &[(Guardian, &'a Signature)],
-) -> Result<(u32, Vec<&'a Signature>)> {
-    let mut bitmap = 0;
-    let mut picked = Vec::new();
-    for (i, guardian) in (0..u32::BITS).zip(group) {
-        if picked.len() < quorum
-            && let Some((_, signature)) = signed.iter().find(|(name, _)| name == guardian)
-        {
-            bitmap |= 1 << i;
-            picked.push(*signature);
-        }
+/// The signatures of operators and co-signers, as every call takes them.
+fn both(groups: &Groups, digest: &Word, signatures: &[Signature]) -> Result<Vec<Felt>> {
+    let mut out = signers(&groups.operators, digest, signatures)?;
+    out.extend(signers(&groups.cosigners, digest, signatures)?);
+    Ok(out)
+}
+
+/// What one group brings: a bitmap of who signed, and the signatures in that order.
+fn signers(group: &Group, digest: &Word, signatures: &[Signature]) -> Result<Vec<Felt>> {
+    let picked = group.pick(digest, signatures)?;
+    // A vault has at most 32 names in a group.
+    let bitmap = picked
+        .iter()
+        .try_fold(0, |bits, (place, _)| {
+            Some(bits | 1u32.checked_shl(u32::try_from(*place).ok()?)?)
+        })
+        .ok_or_else(|| Error::Refused("a group is too large".to_owned()))?;
+    let mut out = vec![bitmap.into(), picked.len().into()];
+    out.extend(picked.iter().flat_map(|(_, s)| serialize(s)));
+    Ok(out)
+}
+
+/// Each group as its names and its quorum.
+fn write_groups(groups: &Groups) -> Vec<Felt> {
+    let mut out = Vec::new();
+    for group in [&groups.operators, &groups.cosigners, &groups.recovery] {
+        out.push(group.names.len().into());
+        out.extend(group.names.iter().map(|n| Felt::from_bytes_be_slice(n)));
+        out.push(group.quorum.into());
     }
-    if picked.len() < quorum {
-        return Err(Error::Refused(format!(
-            "{} of {quorum} signatures of a group",
-            picked.len()
-        )));
+    out
+}
+
+fn read_groups(answer: &mut impl Iterator<Item = Felt>) -> Result<Groups> {
+    let mut group = || {
+        let size = u128_of(answer.next()?).ok()?;
+        let names = (0..size)
+            .map(|_| {
+                let mut name = [0; 20];
+                name.copy_from_slice(&answer.next()?.to_bytes_be()[12..]);
+                Some(name)
+            })
+            .collect::<Option<Vec<Guardian>>>()?;
+        let quorum = u8::try_from(u128_of(answer.next()?).ok()?).ok()?;
+        Some(Group { names, quorum })
+    };
+    let mut groups = || {
+        Some(Groups {
+            operators: group()?,
+            cosigners: group()?,
+            recovery: group()?,
+        })
+    };
+    groups().ok_or_else(|| Error::Unreachable("bad list of guardians".to_owned()))
+}
+
+fn guardians_of(groups: Vec<Felt>, set: &[Felt]) -> Result<Guardians> {
+    Ok(Guardians {
+        groups: read_groups(&mut groups.into_iter())?,
+        set: u32::try_from(single(set)?)
+            .map_err(|_| Error::Unreachable("bad set number".to_owned()))?,
+    })
+}
+
+/// An `Option`, which has a zero in front if there is something.
+fn pending_of(answer: Vec<Felt>) -> Result<Option<Pending>> {
+    let odd = || Error::Unreachable("bad pending guardians".to_owned());
+    let mut answer = answer.into_iter();
+    let kind = answer.next().ok_or_else(odd)?;
+    if kind == Felt::ONE {
+        return Ok(None);
     }
-    Ok((bitmap, picked))
+    if kind != Felt::ZERO {
+        return Err(odd());
+    }
+    let groups = read_groups(&mut answer)?;
+    let rest: Vec<_> = answer.collect();
+    let [since, recovery] = rest.as_slice() else {
+        return Err(odd());
+    };
+    Ok(Some(Pending {
+        groups,
+        since: units(u128_of(*since)?)?,
+        recovery: *recovery != Felt::ZERO,
+    }))
+}
+
+/// An answer that is one number.
+fn single(answer: &[Felt]) -> Result<u64> {
+    match answer {
+        [number] => units(u128_of(*number)?),
+        _ => Err(Error::Unreachable("bad number".to_owned())),
+    }
 }
 
 /// `r`, `s` and `v` as the vault reads them.

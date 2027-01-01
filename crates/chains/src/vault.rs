@@ -4,6 +4,8 @@
 //! Every amount is in units of the token on Stellar, which has 7 decimals. A vault counts in the same units, so only
 //! the module of a network knows how many wei, lamports or fri one of them is.
 
+use std::collections::{BTreeMap, HashSet};
+
 use async_trait::async_trait;
 use bitcoin::{
     key::Secp256k1,
@@ -15,7 +17,7 @@ use bitcoin::{
 use sha3::{Digest, Keccak256};
 use toketoke_attestation::{Action, SourceEvent, Transfer, Word, asset_id};
 use toketoke_bitcoin::{
-    hash::Native,
+    hash::{Native, Sha256},
     script::{self, Party},
 };
 
@@ -24,8 +26,6 @@ pub type Guardian = [u8; 20];
 /// `r`, `s` and `v`, which is 27 or 28.
 pub type Signature = [u8; 65];
 
-/// The keys of a vault are fixed, so it only ever has this set.
-const ONLY_SET: u32 = 1;
 /// The tokens are gone when a release is signed, so what it says stays true.
 const NEVER: u64 = u64::MAX;
 
@@ -89,11 +89,19 @@ impl Route {
         script::deposit_commit(&Native, &self.stellar, salt, &gateway, to)
     }
 
-    /// What guardians attest to one of the two registries on Stellar. `recipient` is an XDR `ScAddress`.
+    /// The same for an account that an exchange shares among its customers: `memo` says whose the coins are.
+    pub fn inner(&self, salt: u32, to: &Party, memo: Option<u64>) -> Word {
+        with_memo(self.commit(salt, to), memo)
+    }
+
+    /// What guardians attest to one of the two registries on Stellar. `recipient` is an XDR `ScAddress`, and `memo` the
+    /// one that the deposit address stands for. With a memo the index is another one, which keeps the attested id from
+    /// passing for the id of a deposit without a memo: that would create the tokens twice.
     pub fn credit(
         &self,
         deposit: &Deposit,
         recipient: Vec<u8>,
+        memo: Option<u64>,
         registry: Word,
         guardian_set: u32,
         expiry: u64,
@@ -103,8 +111,8 @@ impl Route {
             source: SourceEvent {
                 network: self.network,
                 emitter: self.vault,
-                id: deposit.id,
-                index: 0,
+                id: with_memo(deposit.id, memo),
+                index: memo.is_some().into(),
             },
             destination_network: self.stellar,
             destination_contract: registry,
@@ -116,8 +124,8 @@ impl Route {
         }
     }
 
-    /// What guardians sign to have the vault pay.
-    pub fn release(&self, release: &Release) -> Transfer {
+    /// What guardians sign to have the vault pay. `set` is the vault's current set number.
+    pub fn release(&self, release: &Release, set: u32) -> Transfer {
         Transfer {
             action: Action::Release,
             source: SourceEvent {
@@ -131,10 +139,65 @@ impl Route {
             asset: self.asset(),
             amount: word(release.units),
             recipient: release.recipient.to_vec(),
-            guardian_set: ONLY_SET,
+            guardian_set: set,
             expiry: NEVER,
         }
     }
+
+    /// Both groups sign it to have the vault take in what waits at the address of `commit`. Like all that follow, it is
+    /// only good for the 7 days before `expiry`, and `set` is the vault's current set number.
+    pub fn sweep(&self, commit: Word, set: u32, expiry: u64) -> Transfer {
+        self.own(Action::Sweep, commit, set, expiry)
+    }
+
+    /// Both groups sign it to name the groups with this [`Groups::hash`] as the next ones.
+    pub fn propose(&self, groups: Word, set: u32, expiry: u64) -> Transfer {
+        self.own(Action::Propose, groups, set, expiry)
+    }
+
+    /// The operators and co-signers of the new groups sign it to take over. It carries the number that they will have.
+    pub fn accept(&self, groups: Word, set: u32, expiry: u64) -> Transfer {
+        self.own(Action::Accept, groups, set.saturating_add(1), expiry)
+    }
+
+    /// The recovery holders sign it to name new groups once the guardians have been silent for long enough.
+    pub fn recover(&self, groups: Word, set: u32, expiry: u64) -> Transfer {
+        self.own(Action::Recover, groups, set, expiry)
+    }
+
+    /// An order to the vault about itself. It pays nobody.
+    fn own(&self, action: Action, id: Word, guardian_set: u32, expiry: u64) -> Transfer {
+        Transfer {
+            action,
+            source: SourceEvent {
+                network: self.network,
+                emitter: self.vault,
+                id,
+                index: 0,
+            },
+            destination_network: self.network,
+            destination_contract: self.vault,
+            asset: self.asset(),
+            amount: [0; 32],
+            recipient: Vec::new(),
+            guardian_set,
+            expiry,
+        }
+    }
+}
+
+/// Binds a memo to a commit or to the id of a deposit. Without a memo both stay what they are.
+pub fn with_memo(word: Word, memo: Option<u64>) -> Word {
+    match memo {
+        Some(memo) => Native.sha256(&[&word[..], &memo.to_be_bytes()].concat()),
+        None => word,
+    }
+}
+
+/// What a deposit address stands for when `refund`, an address on the vault's network, can take back what was not
+/// swept. `inner` comes from [`Route::inner`].
+pub fn refundable(inner: &Word, refund: &Word) -> Word {
+    Keccak256::digest([&inner[..], refund].concat()).into()
 }
 
 /// A number as 32 big-endian bytes.
@@ -175,19 +238,137 @@ pub fn signer(digest: &Word, signature: &Signature) -> Option<Guardian> {
     };
     let v = RecoveryId::from_i32(v).ok()?;
     let signature = RecoverableSignature::from_compact(&signature[..64], v).ok()?;
+    // Every signature has a twin with another `s`, and the vaults take only the one with the lower.
+    let mut lower = signature.to_standard();
+    lower.normalize_s();
+    if lower != signature.to_standard() {
+        return None;
+    }
     let message = Message::from_digest(*digest);
     let key = Secp256k1::verification_only().recover_ecdsa(&message, &signature);
     key.ok().map(|key| name(&key))
 }
 
-/// The guardians of a vault. Both groups have to sign a release.
+/// Some guardians, in ascending order, and how many of them have to sign.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Group {
+    pub names: Vec<Guardian>,
+    pub quorum: u8,
+}
+
+impl Group {
+    /// The places of the first `quorum` of them who signed `digest`, each with its signature, in ascending order. What
+    /// else is in `signatures` is left out. `Refused` if too few signed.
+    pub(crate) fn pick(
+        &self,
+        digest: &Word,
+        signatures: &[Signature],
+    ) -> Result<Vec<(usize, Signature)>> {
+        let signed: BTreeMap<_, _> = signatures
+            .iter()
+            .filter_map(|signature| {
+                let who = signer(digest, signature)?;
+                let place = self.names.iter().position(|name| *name == who)?;
+                Some((place, *signature))
+            })
+            .collect();
+        let quorum = usize::from(self.quorum);
+        if signed.len() < quorum {
+            let have = signed.len();
+            return Err(Error::Refused(format!(
+                "{have} of {quorum} signatures of a group"
+            )));
+        }
+        Ok(signed.into_iter().take(quorum).collect())
+    }
+}
+
+/// All who have a say in a vault. Its guardians can replace them, and the recovery holders can when the guardians are
+/// gone. Recovery holders never move a coin.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Groups {
+    pub operators: Group,
+    pub cosigners: Group,
+    pub recovery: Group,
+}
+
+impl Groups {
+    /// The bytes that a vault takes and hashes, or `None` if it would refuse them: every quorum is more than half of its
+    /// group, and nobody is named twice.
+    pub fn encode(&self) -> Option<Vec<u8>> {
+        let groups = [&self.operators, &self.cosigners, &self.recovery];
+        let mut sizes = Vec::new();
+        for group in groups {
+            let (size, quorum) = (group.names.len(), usize::from(group.quorum));
+            let ascending = group.names.is_sorted_by(|a, b| a < b);
+            if quorum > size || quorum <= size / 2 || !ascending {
+                return None;
+            }
+            sizes.push(u8::try_from(size).ok()?);
+        }
+        let names: Vec<_> = groups.iter().flat_map(|g| &g.names).collect();
+        if names.iter().collect::<HashSet<_>>().len() != names.len() {
+            return None;
+        }
+        let mut bytes = groups.map(|g| g.quorum).to_vec();
+        bytes.extend(sizes);
+        bytes.extend(names.into_iter().flatten());
+        Some(bytes)
+    }
+
+    /// What [`Route::propose`], [`Route::accept`] and [`Route::recover`] name the groups by.
+    pub fn hash(&self) -> Option<Word> {
+        self.encode().map(|bytes| Keccak256::digest(bytes).into())
+    }
+
+    /// Reads what [`Groups::encode`] writes, and nothing else.
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        let (&[a, b, c, operators, cosigners, recovery], names) = bytes.split_first_chunk::<6>()?;
+        let (mut names, _) = names.as_chunks::<20>();
+        let mut group = |quorum, size: u8| {
+            let (first, rest) = names.split_at_checked(size.into())?;
+            names = rest;
+            let names = first.to_vec();
+            Some(Group { names, quorum })
+        };
+        let groups = Groups {
+            operators: group(a, operators)?,
+            cosigners: group(b, cosigners)?,
+            recovery: group(c, recovery)?,
+        };
+        (groups.encode()? == bytes).then_some(groups)
+    }
+}
+
+/// Who signs for a vault now. Everything that they sign names `set`, which grows by one with every change, so what was
+/// signed for an earlier one is worth nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Guardians {
-    /// In ascending order, like the co-signers.
-    pub operators: Vec<Guardian>,
-    pub operator_quorum: usize,
-    pub cosigners: Vec<Guardian>,
-    pub cosigner_quorum: usize,
+    pub set: u32,
+    pub groups: Groups,
+}
+
+/// Groups that were named and have not taken over.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pending {
+    pub groups: Groups,
+    /// When they were named, in unix seconds.
+    pub since: u64,
+    /// Named by the recovery holders, so that they wait for `delay`, and not by the guardians.
+    pub recovery: bool,
+}
+
+/// All that a vault says about its keys, of one block. Times are in seconds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Keys {
+    pub guardians: Guardians,
+    pub pending: Option<Pending>,
+    /// The last call that proved that both groups are there.
+    pub active: u64,
+    /// So long after `active` the recovery holders can name new groups.
+    pub quiet: u64,
+    /// So long do those wait before they can take over.
+    pub delay: u64,
 }
 
 /// One server of a network. A guardian asks two of them.
@@ -210,8 +391,15 @@ pub trait Vault: Send + Sync {
         Ok(true)
     }
 
-    /// The keys that the vault was made with.
+    /// What the wallet at `refund` has to send to take back all that waits at the address of `refundable(inner, refund)`,
+    /// in the form that wallets of the network take. It needs no guardian. [`Vault::waiting`] tells what is there.
+    fn refund(&self, inner: &Word, refund: &Word) -> serde_json::Value;
+
+    /// Who signs for the vault, as of the newest block.
     async fn guardians(&self) -> Result<Guardians>;
+
+    /// The same with all that can change it.
+    async fn keys(&self) -> Result<Keys>;
 
     /// The deposit with this id, once nothing can undo it. `tx` says where to look and is not believed.
     async fn deposit(&self, id: &Word, tx: &str) -> Result<Option<Deposit>>;
@@ -238,14 +426,37 @@ pub trait Vault: Send + Sync {
     ) -> Result<(Vec<Deposit>, String)>;
 }
 
-/// A transaction that costs us the network's fee and gives us no power: anybody may send the same.
+/// A transaction that costs us the network's fee and gives us no power: anybody may send the same. Signatures are of any
+/// guardians, in any order, and the network's module picks as many as the vault wants. All have to be for the set that
+/// the vault has now.
 #[derive(Clone, Debug)]
 pub enum Call {
     /// Move the coins at the address of `commit` into the vault. `known` counts the deposits it had before.
-    Sweep { commit: Word, known: u32 },
+    Sweep {
+        commit: Word,
+        known: u32,
+        expiry: u64,
+        signatures: Vec<Signature>,
+    },
     Release {
         release: Release,
-        /// Of any guardians, in any order. The network's module picks as many as the vault wants.
+        signatures: Vec<Signature>,
+    },
+    /// Name the next groups, or the current ones as a sign of life.
+    Propose {
+        groups: Groups,
+        expiry: u64,
+        signatures: Vec<Signature>,
+    },
+    /// Have the pending groups take over. The signatures are theirs.
+    Accept {
+        expiry: u64,
+        signatures: Vec<Signature>,
+    },
+    /// Name the next groups in place of guardians who are gone. The signatures are of the recovery holders.
+    Recover {
+        groups: Groups,
+        expiry: u64,
         signatures: Vec<Signature>,
     },
 }

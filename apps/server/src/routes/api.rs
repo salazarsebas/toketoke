@@ -8,10 +8,10 @@ use sha2::{Digest, Sha256};
 use sqlx::AssertSqlSafe;
 use time::OffsetDateTime;
 use toketoke_chains::scval;
-use toketoke_chains::vault::Kind;
+use toketoke_chains::vault::{self, Kind};
 use uuid::Uuid;
 
-use super::{Route, Snapshot, find, party};
+use super::{FeePlan, Least, Route, Snapshot, find, party};
 use crate::App;
 use crate::api::network::{self, Amount, QuoteRequest, Read};
 use crate::api::problem::Problem;
@@ -46,6 +46,27 @@ pub async fn readings(app: &App) -> Result<Vec<Reading>, Problem> {
 
 fn now() -> u64 {
     u64::try_from(OffsetDateTime::now_utc().unix_timestamp()).unwrap_or(0)
+}
+
+/// A quote and the instructions of a transfer stay good this long, so a fee that rises within it counts already.
+const QUOTE_SECONDS: u64 = 86_400;
+
+/// The smallest fees as the gateway had them, or as the deployment names them before it was read.
+fn plan(route: &Route, read: Option<&Read<Snapshot>>) -> FeePlan {
+    let named = Least {
+        min_in: route.deployment.rules.fee_min_in,
+        min_out: route.deployment.rules.fee_min_out,
+    };
+    read.and_then(|r| r.value.fees).unwrap_or(FeePlan {
+        current: named,
+        next: named,
+        from: 0,
+    })
+}
+
+/// The smallest fee that somebody who is told now may pay.
+fn told(plan: &FeePlan, deposit: bool) -> u64 {
+    plan.most(now(), now() + QUOTE_SECONDS, deposit)
 }
 
 struct Direction {
@@ -105,7 +126,7 @@ fn direction(route: &Route, read: Option<&Read<Snapshot>>, deposit: bool) -> Dir
         minimum: if deposit {
             rules.minimum
         } else {
-            rules.smallest_withdrawal()
+            rules.smallest_withdrawal(told(&plan(route, read), false))
         },
     }
 }
@@ -157,6 +178,7 @@ fn estimate(route: &Route) -> u32 {
 /// The two entries of the route list.
 pub fn routes(route: &Route, read: Option<&Read<Snapshot>>) -> Vec<Value> {
     let rules = &route.deployment.rules;
+    let plan = plan(route, read);
     [true, false]
         .map(|deposit| {
             let d = direction(route, read, deposit);
@@ -171,13 +193,43 @@ pub fn routes(route: &Route, read: Option<&Read<Snapshot>>) -> Vec<Value> {
                 "minimum": route.amount(d.minimum, from),
                 "maximum": route.amount(d.maximum, from),
                 "available": route.amount(d.available, from),
-                "fee": { "basis_points": rules.fee_ppm / 100, "minimum": route.amount(rules.fee_min, to) },
+                "fee": {
+                    "basis_points": basis_points(rules.fee_ppm),
+                    "minimum": route.amount(plan.at(now(), deposit), to),
+                    "next": plan.announced(now(), deposit).map(|(least, from)| {
+                        json!({ "minimum": route.amount(least, to), "from": network::time(from) })
+                    }),
+                },
                 "source_confirmations": 1,
                 "destination_confirmations": 1,
                 "estimated_seconds": estimate(route),
             })
         })
         .into()
+}
+
+/// Parts per million in hundredths of a percent, as a whole number where it is one.
+fn basis_points(ppm: u64) -> Value {
+    if ppm.is_multiple_of(100) {
+        json!(ppm / 100)
+    } else {
+        // Exact: a rate is far below what a float holds without rounding.
+        json!(u32::try_from(ppm).map(|p| f64::from(p) / 100.0).ok())
+    }
+}
+
+/// The two entries of `vaults` in the status: which set of guardians a vault has, and what is about to change.
+pub fn vault(route: &Route, read: Option<&Read<Snapshot>>) -> Option<Value> {
+    let keys = read?.value.keys.as_ref()?;
+    let pending = keys.change().map(|p| {
+        let ready = if p.recovery {
+            p.since.saturating_add(keys.delay)
+        } else {
+            p.since
+        };
+        json!({ "kind": if p.recovery { "recovery" } else { "guardians" }, "ready_at": network::time(ready) })
+    });
+    Some(json!({ "asset": route.asset(), "set": keys.set, "pending": pending }))
 }
 
 pub fn asset(route: &Route) -> Value {
@@ -197,7 +249,13 @@ pub fn asset(route: &Route) -> Value {
 }
 
 /// The direction named by the chains, and the amount in units, checked against the rules.
-fn check(route: &Route, from: &str, to: &str, amount: &Amount) -> Result<(bool, u64), Problem> {
+fn check(
+    route: &Route,
+    read: Option<&Read<Snapshot>>,
+    from: &str,
+    to: &str,
+    amount: &Amount,
+) -> Result<(bool, u64), Problem> {
     let d = &route.deployment;
     let deposit = match (from, to) {
         (from, STELLAR) if from == d.chain => true,
@@ -231,32 +289,83 @@ fn check(route: &Route, from: &str, to: &str, amount: &Amount) -> Result<(bool, 
         ));
     }
     let units = u64::try_from(n / factor).map_err(|_| network::above())?;
-    let d = direction(route, None, deposit);
-    if units < d.minimum {
+    // The limits are those of the deployment, and the smallest fee is the gateway's.
+    let rules = &route.deployment.rules;
+    let minimum = if deposit {
+        rules.minimum
+    } else {
+        rules.smallest_withdrawal(told(&plan(route, read), false))
+    };
+    if units < minimum {
         return Err(Problem::refused(
             "amount_below_minimum",
             "/amount/units",
             "Below the smallest transfer.",
         ));
     }
-    if units > d.maximum {
+    if units > rules.maximum {
         return Err(network::above());
     }
     Ok((deposit, units))
 }
 
-pub fn quote(route: &Route, q: QuoteRequest) -> Result<Value, Problem> {
-    let (deposit, units) = check(route, &q.source_chain, &q.destination_chain, &q.amount)?;
-    let fee = route.deployment.rules.fee(units);
+pub async fn quote(app: &App, route: &Route, q: QuoteRequest) -> Result<Value, Problem> {
+    let read = reading(app, route).await.ok();
+    let read = read.as_ref();
+    let (from, to) = (&q.source_chain, &q.destination_chain);
+    let (deposit, units) = check(route, read, from, to, &q.amount)?;
+    let fee = route
+        .deployment
+        .rules
+        .fee(units, told(&plan(route, read), deposit));
     let decimals = sides(route, deposit).3;
-    Ok(json!({
+    let mut quote = json!({
         "asset": route.asset(),
         "direction": if deposit { "deposit" } else { "withdrawal" },
         "send": { "units": q.amount.units, "decimals": q.amount.decimals },
         "fee": route.amount(fee, decimals),
         "receive": route.amount(units.saturating_sub(fee), decimals),
         "estimated_seconds": estimate(route),
-    }))
+    });
+    if !deposit {
+        // What the call of `withdraw` allows at most, in units of the token.
+        quote["max_fee"] = route.amount(fee, STELLAR_DECIMALS);
+    }
+    Ok(quote)
+}
+
+/// A memo is 64 bits written as a decimal number: no sign, no leading zero, nothing around it.
+fn memo_of(text: &str) -> Option<u64> {
+    let canonical =
+        text.bytes().all(|c| c.is_ascii_digit()) && (text == "0" || !text.starts_with('0'));
+    text.parse().ok().filter(|_| canonical)
+}
+
+/// Where a deposit goes: the account or contract, and the memo of a shared account. An `M...` recipient is its account
+/// with its memo.
+fn to_and_memo(r: &Request) -> Result<(String, Option<u64>), Problem> {
+    let refused = |pointer, detail: &str| Problem::refused("invalid_request", pointer, detail);
+    let memo = r
+        .memo
+        .as_deref()
+        .map(|m| {
+            memo_of(m)
+                .ok_or_else(|| refused("/memo", "A whole number of 64 bits, written plainly."))
+        })
+        .transpose()?;
+    match stellar_strkey::Strkey::from_string(&r.recipient) {
+        Ok(stellar_strkey::Strkey::MuxedAccountEd25519(muxed)) => {
+            if memo.is_some() {
+                return Err(refused("/memo", "An M address has its memo in it."));
+            }
+            let account = stellar_strkey::ed25519::PublicKey(muxed.ed25519).to_string();
+            Ok((account.as_str().to_owned(), Some(muxed.id)))
+        }
+        Ok(stellar_strkey::Strkey::Contract(_)) if memo.is_some() => {
+            Err(refused("/memo", "Only a classic account takes a memo."))
+        }
+        _ => Ok((r.recipient.clone(), memo)),
+    }
 }
 
 /// Stores a new transfer of a route with its instructions.
@@ -270,25 +379,24 @@ pub(crate) async fn create(
 ) -> Result<(), Problem> {
     // No instructions are handed out while the chains cannot be read.
     let read = reading(app, route).await?.recent()?;
-    let (deposit, units) = check(route, &r.source_chain, &r.destination_chain, &r.amount)?;
+    let (from, to) = (&r.source_chain, &r.destination_chain);
+    let (deposit, units) = check(route, Some(&read), from, to, &r.amount)?;
     let state = direction(route, Some(&read), deposit);
     if state.status != "open" {
         let detail = "This direction does not work right now, see the status.";
         return Err(Problem::refused("route_paused", "", detail));
     }
-    if r.refund_address.is_some() {
-        let detail = "This route has no refund_address.";
-        return Err(Problem::invalid(detail));
-    }
+    let least = told(&plan(route, Some(&read)), deposit);
+    let fee = route.deployment.rules.fee(units, least);
     let int = |n: u64| i64::try_from(n).map_err(Problem::internal);
     let new = New {
         id,
         key,
         hash,
         sats: int(units)?,
-        fee: int(route.deployment.rules.fee(units))?,
+        fee: int(fee)?,
         stellar: if deposit {
-            r.recipient.clone()
+            to_and_memo(r)?.0
         } else {
             r.sender.clone().unwrap_or_default()
         },
@@ -296,7 +404,12 @@ pub(crate) async fn create(
     if deposit {
         create_deposit(app, route, r, &new).await
     } else {
-        create_withdrawal(app, route, r, &new, units).await
+        if r.refund_address.is_some() || r.memo.is_some() {
+            return Err(Problem::invalid(
+                "A withdrawal has no refund_address and no memo.",
+            ));
+        }
+        create_withdrawal(app, route, r, &new, units, fee).await
     }
 }
 
@@ -304,27 +417,42 @@ async fn create_deposit(app: &App, route: &Route, r: &Request, new: &New) -> Res
     if r.sender.is_some() {
         return Err(Problem::invalid("A deposit has no sender."));
     }
-    let to = party(&r.recipient)
+    let (recipient, memo) = to_and_memo(r)?;
+    let to = party(&recipient)
         .ok_or_else(|| invalid_address("/recipient", "A Stellar account or contract address."))?;
+    let wanted = || {
+        let wanted = format!("A {} address of yours.", route.deployment.chain_name);
+        invalid_address("/refund_address", &wanted)
+    };
+    let refund_address = r.refund_address.as_deref().ok_or_else(wanted)?;
+    let refund = route
+        .courier
+        .parse_address(refund_address)
+        .filter(|a| *a != [0; 32] && *a != route.courier.route().vault)
+        .ok_or_else(wanted)?;
     let salt: i64 = sqlx::query_scalar("SELECT nextval('deposit_salt')")
         .fetch_one(&app.db)
         .await?;
-    let commit = route
-        .courier
-        .route()
-        .commit(u32::try_from(salt).map_err(Problem::internal)?, &to);
+    let salt32 = u32::try_from(salt).map_err(Problem::internal)?;
+    let inner = route.courier.route().inner(salt32, &to, memo);
+    let commit = vault::refundable(&inner, &refund);
     let address = route
         .courier
         .show_address(&route.courier.deposit_address(&commit));
     let mut tx = app.db.begin().await?;
     sqlx::query(
-        "INSERT INTO route_addresses (asset, commit, address, recipient, salt) VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO route_addresses (asset, commit, address, recipient, salt, refund, refund_address, inner_commit, memo) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(route.asset())
     .bind(commit.as_slice())
     .bind(address)
-    .bind(&r.recipient)
+    .bind(&recipient)
     .bind(salt)
+    .bind(refund.as_slice())
+    .bind(refund_address)
+    .bind(inner.as_slice())
+    .bind(memo.map(|m| m.to_string()))
     .execute(&mut *tx)
     .await?;
     let side = Side {
@@ -344,6 +472,7 @@ async fn create_withdrawal(
     r: &Request,
     new: &New,
     units: u64,
+    fee: u64,
 ) -> Result<(), Problem> {
     let sender = r
         .sender
@@ -377,6 +506,7 @@ async fn create_withdrawal(
         ("salt", scval::bytes(&salt)),
         ("units", Ok(scval::i128(i128::from(units)))),
         ("recipient", scval::bytes(&recipient)),
+        ("max_fee", Ok(scval::i128(i128::from(fee)))),
     ];
     let mut arguments = Vec::new();
     for (name, value) in values {

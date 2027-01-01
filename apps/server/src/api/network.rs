@@ -310,8 +310,13 @@ pub async fn status(State(app): State<App>) -> Result<Json<Value>, Problem> {
             ));
         }
     }
+    let vaults: Vec<Value> = readings
+        .iter()
+        .filter_map(|(route, read)| routes::api::vault(route, read.as_ref()))
+        .collect();
     Ok(Json(json!({
         "status": status,
+        "vaults": vaults,
         "checked_at": rfc3339(OffsetDateTime::now_utc()),
         "contracts": {
             "bridge": b.bridge_contract,
@@ -514,7 +519,7 @@ pub async fn quote(
 ) -> Result<Json<Value>, Problem> {
     let Json(q) = body.map_err(|e| Problem::invalid(e.body_text()))?;
     if let Some(route) = routes::api::pick(&app, &q.asset)? {
-        return routes::api::quote(route, q).map(Json);
+        return routes::api::quote(&app, route, q).await.map(Json);
     }
     let b: Read<Bridge> = last(&app, "bridge").await?;
     let b = b.value;

@@ -3,10 +3,12 @@
 
 use serde::Deserialize;
 use toketoke_attestation::{Word, ed25519_message};
+use toketoke_bitcoin::script::Party;
 use toketoke_chains::{
+    btc::bitcoin::secp256k1::SecretKey,
     scval,
     stellar::xdr::{Limits as XdrLimits, ScAddress, WriteXdr},
-    vault::{self, Deposit, Guardian, Kind, Release, Route, Vault},
+    vault::{self, Deposit, Guardian, Guardians, Kind, Release, Route, Vault, refundable},
 };
 
 use crate::{
@@ -15,6 +17,9 @@ use crate::{
     journal::{Entry, Transferred},
     one_time, unreachable,
 };
+
+/// Orders to a vault that were signed in the same half hour are identical, and last 60 to 90 minutes.
+const ORDER_PERIOD: u64 = 1_800;
 
 /// Most that one key signs for one vault, in units of the token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +64,11 @@ pub struct Served {
     pub gateway: String,
     pub route: Route,
     pub limits: Limits,
+    /// Hashes of the groups that this operator has compared. A sign of life names the groups of the vault again, and two
+    /// servers that lie together could otherwise have the guardians name somebody else's.
+    pub groups: Vec<Word>,
+    /// Hashes of groups that the recovery holders may name, because this operator knows why.
+    pub recovery: Vec<Word>,
 }
 
 /// A guardian registry of the gateway and its current set.
@@ -69,12 +79,37 @@ pub struct Registry {
     pub keys: Vec<[u8; 32]>,
 }
 
+/// What the server says that a deposit address stands for.
+#[derive(Clone, Copy, Debug)]
+pub struct Terms<'a> {
+    /// `G...` or `C...`.
+    pub to: &'a str,
+    pub salt: u32,
+    pub memo: Option<u64>,
+    /// Who can take the coins back, on the vault's network.
+    pub refund: Word,
+}
+
+impl Terms<'_> {
+    /// The commit that follows from them.
+    fn commit(&self, route: &Route) -> Result<Word, Refusal> {
+        let to = party(self.to).map_err(|_| Refusal::WrongRecipient)?;
+        // The gateway credits no contract with a memo, so these coins could only go back.
+        if self.memo.is_some() && matches!(to, Party::Contract(_)) {
+            return Err(Refusal::MemoNotAllowed);
+        }
+        let inner = route.inner(self.salt, &to, self.memo);
+        Ok(refundable(&inner, &self.refund))
+    }
+}
+
 /// What one pair of sources says is true of a deposit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Credit {
     pub deposit: Deposit,
     /// `G...` or `C...`.
     pub to: String,
+    pub memo: Option<u64>,
     pub operators: Registry,
     pub cosigners: Registry,
 }
@@ -84,12 +119,35 @@ pub struct Credit {
 pub struct Wanted<'a> {
     pub id: Word,
     pub tx: &'a str,
-    pub to: &'a str,
-    pub salt: u32,
+    pub terms: Terms<'a>,
+}
+
+/// What both pairs of sources say of coins that are to enter a vault.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sweep {
+    pub commit: Word,
+    pub guardians: Guardians,
+}
+
+/// A release, and who signs for the vault that pays it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Payout {
+    pub release: Release,
+    pub guardians: Guardians,
+}
+
+/// A signature that a vault takes.
+#[derive(Clone, Copy, Debug)]
+pub struct Signed {
+    /// The set number of the vault that it is for.
+    pub set: u32,
+    pub expiry: u64,
+    pub guardian: Guardian,
+    pub signature: vault::Signature,
 }
 
 /// The gateway has to be the one of the vault that this guardian looks at.
-async fn settings<G: Gate, V: Vault + ?Sized>(
+pub(crate) async fn settings<G: Gate, V: Vault + ?Sized>(
     gate: &G,
     vault: &V,
     served: &Served,
@@ -145,8 +203,7 @@ async fn credit_facts<G: Gate, V: Vault + ?Sized>(
         .map_err(unreachable)?
         .filter(|d| d.id == wanted.id)
         .ok_or(Refusal::NoDeposit)?;
-    let to = party(wanted.to)?;
-    if deposit.commit != served.route.commit(wanted.salt, &to) {
+    if deposit.commit != wanted.terms.commit(&served.route)? {
         return Err(Refusal::WrongRecipient);
     }
     if gate.credited(&wanted.id).await.map_err(unreachable)? {
@@ -166,7 +223,8 @@ async fn credit_facts<G: Gate, V: Vault + ?Sized>(
     }
     let facts = Credit {
         deposit,
-        to: wanted.to.into(),
+        to: wanted.terms.to.into(),
+        memo: wanted.terms.memo,
         operators: registry(gate, &config.operators, policy.operator_quorum).await?,
         cosigners: registry(gate, &config.cosigners, policy.cosigner_quorum).await?,
     };
@@ -228,11 +286,17 @@ pub fn attest(
         .and_then(|a| a.to_xdr(XdrLimits::none()).ok())
         .ok_or(Refusal::WrongRecipient)?;
     let expiry = (now / PERIOD + 2) * PERIOD;
-    let transfer = served
-        .route
-        .credit(&facts.deposit, recipient, group.id, group.set, expiry);
+    let transfer = served.route.credit(
+        &facts.deposit,
+        recipient,
+        facts.memo,
+        group.id,
+        group.set,
+        expiry,
+    );
     let new = Transferred {
         recipient: facts.to.clone(),
+        memo: facts.memo,
         units: facts.deposit.units,
         at: now,
     };
@@ -253,12 +317,129 @@ pub fn attest(
     })
 }
 
+/// When an order to a vault that is signed now ends.
+pub(crate) fn order_expiry(now: u64) -> u64 {
+    (now / ORDER_PERIOD + 3) * ORDER_PERIOD
+}
+
+/// The key of this identity, if its role's group has it now.
+pub(crate) fn member<'a>(
+    identity: &'a Identity,
+    guardians: &Guardians,
+) -> Result<&'a SecretKey, Refusal> {
+    let group = match identity.role {
+        Role::Operator => &guardians.groups.operators,
+        Role::Cosigner => &guardians.groups.cosigners,
+    };
+    let key = identity.message.as_ref();
+    key.filter(|key| group.names.contains(&vault::guardian(key)))
+        .ok_or(Refusal::NotMyKey(identity.role.plural()))
+}
+
+async fn sweep_facts<G: Gate, V: Vault + ?Sized>(
+    gate: &G,
+    vault: &V,
+    served: &Served,
+    commit: Word,
+    terms: Terms<'_>,
+) -> Result<(Sweep, u64), Refusal> {
+    let config = settings(gate, vault, served).await?;
+    if gate.stops().await.map_err(unreachable)?.credits {
+        return Err(Refusal::CreditsStopped);
+    }
+    if commit != terms.commit(&served.route)? {
+        return Err(Refusal::WrongRecipient);
+    }
+    let waiting = vault.waiting(&[commit]).await.map_err(unreachable)?;
+    let [units] = waiting[..] else {
+        return Err(unreachable("another number of amounts than asked for"));
+    };
+    if i128::from(units) < config.minimum {
+        return Err(Refusal::NothingWaiting {
+            units,
+            min: config.minimum,
+        });
+    }
+    // The vault splits what is above its maximum. What this key would not attest afterwards it also keeps out, because
+    // inside the vault nobody can take it back any more.
+    let largest = i128::from(units).min(config.maximum);
+    if largest > i128::from(served.limits.deposit) {
+        return Err(Refusal::TooManyUnits {
+            units: largest,
+            max: served.limits.deposit,
+        });
+    }
+    // The gateway credits none of its own contracts.
+    let ours = [
+        &config.token,
+        &config.issuer,
+        &config.operators,
+        &config.cosigners,
+        &served.gateway,
+    ];
+    let receives = !ours.iter().any(|ours| *ours == terms.to)
+        && gate
+            .receives(&config.token, terms.to, units.into())
+            .await
+            .map_err(unreachable)?;
+    if !receives {
+        return Err(Refusal::CannotReceive);
+    }
+    let facts = Sweep {
+        commit,
+        guardians: vault.guardians().await.map_err(unreachable)?,
+    };
+    Ok((facts, gate.now().await.map_err(unreachable)?))
+}
+
+/// Both pairs of sources must find that the coins at the address of `commit` can enter the vault and be credited. Until
+/// then whoever sent them can take them back. Returns the facts and the time of the ledger.
+pub async fn sweep<G: Gate, V: Vault + ?Sized>(
+    gates: &[G; 2],
+    vaults: [&V; 2],
+    served: &Served,
+    commit: Word,
+    terms: Terms<'_>,
+) -> Result<(Sweep, u64), Refusal> {
+    let (a, b) = tokio::join!(
+        sweep_facts(&gates[0], vaults[0], served, commit, terms),
+        sweep_facts(&gates[1], vaults[1], served, commit, terms)
+    );
+    agreed(a?, b?)
+}
+
+fn agreed<T: PartialEq>((a, then): (T, u64), (b, now): (T, u64)) -> Result<(T, u64), Refusal> {
+    match a == b {
+        true => Ok((a, one_time(then, now)?)),
+        false => Err(Refusal::SourcesDisagree),
+    }
+}
+
+/// Signs the order to take the coins in. It pays nobody, and the vault keeps what it takes in, so the journal does not
+/// need to know.
+pub fn sign_sweep(
+    identity: &Identity,
+    served: &Served,
+    facts: &Sweep,
+    now: u64,
+) -> Result<Signed, Refusal> {
+    let key = member(identity, &facts.guardians)?;
+    let (set, expiry) = (facts.guardians.set, order_expiry(now));
+    let digest = served.route.sweep(facts.commit, set, expiry).digest();
+    Ok(Signed {
+        set,
+        expiry,
+        guardian: vault::guardian(key),
+        signature: vault::sign(key, &digest),
+    })
+}
+
 async fn release_facts<G: Gate, V: Vault + ?Sized>(
     gate: &G,
     vault: &V,
     served: &Served,
     id: Word,
-) -> Result<(Release, u64), Refusal> {
+) -> Result<(Payout, u64), Refusal> {
     settings(gate, vault, served).await?;
     let record = gate
         .withdrawal(&id)
@@ -285,7 +466,8 @@ async fn release_facts<G: Gate, V: Vault + ?Sized>(
         recipient: record.recipient,
         units,
     };
-    Ok((release, now))
+    let guardians = vault.guardians().await.map_err(unreachable)?;
+    Ok((Payout { release, guardians }, now))
 }
 
 /// Both pairs of sources must have the same record. Returns what the vault is to pay and the time of the ledger.
@@ -294,32 +476,27 @@ pub async fn release<G: Gate, V: Vault + ?Sized>(
     vaults: [&V; 2],
     served: &Served,
     id: Word,
-) -> Result<(Release, u64), Refusal> {
+) -> Result<(Payout, u64), Refusal> {
     let (a, b) = tokio::join!(
         release_facts(&gates[0], vaults[0], served, id),
         release_facts(&gates[1], vaults[1], served, id)
     );
-    let ((a, then), (b, now)) = (a?, b?);
-    if a != b {
-        return Err(Refusal::SourcesDisagree);
-    }
-    Ok((a, one_time(then, now)?))
+    agreed(a?, b?)
 }
 
-/// Writes the journal and then signs. Returns the key's name in the vault with the signature.
+/// Writes the journal and then signs, for the set that the vault has now.
 pub fn sign(
     identity: &Identity,
     journal: &mut Journal,
     served: &Served,
-    release: &Release,
+    payout: &Payout,
     now: u64,
-) -> Result<(Guardian, vault::Signature), Refusal> {
-    let key = identity
-        .message
-        .as_ref()
-        .ok_or(Refusal::NotMyKey(identity.role.plural()))?;
+) -> Result<Signed, Refusal> {
+    let key = member(identity, &payout.guardians)?;
+    let release = &payout.release;
     let new = Transferred {
         recipient: hex::encode(release.recipient),
+        memo: None,
         units: release.units,
         at: now,
     };
@@ -331,6 +508,12 @@ pub fn sign(
             served.limits.payouts_per_day,
         )
         .map_err(entry)?;
-    let digest = served.route.release(release).digest();
-    Ok((vault::guardian(key), vault::sign(key, &digest)))
+    let set = payout.guardians.set;
+    let message = served.route.release(release, set);
+    Ok(Signed {
+        set,
+        expiry: message.expiry,
+        guardian: vault::guardian(key),
+        signature: vault::sign(key, &message.digest()),
+    })
 }

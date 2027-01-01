@@ -176,11 +176,16 @@ pub struct Transfer {
     pub route_commit: Option<Vec<u8>>,
     pub route_address: Option<String>,
     pub route_salt: Option<i64>,
+    pub route_refund: Option<Vec<u8>>,
+    pub route_refund_address: Option<String>,
+    pub route_inner: Option<Vec<u8>>,
+    pub route_memo: Option<String>,
 }
 
 /// Start of every query that returns a `Transfer`.
 pub const SELECT: &str = "SELECT t.*, a.address, a.refund_address, a.salt, a.version AS version_of_keys, a.witness_script, \
-     r.address AS route_address, r.salt AS route_salt \
+     r.address AS route_address, r.salt AS route_salt, r.refund AS route_refund, \
+     r.refund_address AS route_refund_address, r.inner_commit AS route_inner, r.memo AS route_memo \
      FROM transfers t LEFT JOIN deposit_addresses a ON a.id = t.deposit_address_id \
      LEFT JOIN route_addresses r ON r.asset = t.asset AND r.commit = t.route_commit";
 
@@ -328,7 +333,13 @@ impl Context {
         let d = &route.deployment;
         match (t.status.as_str(), t.reason.as_deref()) {
             ("awaiting_funds", _) if t.direction == "deposit" => {
-                let (Some(address), Some(commit)) = (&t.route_address, &t.route_commit) else {
+                // An address of an earlier deployment has no refund, and nobody should pay it.
+                let (Some(address), Some(commit), Some(refund), Some(inner)) = (
+                    &t.route_address,
+                    &t.route_commit,
+                    &t.route_refund,
+                    &t.route_inner,
+                ) else {
                     return Value::Null;
                 };
                 json!({
@@ -337,9 +348,11 @@ impl Context {
                     "deposit_address": {
                         "address": address,
                         "recipient": t.stellar_address,
-                        "refund_address": null,
+                        "refund_address": t.route_refund_address,
                         "minimum": route.amount(d.rules.minimum, d.decimals),
-                        "derivation": { "type": "vault", "salt": t.route_salt, "commit": hex::encode(commit) },
+                        "derivation": { "type": "vault", "salt": t.route_salt, "memo": t.route_memo,
+                            "refund": hex::encode(refund), "inner": hex::encode(inner),
+                            "commit": hex::encode(commit) },
                     },
                 })
             }
@@ -359,6 +372,18 @@ impl Context {
                 "account": t.stellar_address,
                 "asset": d.token_asset,
             }),
+            _ => Value::Null,
+        }
+    }
+
+    /// The transaction with which the depositor takes back what is at the address, as long as the vault has not
+    /// shown a sweep for this transfer.
+    fn route_refund(route: &Route, t: &Transfer) -> Value {
+        let word = |b: &Option<Vec<u8>>| b.as_deref().map(bytes32);
+        match (word(&t.route_inner), word(&t.route_refund)) {
+            (Some(inner), Some(refund)) if t.direction == "deposit" && t.message_id.is_none() => {
+                route.courier.refund(&inner, &refund)
+            }
             _ => Value::Null,
         }
     }
@@ -404,8 +429,9 @@ impl Context {
             Some(&t.stellar_address)
         };
         let refund_address = if deposit {
-            // A deposit of a route goes into a vault and nowhere else.
-            t.refund_address.clone()
+            t.refund_address
+                .clone()
+                .or_else(|| t.route_refund_address.clone())
         } else {
             Some(t.stellar_address.clone())
         };
@@ -448,6 +474,7 @@ impl Context {
             "recipient": recipient,
             "refund_address": refund_address,
             "next_action": next_action,
+            "refund": route.map_or(Value::Null, |r| Self::route_refund(r, t)),
             "source_transaction": t.source_tx.as_ref()
                 .map(|h| transaction(source, h, t.source_index, t.source_height)),
             "destination_transaction": t.dest_tx.as_ref()

@@ -41,6 +41,8 @@ pub fn router() -> Router<App> {
             post(routes::relay::attestation),
         )
         .route("/relay/v1/route-signatures", post(routes::relay::signature))
+        .route("/relay/v1/route-sweeps", post(routes::relay::sweep))
+        .route("/relay/v1/route-lives", post(routes::relay::life))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(Extension(Shared::default()))
 }
@@ -119,9 +121,10 @@ async fn gather(app: &App) -> Result<Value, Problem> {
         .collect();
     let mut work = json!({ "deposits": deposits, "orders": orders });
     if !app.chains.routes().is_empty() {
-        let (credits, releases) = routes::relay::work(app).await?;
-        work["credits"] = Value::Array(credits);
-        work["releases"] = Value::Array(releases);
+        let routes = routes::relay::work(app).await?;
+        work["sweeps"] = Value::Array(routes.sweeps);
+        work["credits"] = Value::Array(routes.credits);
+        work["releases"] = Value::Array(routes.releases);
     }
     Ok(work)
 }

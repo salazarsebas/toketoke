@@ -11,9 +11,16 @@ use crate::{patience, vault::Error, vault::Result};
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// What the vault can say when it refuses a call.
-const ERRORS: [&str; 8] = [
+const ERRORS: [&str; 15] = [
     "BelowMinimum()",
-    "WrongGuardians()",
+    "BadGroups()",
+    "BadExpiry()",
+    "NotYours()",
+    "NothingThere()",
+    "NotQuiet()",
+    "NothingPending()",
+    "AlreadyPending()",
+    "TooEarly()",
     "WrongQuorum()",
     "BadSignature()",
     "AlreadyPaid()",

@@ -4,6 +4,7 @@
 pub mod deposit;
 pub mod identity;
 pub mod journal;
+pub mod keys;
 pub mod pace;
 pub mod payout;
 pub mod policy;
@@ -96,6 +97,12 @@ pub enum Refusal {
     NoDeposit,
     #[error("the deposit was not sent to the address of this recipient")]
     WrongRecipient,
+    #[error("only an account can be shared by many, and the recipient is a contract")]
+    MemoNotAllowed,
+    #[error("the recipient cannot receive these tokens now")]
+    CannotReceive,
+    #[error("{units} units wait at the address, and the vault takes no less than {min}")]
+    NothingWaiting { units: u64, min: i128 },
     #[error("the gateway already created tokens for this deposit")]
     Credited,
     #[error("with this deposit there would be more tokens than the vault holds")]
@@ -106,6 +113,24 @@ pub enum Refusal {
     Released,
     #[error("{units} units are more than this operator signs at once ({max})")]
     TooManyUnits { units: i128, max: u64 },
+
+    // The keys of those vaults
+    #[error("the vault's groups {0} are not in this operator's settings")]
+    UnknownGroups(String),
+    #[error("the guardians named other groups, {0}, and a sign of life would take their place")]
+    ChangePending(String),
+    #[error("the recovery holders named the groups {0}, which this operator expects")]
+    RecoveryExpected(String),
+    #[error("a vault refuses these groups")]
+    BadGroups,
+    #[error("the groups that wait in the vault are not these")]
+    NotPending,
+    #[error(
+        "the vault takes this only from {from} on, and the signatures would be good until {until}"
+    )]
+    TooEarly { from: u64, until: u64 },
+    #[error("signatures are good for 7 days at most, and not in the past")]
+    BadExpiry,
 }
 
 /// The time of the ledger. Both sources say it, and the earlier one is used.

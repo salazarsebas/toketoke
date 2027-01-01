@@ -17,7 +17,7 @@ use crate::chain::{
     AccountState, Attestation, Burned, Call, GatewayEvent, Gateways, GuardianSet, Issuer, Result,
     Stops,
 };
-use crate::routes::{Current, Route};
+use crate::routes::{Current, FeePlan, Least, Route};
 
 /// A set of guardians lasts for months, and every pass of every route wants to know it.
 const SETS: Duration = Duration::from_secs(60);
@@ -76,6 +76,7 @@ impl Live {
             gateway,
             id,
             to,
+            memo,
             units,
             operators,
             cosigners,
@@ -89,6 +90,7 @@ impl Live {
         let args = gateway::credit_args(
             id,
             to,
+            *memo,
             i128::from(*units),
             attestation(operators)?,
             attestation(cosigners)?,
@@ -125,8 +127,9 @@ impl Gateways for Live {
                 .and_then(|b| b.try_into().ok())
                 .unwrap_or_default();
             match gateway::event(e).map_err(unreachable)? {
-                gateway::GatewayEvent::Credited { id, .. } => {
-                    found.push(GatewayEvent::Credited { id, tx });
+                gateway::GatewayEvent::Credited { id, fee, .. } => {
+                    let fee = units(fee);
+                    found.push(GatewayEvent::Credited { id, fee, tx });
                 }
                 gateway::GatewayEvent::Withdrawn { id, .. } => {
                     found.push(GatewayEvent::Withdrawn { id, tx });
@@ -160,6 +163,19 @@ impl Gateways for Live {
         Ok(Stops {
             credits: stops.credits,
             withdrawals_until: stops.withdrawals_until,
+        })
+    }
+
+    async fn gateway_fees(&self, contract: &str) -> Result<FeePlan> {
+        let plan = self.gateway(contract).fees().await.map_err(from_read)?;
+        let least = |f: gateway::Fees| Least {
+            min_in: units(f.min_in),
+            min_out: units(f.min_out),
+        };
+        Ok(FeePlan {
+            current: least(plan.current),
+            next: least(plan.next),
+            from: plan.from,
         })
     }
 

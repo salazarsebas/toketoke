@@ -5,9 +5,11 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use toketoke_chains::{
-    bridge::Terms,
+    bridge,
     btc::bitcoin::{OutPoint, Txid},
 };
+
+use crate::route::Terms;
 
 /// More than all that the server offers at once, and little enough to hold.
 const MOST_BYTES: usize = 2 << 20;
@@ -19,12 +21,58 @@ pub struct Work {
     /// Txids of payouts that lack signatures.
     #[serde(default)]
     pub orders: Vec<String>,
-    /// Deposits of vaults on other networks.
+    /// Coins at deposit addresses of vaults on other networks, which wait to be taken in.
+    #[serde(default)]
+    pub sweeps: Vec<Sweep>,
+    /// Deposits of those vaults.
     #[serde(default)]
     pub credits: Vec<Credit>,
     /// Withdrawals through their gateways.
     #[serde(default)]
     pub releases: Vec<Release>,
+}
+
+/// What a deposit address stands for.
+#[derive(Debug, Deserialize)]
+pub struct RouteTerms {
+    pub to: String,
+    pub salt: u32,
+    /// Whose the coins are, if `to` is an account that an exchange shares among its customers. A decimal number of 64
+    /// bits, as text, because JavaScript would round it.
+    #[serde(default)]
+    pub memo: Option<String>,
+    /// The address on the vault's network that can take the coins back. Hex, 32 bytes.
+    pub refund: String,
+}
+
+impl RouteTerms {
+    /// `None` if they are not written as agreed.
+    pub fn parse(&self) -> Option<Terms<'_>> {
+        let memo = match &self.memo {
+            None => None,
+            Some(text) => {
+                let memo: u64 = text.parse().ok()?;
+                // One way to write each, without a sign or zeros in front.
+                Some(memo).filter(|memo| memo.to_string() == *text)?;
+                Some(memo)
+            }
+        };
+        Some(Terms {
+            to: &self.to,
+            salt: self.salt,
+            memo,
+            refund: word(&self.refund)?,
+        })
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Sweep {
+    pub asset: String,
+    pub gateway: String,
+    /// Hex, 32 bytes.
+    pub commit: String,
+    pub terms: RouteTerms,
 }
 
 #[derive(Debug, Deserialize)]
@@ -35,8 +83,7 @@ pub struct Credit {
     pub id: String,
     /// The transaction that moved the coins into the vault.
     pub tx: String,
-    pub to: String,
-    pub salt: u32,
+    pub terms: RouteTerms,
 }
 
 #[derive(Debug, Deserialize)]
@@ -54,6 +101,7 @@ pub fn word(text: &str) -> Option<[u8; 32]> {
     Some(word)
 }
 
+/// To `route-attestations`.
 #[derive(Serialize)]
 pub struct RouteAttestation<'a> {
     pub asset: &'a str,
@@ -64,10 +112,36 @@ pub struct RouteAttestation<'a> {
     pub signature: String,
 }
 
+/// To `route-sweeps`.
+#[derive(Serialize)]
+pub struct SweepSignature<'a> {
+    pub asset: &'a str,
+    pub commit: &'a str,
+    /// Set number of the vault that it is signed for.
+    pub guardian_set: u32,
+    pub expiry: u64,
+    pub guardian: String,
+    pub signature: String,
+}
+
+/// To `route-lives`: the signature of a proposal that names the vault's current groups again. Nobody asks for it.
+#[derive(Serialize)]
+pub struct LifeSignature<'a> {
+    pub gateway: &'a str,
+    /// Set number of the vault that it is signed for.
+    pub guardian_set: u32,
+    pub expiry: u64,
+    pub guardian: String,
+    pub signature: String,
+}
+
+/// To `route-signatures`.
 #[derive(Serialize)]
 pub struct RouteSignature<'a> {
     pub asset: &'a str,
     pub id: &'a str,
+    /// Set number of the vault that it is signed for. After a change of keys the same release is signed again.
+    pub guardian_set: u32,
     pub guardian: String,
     pub signature: String,
 }
@@ -90,11 +164,11 @@ pub struct WireTerms {
 
 impl Deposit {
     /// `None` if it is not written as agreed.
-    pub fn parse(&self) -> Option<(OutPoint, Terms)> {
+    pub fn parse(&self) -> Option<(OutPoint, bridge::Terms)> {
         let txid: Txid = self.txid.parse().ok()?;
         let mut refund = [0; 20];
         hex::decode_to_slice(&self.terms.refund, &mut refund).ok()?;
-        let terms = Terms {
+        let terms = bridge::Terms {
             version: self.terms.version,
             to: self.terms.to.clone(),
             salt: self.terms.salt,

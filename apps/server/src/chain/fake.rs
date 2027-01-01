@@ -13,7 +13,7 @@ use super::{
     Txid, Wallet, Withdrawal,
 };
 use super::{Burned, GatewayEvent, Gateways, GuardianSet, Issuer, Stops};
-use crate::routes::{Current, Route};
+use crate::routes::{Current, FeePlan, Least, Route};
 
 #[derive(Default)]
 pub struct Order {
@@ -82,6 +82,8 @@ pub struct State {
     pub minted: BTreeSet<(String, [u8; 32])>,
     pub burned: BTreeMap<(String, [u8; 32]), Burned>,
     pub route_stops: Stops,
+    /// The smallest fees of the gateways. None: 1000 units in both directions.
+    pub route_fees: Option<FeePlan>,
     /// The guardian sets of the registries, by address. Version 1 is all there is.
     pub registries: BTreeMap<String, GuardianSet>,
     /// Room of every issuer of a route, unlimited unless a test says otherwise.
@@ -330,13 +332,17 @@ impl Fake {
 fn apply(s: &mut State, call: &Call) -> bool {
     match call {
         Call::Headers | Call::Relocate { .. } => false,
-        Call::RouteCredit { gateway, id, .. } => {
+        Call::RouteCredit {
+            gateway, id, units, ..
+        } => {
             let done = s.minted.insert((gateway.clone(), *id));
             if done {
                 s.effects.push(format!("route-credit {}", hex::encode(id)));
                 s.route_credits.push(call.clone());
+                let least = s.route_fees.map_or(1_000, |f| f.current.min_in);
                 let event = GatewayEvent::Credited {
                     id: *id,
+                    fee: least.max(*units / 1_000),
                     tx: [5; 32],
                 };
                 s.gateway_events.push((gateway.clone(), event));
@@ -434,6 +440,19 @@ impl Gateways for Fake {
 
     async fn gateway_stops(&self, _: &str) -> Result<Stops> {
         Ok(self.step().route_stops)
+    }
+
+    async fn gateway_fees(&self, _: &str) -> Result<FeePlan> {
+        let least = Least {
+            min_in: 1_000,
+            min_out: 1_000,
+        };
+        let unchanged = FeePlan {
+            current: least,
+            next: least,
+            from: 0,
+        };
+        Ok(self.step().route_fees.unwrap_or(unchanged))
     }
 
     async fn current_set(&self, registry: &str) -> Result<Current> {

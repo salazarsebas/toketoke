@@ -9,15 +9,18 @@ use std::{
     time::Duration,
 };
 
-use bitcoin::secp256k1::SecretKey;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use toketoke_chains::{
     starknet::Starknet,
-    vault::{Call, Courier, Error, Fate, Release, Route, Vault, sign, word},
+    vault::{Call, Courier, Error, Fate, Group, Release, Route, Vault, word},
 };
 
-const VECTORS: &str = include_str!("../vectors/vault.json");
+#[allow(dead_code)]
+mod common;
+
+use common::{DELAY, Holders, QUIET, Words, hand_on, refundable_by, sweep};
+
 const STRK: &str = "04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d";
 /// Of our account on the devnet, which guards nothing.
 const KEY: &str = "000000000000000000000000000000000000000000000000000000000000beef";
@@ -29,8 +32,8 @@ const [rpc, key, rules] = process.argv.slice(1);
 const read = JSON.parse(rules);
 const bytes = (hex) => Buffer.from(hex, "hex");
 for (const name of ["stellar", "gateway"]) read[name] = bytes(read[name]);
-for (const name of ["operators", "cosigners"]) read[name] = read[name].map(bytes);
-for (const name of ["minimum", "maximum", "burst", "perDay"]) read[name] = BigInt(read[name]);
+for (const name of ["operators", "cosigners", "recovery"]) read[name] = read[name].map(bytes);
+for (const name of ["minimum", "maximum", "burst", "perDay", "quiet", "delay"]) read[name] = BigInt(read[name]);
 await starknet.fund(rpc, starknet.account(key), 10_000_000_000n);
 const made = await starknet.deploy({ rpc, key, rules: read });
 const again = await starknet.deploy({ rpc, key, rules: read });
@@ -52,6 +55,19 @@ const { overall_fee } = await account.estimateInvokeFee(transfer(1n));
 const { transaction_hash } = await account.execute(transfer(BigInt(balance) - 2n * overall_fee));
 const receipt = await provider.waitForTransaction(transaction_hash, { retryInterval: 200 });
 if (!receipt.isSuccess()) throw new Error("the transfer failed");
+"#;
+
+/// Has our account send a call, as a wallet would.
+const SEND: &str = r#"
+import { Account, RpcProvider } from "starknet";
+import { starknet } from "./src/vaults/starknet.ts";
+const [nodeUrl, key, call] = process.argv.slice(1);
+const provider = new RpcProvider({ nodeUrl });
+const address = starknet.account(key);
+const account = new Account({ provider, address, signer: `0x${key}`, cairoVersion: "1" });
+const { transaction_hash } = await account.execute(JSON.parse(call));
+const receipt = await provider.waitForTransaction(transaction_hash, { retryInterval: 200 });
+if (!receipt.isSuccess()) throw new Error("the call failed");
 "#;
 
 /// Stopped when the test ends, however it ends.
@@ -142,31 +158,20 @@ fn bytes32(hex_digits: &str) -> [u8; 32] {
     word
 }
 
-/// The secret keys of a group of the vectors, in the order of the guardians.
-fn keys(group: &str) -> Vec<SecretKey> {
-    let vectors: Value = serde_json::from_str(VECTORS).unwrap();
-    let guardians = vectors[group].as_array().unwrap().iter();
-    guardians
-        .map(|g| SecretKey::from_slice(&bytes32(g["key"].as_str().unwrap())).unwrap())
-        .collect()
-}
-
-fn names(group: &str) -> Vec<String> {
-    let vectors: Value = serde_json::from_str(VECTORS).unwrap();
-    let guardians = vectors[group].as_array().unwrap().iter();
-    guardians
-        .map(|g| g["address"].as_str().unwrap().to_owned())
-        .collect()
-}
-
 fn deploy(url: &str, stellar: [u8; 32], gateway: [u8; 32]) -> Value {
+    let groups = Holders::both()[0].groups();
+    let names = |group: &Group| group.names.iter().map(hex::encode).collect::<Vec<_>>();
     let rules = json!({
         "stellar": hex::encode(stellar),
         "gateway": hex::encode(gateway),
-        "operators": names("operators"),
-        "operatorQuorum": 5,
-        "cosigners": names("cosigners"),
-        "cosignerQuorum": 2,
+        "operators": names(&groups.operators),
+        "operatorQuorum": groups.operators.quorum,
+        "cosigners": names(&groups.cosigners),
+        "cosignerQuorum": groups.cosigners.quorum,
+        "recovery": names(&groups.recovery),
+        "recoveryQuorum": groups.recovery.quorum,
+        "quiet": QUIET.to_string(),
+        "delay": DELAY.to_string(),
         "minimum": "10000",
         "maximum": "20000000",
         "burst": "20000000",
@@ -182,13 +187,15 @@ fn deploy(url: &str, stellar: [u8; 32], gateway: [u8; 32]) -> Value {
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
-fn spend(url: &str) {
+/// Runs a script with our account. What it says when it fails.
+fn script(text: &str, url: &str, last: &str) -> Result<(), String> {
     let done = Command::new("bun")
         .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/deploy"))
-        .args(["-e", SPEND, url, KEY, &format!("0x{STRK}")])
-        .status()
+        .args(["-e", text, url, KEY, last])
+        .output()
         .unwrap();
-    assert!(done.success(), "the coins were not spent");
+    let said = String::from_utf8_lossy(&done.stderr).into_owned();
+    done.status.success().then_some(()).ok_or(said)
 }
 
 async fn apply(courier: &Starknet, call: &Call) -> String {
@@ -223,15 +230,9 @@ async fn deposits_and_a_release() {
     let courier = Starknet::new(&devnet.url, route.clone(), start, Some(bytes32(KEY))).unwrap();
 
     assert_eq!(courier.network().await.unwrap(), route.network);
-    let guardians = courier.guardians().await.unwrap();
-    assert_eq!(
-        (guardians.operators.len(), guardians.operator_quorum),
-        (7, 5)
-    );
-    assert_eq!(
-        (guardians.cosigners.len(), guardians.cosigner_quorum),
-        (3, 2)
-    );
+    let [guardians, _] = Holders::both();
+    let read = courier.guardians().await.unwrap();
+    assert_eq!((read.set, read.groups), (1, guardians.groups()));
     let (funds, enough) = courier.funds().await.unwrap();
     assert!(funds > enough, "{funds}");
 
@@ -249,7 +250,7 @@ async fn deposits_and_a_release() {
         if known > 0 {
             devnet.mint(&address, units).await;
         }
-        let tx = apply(&courier, &Call::Sweep { commit, known }).await;
+        let tx = apply(&courier, &sweep(&courier, &guardians, commit, known).await).await;
         eprintln!("sweep {known}: {:?}", devnet.cost(&tx).await);
         sweeps.push((tx, units));
     }
@@ -278,13 +279,7 @@ async fn deposits_and_a_release() {
         recipient: bytes32("0123456789abcdef"),
         units: 70_000,
     };
-    let digest = route.release(&release).digest();
-    let mut signatures: Vec<_> = keys("operators")
-        .iter()
-        .chain(&keys("cosigners"))
-        .map(|key| sign(key, &digest))
-        .collect();
-    signatures.reverse();
+    let signatures = guardians.sign(&route.release(&release, 1));
     let call = Call::Release {
         release: release.clone(),
         signatures,
@@ -301,13 +296,59 @@ async fn deposits_and_a_release() {
     }
     assert!(courier.tip().await.unwrap().0 > start);
 
+    // Coins that were never swept go back to the address that their commit names, and to no other.
+    let ours = courier.parse_address(&courier.account()).unwrap();
+    for (refund, works) in [(word(5), false), (ours, true)] {
+        let (inner, commit) = refundable_by(&courier, &refund);
+        let at = courier.show_address(&courier.deposit_address(&commit));
+        devnet.mint(&at, 5_000).await;
+        let back = courier.refund(&inner, &refund).to_string();
+        match (works, script(SEND, &devnet.url, &back)) {
+            (true, Ok(())) => {}
+            (false, Err(said)) => assert!(said.contains("not yours"), "{said}"),
+            (_, other) => panic!("{other:?}"),
+        }
+        let left = if works { 0 } else { 5_000 };
+        assert_eq!(courier.waiting(&[commit]).await.unwrap(), [left]);
+    }
+    assert_eq!(courier.held().await.unwrap(), 10_000);
+
     // Without coins for the fee nothing is made that would then count as a failure of the sweep.
     devnet.mint(&address, 40_000).await;
-    let sweep = Call::Sweep { commit, known: 2 };
+    let sweep = sweep(&courier, &guardians, commit, 2).await;
     courier.prepare(&sweep).await.unwrap();
-    spend(&devnet.url);
+    script(SPEND, &devnet.url, &format!("0x{STRK}")).unwrap();
     match courier.prepare(&sweep).await {
         Err(Error::Unreachable(reason)) => assert!(reason.contains("our account has"), "{reason}"),
         other => panic!("a transaction nobody pays for: {other:?}"),
     }
+}
+
+#[tokio::test]
+#[ignore = "needs starknet-devnet and bun"]
+async fn guardians_change() {
+    let devnet = Devnet::start().await;
+    let made = deploy(&devnet.url, [1; 32], [2; 32]);
+    let route = Route {
+        stellar: [1; 32],
+        gateway: [2; 32],
+        network: bytes32(made["network"].as_str().unwrap()),
+        vault: bytes32(made["vault"].as_str().unwrap()),
+        coin: bytes32(STRK).to_vec(),
+    };
+    let courier = Starknet::new(&devnet.url, route, 0, Some(bytes32(KEY))).unwrap();
+    let vault = courier.show_address(&courier.route().vault);
+    devnet.mint(&vault, 50_000).await;
+    let settle = async |call| {
+        apply(&courier, &call).await;
+    };
+    // A block only comes with a transaction.
+    let pass = async || devnet.mint("0x1", 1).await;
+    let words = Words {
+        expired: "expiry too far",
+        not_quiet: "not quiet",
+        too_early: "too early",
+        again: "already pending",
+    };
+    hand_on(&courier, settle, pass, word(0xabc), 20_000, words).await;
 }

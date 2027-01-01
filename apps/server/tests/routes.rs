@@ -3,11 +3,12 @@
 #[allow(dead_code)]
 mod common;
 
+#[allow(dead_code)]
 #[path = "common/routes.rs"]
 mod routes;
 
 use common::ACCOUNT;
-use routes::{MAXIMUM, address, burn, guardians, read, settle, start_routes};
+use routes::{MAXIMUM, address, burn, guardians, read, settle, start_routes, sweeps, take_in};
 use serde_json::{Value, json};
 use toketoke_server::chain::fake::LEDGER;
 use toketoke_server::work;
@@ -38,6 +39,12 @@ async fn a_deposit_and_a_withdrawal_from_start_to_end() {
     eth.vault.pay(address(&deposit), UNITS);
     t.run(&eth.kind()).await;
     assert_eq!(read(&t, &deposit).await["status"], "confirming");
+    assert!(
+        eth.vault.net().effects.is_empty(),
+        "no sweep without both groups"
+    );
+    sweeps(&t, &networks, &[0, 1]).await;
+    t.run(&eth.kind()).await;
     eth.vault.finalize();
     t.run(&eth.kind()).await;
     assert_eq!(read(&t, &deposit).await["status"], "authorizing");
@@ -121,6 +128,8 @@ async fn what_was_stored_is_sent_after_a_crash() {
     let eth = &networks[0];
     let deposit = eth.deposit(&t, "in", ACCOUNT, UNITS).await;
     eth.vault.pay(address(&deposit), UNITS);
+    t.run("route:eth").await;
+    sweeps(&t, &networks, &[0, 1]).await;
     eth.vault.net().crash = true;
     let app = t.app.clone();
     let killed = tokio::spawn(async move {
@@ -192,14 +201,20 @@ async fn deposits_without_end_do_not_hold_up_a_withdrawal() {
     }
     let withdrawal = sol.withdrawal(&t, "out", 200_000).await;
     burn(&t, sol, &withdrawal, 200_000).await;
+    let pay = || {
+        for deposit in &deposits {
+            sol.vault.pay(address(deposit), UNITS);
+        }
+    };
+    t.run("route:sol").await;
+    // Both are ready to go: the sweeps and the release.
+    pay();
     t.run("route:sol").await;
     guardians(&t, &networks, &[0, 1]).await;
     sol.vault.net().slow = true;
     for _ in 0..3 {
-        for deposit in &deposits {
-            sol.vault.pay(address(deposit), UNITS);
-        }
         t.run("route:sol").await;
+        pay();
     }
     let effects = sol.vault.net().effects.clone();
     assert_eq!(effects, ["sweep 1000000", "release 199000"]);
@@ -248,9 +263,7 @@ async fn a_wrong_signature_is_refused() {
     let eth = &networks[0];
     let deposit = eth.deposit(&t, "in", ACCOUNT, UNITS).await;
     eth.vault.pay(address(&deposit), UNITS);
-    t.run("route:eth").await;
-    eth.vault.finalize();
-    t.run("route:eth").await;
+    take_in(&t, &networks).await;
     let work = t.get("/relay/v1/work").await.1;
     let credit = &work["credits"][0];
     assert_eq!(credit["asset"], "eth", "{work}");
@@ -332,6 +345,14 @@ async fn one_group_alone_changes_nothing() {
     for _ in 0..4 {
         t.run("route:eth").await;
         eth.vault.finalize();
+        guardians(&t, &networks, &[0]).await;
+    }
+    // One group has nothing swept, so the coins can still be taken back.
+    assert_eq!(read(&t, &deposit).await["status"], "confirming");
+    assert!(eth.vault.net().effects.is_empty());
+    take_in(&t, &networks).await;
+    for _ in 0..4 {
+        t.run("route:eth").await;
         guardians(&t, &networks, &[0]).await;
     }
     assert_eq!(read(&t, &deposit).await["status"], "authorizing");
@@ -469,9 +490,7 @@ async fn the_signature_that_completes_both_groups_wakes_the_route() {
     let eth = &networks[0];
     let deposit = eth.deposit(&t, "in", ACCOUNT, UNITS).await;
     eth.vault.pay(address(&deposit), UNITS);
-    t.run("route:eth").await;
-    eth.vault.finalize();
-    t.run("route:eth").await;
+    take_in(&t, &networks).await;
     let withdrawal = eth.withdrawal(&t, "out", 200_000).await;
     burn(&t, eth, &withdrawal, 200_000).await;
     t.run("route:eth").await;
@@ -526,9 +545,7 @@ async fn two_credits_waiting(
     for network in &networks {
         let deposit = network.deposit(&t, network.asset(), ACCOUNT, UNITS).await;
         network.vault.pay(address(&deposit), UNITS);
-        t.run(&network.kind()).await;
-        network.vault.finalize();
-        t.run(&network.kind()).await;
+        take_in(&t, &networks).await;
         deposits.push(deposit);
     }
     guardians(&t, &networks, &[0, 1]).await;

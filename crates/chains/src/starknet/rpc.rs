@@ -118,7 +118,7 @@ impl Rpc {
         contract: Felt,
         selector: Felt,
         calldata: &[Felt],
-        block: &str,
+        block: Value,
     ) -> Result<Vec<Felt>> {
         let request = json!({
             "contract_address": contract,

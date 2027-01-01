@@ -127,22 +127,26 @@ async fn a_lost_connection_says_why_but_not_where() {
     assert!(!text.contains("a-key-of-the-provider"), "{text}");
 }
 
-/// A node can answer wrongly once. What it said then must not be held against the vault for ever.
+/// A node can answer wrongly once, and guardians can change. What was true the last time must not be kept.
 #[tokio::test]
 async fn the_guardians_of_a_vault_are_asked_for_again() {
-    // Where each list starts, its quorum, and two empty lists.
-    let answer = |quorum: u64| -> [(&'static str, &'static str); 2] {
-        let words = [128, quorum, 160, quorum, 0, 0];
-        let data: String = words.iter().map(|w| format!("{w:064x}")).collect();
-        let reply = |result: String| -> &'static str {
-            format!(r#"{{"jsonrpc":"2.0","id":0,"result":{result}}}"#).leak()
-        };
-        [
-            ("200 OK", reply(format!(r#""0x{:064x}""#, 5))),
-            ("200 OK", reply(format!(r#"[{{"data":"0x{data}"}}]"#))),
-        ]
+    // The newest block, and then the groups and the set number in one batch.
+    let answer = |set: u64, names: [u8; 3]| -> [(&'static str, &'static str); 2] {
+        let encoded = [&[1; 6][..], &names.map(|n| [n; 20]).concat()].concat();
+        let groups = format!("{:064x}{:064x}{:0<192}", 32, 66, hex::encode(encoded));
+        let reply = |id, result| format!(r#"{{"jsonrpc":"2.0","id":{id},"result":"0x{result}"}}"#);
+        let (groups, set) = (reply(0, groups), reply(1, format!("{set:064x}")));
+        let block = r#"{"jsonrpc":"2.0","id":0,"result":{"number":"0x5"}}"#;
+        let batch = format!("[{set},{groups}]").leak();
+        [("200 OK", block), ("200 OK", batch)]
     };
-    let (url, _served) = server([answer(1), answer(2)].concat());
+    let answers = [
+        answer(1, [1, 2, 3]),
+        answer(2, [4, 5, 6]),
+        // One name in two groups.
+        answer(3, [4, 5, 5]),
+    ];
+    let (url, _served) = server(answers.concat());
     let route = Route {
         stellar: [1; 32],
         gateway: [2; 32],
@@ -151,6 +155,10 @@ async fn the_guardians_of_a_vault_are_asked_for_again() {
         coin: Vec::new(),
     };
     let ethereum = open(Kind::Ethereum, &url, route, 1, None).unwrap();
-    assert_eq!(ethereum.guardians().await.unwrap().operator_quorum, 1);
-    assert_eq!(ethereum.guardians().await.unwrap().operator_quorum, 2);
+    for (set, operator) in [(1, 1), (2, 4)] {
+        let guardians = ethereum.guardians().await.unwrap();
+        assert_eq!(guardians.set, set);
+        assert_eq!(guardians.groups.operators.names, [[operator; 20]]);
+    }
+    assert!(ethereum.guardians().await.is_err());
 }

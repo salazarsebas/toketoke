@@ -34,7 +34,7 @@ fn start(name: &str, passphrase: &'static str, vault: Option<[String; 2]>) -> Ch
                 get if get.starts_with(b"GET /relay/") => {
                     let id = "11".repeat(32);
                     let credit = format!(
-                        r#"{{"asset":"tkETH","gateway":"{CONTRACT}","id":"{id}","tx":"","to":"","salt":0}}"#
+                        r#"{{"asset":"tkETH","gateway":"{CONTRACT}","id":"{id}","tx":"","terms":{{"to":"","salt":0,"refund":"{id}"}}}}"#
                     );
                     let work = format!(r#"{{"credits":[{credit}],"orders":[{orders}]}}"#);
                     orders = r#""a payout""#;
