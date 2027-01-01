@@ -65,9 +65,10 @@ pub struct Served {
     pub gateway: String,
     pub route: Route,
     pub limits: Limits,
-    /// Hashes of the groups that this operator has compared. A sign of life names the groups of the vault again, and two
-    /// servers that lie together could otherwise have the guardians name somebody else's.
-    pub groups: Vec<Word>,
+    /// Hash of the groups that this operator has compared. A sign of life names the groups of the vault again, and two
+    /// servers that lie together could otherwise have the guardians name somebody else's. Only one, because groups that
+    /// were replaced may be stolen.
+    pub groups: Option<Word>,
     /// Hashes of groups that the recovery holders may name, because this operator knows why.
     pub recovery: Vec<Word>,
 }
@@ -360,6 +361,11 @@ async fn sweep_facts<G: Gate, V: Vault + ?Sized>(
     }
     if commit != terms.commit(&served.route)? {
         return Err(Refusal::WrongRecipient);
+    }
+    // No deposit is attested while the vault holds less than was issued, so until that is over nothing goes in either.
+    let issued = gate.issuer(&config.issuer).await.map_err(unreachable)?;
+    if issued.issued > i128::from(vault.held().await.map_err(unreachable)?) {
+        return Err(Refusal::Uncovered);
     }
     let waiting = vault.waiting(&[commit]).await.map_err(unreachable)?;
     let [units] = waiting[..] else {

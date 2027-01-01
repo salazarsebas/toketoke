@@ -5,7 +5,7 @@ guardians can change, and only as described below.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../docs/diagrams/vault-release-dark.svg">
-  <img src="../../docs/diagrams/vault-release.svg" alt="Before a vault pays it checks that 5 of 7 operators and 2 of 3 co-signers signed, that the message is meant for it, that the id was never paid and that enough may leave now.">
+  <img src="../../docs/diagrams/vault-release.svg" alt="Before a vault pays it checks that 5 of 7 operators and 2 of 3 co-signers signed, that the message is meant for it and its current groups, that the id was never paid and that enough may leave now.">
 </picture>
 
 ## What it does

@@ -89,6 +89,8 @@ To stop a direction of a route, a watcher calls `stop_credits` or `stop_withdraw
 
 If a watcher key of a gateway leaks, the council signs `gateway.appoint` with the new list of watchers, the ones who stay included, as for the bridge below (`-- appoint --watchers '["G...", "G...", ...]'`, without `--relayer`).
 
+The smallest fees of a gateway should cover what our account pays. `bun tools/deploy/src/cli.ts fees testnet` measures a sweep and a release and proposes them, and `cli.ts set-fees testnet <asset> <in> <out>` has the council set them. A rise counts after a day.
+
 We limit the fees we pay: 20 gwei per gas on Ethereum and 10 STRK for one transaction on Starknet. While a network asks more, sweeps and releases wait.
 
 ## Deploy
@@ -213,7 +215,9 @@ another relayer at once. A leaked fee wallet key costs the wallet's balance.
 | `/v1/status` says `fee_account_low` | Both directions of that asset are `unavailable` | Fund the server's account on that network, see the table above. The log names it. What waits goes on by itself |
 | `/v1/status` says `chain_unread` | Both directions of that asset are `unavailable` | The server could not read that network or the route's contracts for a while. Check `<ASSET>_RPC_URL` and the log, then `STELLAR_RPC_URL`. It catches up by itself |
 | A withdrawal is `on_hold` with `vault_refused` | The tokens are burned and the coins have not arrived | The vault does not take the release yet, and it is tried again. Usually the amount is above what the bucket holds now: wait, it refills. A withdrawal made at the gateway directly can also name a recipient that cannot take the coins, which the API would have refused. Otherwise the account or network has a fault: read the server's log. The signatures stay valid |
-| Guardians' keys of a vault leaked | | Stop both directions of the gateway. A vault has no stop and its keys cannot be changed: if both groups are affected, its coins cannot be protected. Deploy anew |
+| Guardians' keys of a vault leaked | | Stop both directions of the gateway. A vault has no stop. While a quorum of both groups is still yours, replace the keys at once: [`keys propose` and `keys accept`](../../crates/guardian/README.md#changing-the-keys-of-a-vault-on-another-network). Then `rotate` the registries. If both groups are lost, the coins cannot be protected |
+| A guardian warns that recovery holders named groups | They can take over that vault after the delay | If nobody planned it, the guardians end it with their next sign of life. Find out who signed |
+| A guardian warns that the vault's groups are not what its settings say | It gives no sign of life for that vault | Compare the groups with the other operators, then put their hash into `groups` |
 | Signet or testnet reset | Everything stops | New deployment |
 | Suspected theft, or books that do not add up | | Stop both directions first, then investigate |
 

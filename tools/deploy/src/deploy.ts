@@ -473,6 +473,8 @@ export async function deploy(options: Options) {
       },
     },
     ...(routes.length ? { routes } : {}),
+    // Written by the deployment in thruput/.
+    ...kept(options.output, "thruput"),
     transactions: state.transactions,
   };
   mkdirSync(dirname(options.output), { recursive: true });
@@ -495,6 +497,16 @@ export async function deploy(options: Options) {
     );
   }
   return record;
+}
+
+/** What another program wrote into the file before, if it is there. */
+export function kept(path: string, name: string): Record<string, unknown> {
+  if (!existsSync(path)) return {};
+  const before = JSON.parse(readFileSync(path, "utf8")) as Record<
+    string,
+    unknown
+  >;
+  return name in before ? { [name]: before[name] } : {};
 }
 
 /** Uploads the code and makes the contract, at an address that `salt` fixed before. */

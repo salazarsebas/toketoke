@@ -12,6 +12,15 @@ What changes for those who use toketoke or build on it, newest first. A change t
 - TypeScript SDK: transfers of the three assets with `routes` pinned from the deployment file, a new instruction `send_to_vault`, and `vaultAddress`, `readGateway`, `gatewayWithdrawal` and `parseAddress`. It now has runtime dependencies, the hashes and curves of `@noble` and `@scure`.
 - The crates [`toketoke-bitcoin`](crates/bitcoin) and [`toketoke-attestation`](crates/attestation) 0.1.0 are on crates.io ([bitcoin](https://crates.io/crates/toketoke-bitcoin), [attestation](https://crates.io/crates/toketoke-attestation)), and a workflow sends later versions without a stored key.
 
+- Webhooks: give a public https address as `webhook_url` when you create a transfer, and the server sends one signed POST for each change of status. The answer shows `webhook_secret` once. The SDK checks the signature with `verifyWebhook`. See [`docs/api`](docs/api/README.md#webhooks).
+- A daily look at the rules of every network that toketoke uses ([`tools/watch`](tools/watch)). It opens an issue when something changed or is announced.
+
+- New vaults on Ethereum, Solana and Starknet, with new gateways, tokens and addresses ([decision 0014](docs/decisions/0014-keys-that-change-and-a-way-back.md)):
+  - A depositor can take coins back at any time before the vault takes them, with their own key and without guardians or server. [`take-back-vault.ts`](examples/take-back-vault.ts) does it.
+  - The guardians of a vault can be replaced. If they are gone for 182 days, recovery holders can name others.
+- Deposits of Ether, SOL and STRK to an account that an exchange shares, with a memo or an address that starts with `M`.
+- Smallest fees per direction that the council can change, announced a day before they rise ([decision 0015](docs/decisions/0015-fees-that-follow-costs.md)).
+
 ### Changed in the API
 
 Described in [`docs/api/openapi.yaml`](docs/api/openapi.yaml). Read it before you update a client.
@@ -20,7 +29,10 @@ Described in [`docs/api/openapi.yaml`](docs/api/openapi.yaml). Read it before yo
 - `directions[]` in `/v1/status` has one deposit and one withdrawal per asset, and names it in `asset`. `available` and `maximum` are in that asset's decimals, 8 for bitcoin. A client that takes the first entry of a direction has to filter by asset.
 - New values of `reason`: `chain_unread`, `fee_account_low` and `vault_refused`.
 - A withdrawal to a recipient that cannot receive, such as a contract on Ethereum that rejects Ether or a program or sysvar on Solana, is refused with `recipient_cannot_receive` before any token is burned.
-- A deposit on a route has `derivation.type` `vault` with `salt` and `commit`, no `version`, and a null `refund_address`. A `refund_address` in the request is not allowed.
+- A deposit on a route needs a `refund_address` on the source network, one that the depositor can sign with, and takes a `memo`. Its `derivation` has `type` `vault` with `salt`, `memo`, `refund`, `inner` and `commit`.
+- `refund` of a transfer is the call with which the depositor takes the coins back, for as long as the vault has not taken them.
+- The quote of a withdrawal on a route has `max_fee`, which is also an argument of the call to sign. `fee` in `/v1/routes` shows an announced change, and `/v1/status` the guardian set of each vault and a change that is pending.
+- The smallest deposits are 0.005 ETH and 25 STRK. The old vaults are no longer served. Their coins can still be released by their guardians.
 - A token on another chain has `kind` `token`. Transaction ids of those chains are written as their explorers write them.
 
 ### Changed
@@ -32,6 +44,7 @@ Described in [`docs/api/openapi.yaml`](docs/api/openapi.yaml). Read it before yo
 
 ### Fixed
 
+- The server uses more than one source of Bitcoin. With one alone, a payout that was signed waited for as long as that source was down.
 - `available` for withdrawals of bitcoin, on the website and in `/v1/status` and `/v1/routes`, is no more than the reserve can pay. Before, it named only what the limit of the bridge left, 3 BTC, even with an empty reserve.
 - `issued.height` in `/v1/reserves` is the ledger of Stellar for Ether, SOL and STRK too. It was the block of the other network, and the website called it a ledger.
 - A withdrawal of Ether to an address that nobody has used is now paid on Ethereum Sepolia. Since the last upgrade of that network a new account takes more gas than the server was ready to pay, so the withdrawal waited for ever. The account that pays for payouts should hold 0.03 ETH instead of 0.02.

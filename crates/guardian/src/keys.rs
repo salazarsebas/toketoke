@@ -58,7 +58,7 @@ pub fn sign_life(
         return Ok(None);
     }
     let current = hash(&keys.guardians.groups)?;
-    if !served.groups.contains(&current) {
+    if served.groups != Some(current) {
         return Err(Refusal::UnknownGroups(hex::encode(current)));
     }
     if let Some(pending) = &keys.pending {
@@ -86,10 +86,10 @@ pub fn sign_life(
 pub fn warnings(served: &Served, keys: &Keys) -> Result<Vec<String>, Refusal> {
     let mut found = Vec::new();
     let current = hash(&keys.guardians.groups)?;
-    if !served.groups.contains(&current) {
+    if served.groups != Some(current) {
         found.push(format!(
-            "the groups of the vault are {}, which are not in the settings. Compare them and add their hash, or this \
-             guardian gives no sign of life",
+            "the groups of the vault are {}, which is not what the settings say. Compare them and put their hash \
+             there, or this guardian gives no sign of life",
             hex::encode(current)
         ));
     }

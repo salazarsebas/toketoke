@@ -75,7 +75,7 @@ held >= issued + coming + leaving
 | `coming` | Deposits the vault recorded whose tokens do not exist yet |
 | `leaving` | Withdrawals whose tokens are burned and that the vault has not paid |
 
-`/v1/reserves` reports these per asset, as `covered`, `short` or `unknown`. No contract enforces this equation: Stellar cannot read the vault. A guardian refuses to attest a deposit if the tokens for it would be more than the vault holds.
+`/v1/reserves` reports these per asset, as `covered`, `short` or `unknown`. No contract enforces this equation: Stellar cannot read the vault. A guardian signs no sweep while the vault holds less than was issued, and refuses to attest a deposit if the tokens for it would be more than the vault holds.
 
 | Operation | held | issued | Tokens |
 | --- | --- | --- | --- |
@@ -83,17 +83,19 @@ held >= issued + coming + leaving
 | `credit` | | + the deposit | The recipient gets it less the fee, the fee stays in the gateway |
 | `withdraw` | | - the payout | The payout is burned at once, the fee stays in the gateway |
 | `release` | - the payout | | None |
+| `refund` | | | None. The coins were at the deposit address and never in the vault |
 
 `gateway.collect` sends the fees to the treasury, and anybody can call it.
 
 ### Fees and limits of the test settings
 
-The fee is 0.10% in each direction, at least the value below. All settings are fixed when the vault and the gateway are made.
+The fee is 0.10% in each direction, at least the value below. The council can change the two smallest fees up to the ceiling, and a rise counts after a day ([decision](../decisions/0015-fees-that-follow-costs.md)). Everything else is fixed when the vault and the gateway are made.
 
 | Value | tkETH | tkSOL | tkSTRK |
 | --- | --- | --- | --- |
-| Smallest deposit and smallest payout | 0.001 | 0.01 | 10 |
-| Smallest fee | 0.0001 | 0.0025 | 0.5 |
+| Smallest deposit and smallest payout | 0.005 | 0.01 | 25 |
+| Smallest fee, in and out | 0.000064 and 0.00012 | 0.0016 and 0.0011 | 6.2 and 6.2 |
+| Ceiling of the smallest fee | 0.004 | 0.009 | 20 |
 | Largest deposit (a larger one is split) and largest payout | 0.25 | 12.5 | 25,000 |
 | Created by the issuer: at once, a day | 1 and 10 | 50 and 500 | 100,000 and 1,000,000 |
 | Created by the issuer: in total | 100 | 5,000 | 10,000,000 |

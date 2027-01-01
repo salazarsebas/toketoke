@@ -318,7 +318,10 @@ async fn record_withdrawal(
 /// What lets a sweep go on, asked once in a pass and only if coins wait somewhere.
 struct Door {
     stopped: bool,
+    /// Under the limit that refills.
     available: u64,
+    /// Under the one that does not.
+    remaining: u64,
 }
 
 #[derive(sqlx::FromRow)]
@@ -420,9 +423,11 @@ async fn visit(
     // Once the vault has the coins they cannot be taken back, so it is asked first whether they can be credited.
     if door.is_none() {
         let c = &route.deployment.contracts;
+        let issuer = app.chains.issuer(&c.issuer).await?;
         *door = Some(Door {
             stopped: app.chains.gateway_stops(&c.gateway).await?.credits,
-            available: app.chains.issuer(&c.issuer).await?.available,
+            available: issuer.available,
+            remaining: issuer.remaining,
         });
     }
     let holder = app
@@ -441,11 +446,17 @@ async fn visit(
             "The account does not accept the token yet.",
         )),
         Some(door) if door.stopped => Some(("on_hold", "stopped", "Deposits are stopped.")),
-        Some(door) if door.available < units.min(route.deployment.rules.maximum) => Some((
-            "on_hold",
-            "limit_reached",
-            "Waiting for room under the limit of new tokens.",
-        )),
+        // The vault takes a large amount in parts, and the first limit refills between them.
+        Some(door)
+            if door.available < units.min(route.deployment.rules.maximum)
+                || door.remaining < units =>
+        {
+            Some((
+                "on_hold",
+                "limit_reached",
+                "Waiting for room under the limit of new tokens.",
+            ))
+        }
         _ => None,
     };
     sqlx::query("UPDATE route_addresses SET held = $3 WHERE asset = $1 AND commit = $2")
@@ -626,7 +637,9 @@ async fn life(app: &App, route: &Route, keys: &Keys) -> anyhow::Result<()> {
         .pending
         .as_ref()
         .is_some_and(|p| !p.recovery && p.groups != *groups);
-    if !recovery && (age < LIFE_EVERY_SECONDS || changing && age < keys.quiet / 2) {
+    // As the guardians do: with a short `quiet` a day would be too late.
+    let often = LIFE_EVERY_SECONDS.min(keys.quiet / 2);
+    if !recovery && (age < often || changing && age < keys.quiet / 2) {
         return Ok(());
     }
     let rows: Vec<Signed> = sqlx::query_as(

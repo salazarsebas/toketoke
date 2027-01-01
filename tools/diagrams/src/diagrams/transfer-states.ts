@@ -94,7 +94,7 @@ export const transferStates: Diagram = {
     withdrawal(c, 380);
     c.sentence(706, [
       "A deposit can also be held while authorizing. An expired one goes on if funds arrive.",
-      "Refunds of a deposit exist for Bitcoin only.",
+      "Ether, SOL and STRK go back with your own key, as long as the vault has not taken them.",
     ]);
     c.legend(760, [
       { swatch: "accent", text: "Delivered" },

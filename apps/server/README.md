@@ -47,6 +47,13 @@ does not grow with the number of deposit addresses. An empty database starts at 
 the last hours, a few per pass. A payout that waits more than three blocks gets a child that pays twice the rate.
 A block reward counts as arrived, and can be spent, after 100 confirmations.
 
+## Sending webhooks
+
+A trigger stores a delivery in the same transaction that changes a status, so a crash loses none. Deliveries run beside
+everything else, at most 16 at once and 2 to one host, and a slow receiver holds up nothing but itself. The name of a
+receiver is resolved on every attempt and only a public address is called. Anything but a 2xx within 5 seconds is tried
+again, 11 attempts in about a day.
+
 ## Settings
 
 All of them are environment variables. `.env.example` lists the ones without a default.
@@ -59,7 +66,7 @@ All of them are environment variables. `.env.example` lists the ones without a d
 | `FEE_WALLET_SECRET` | required, secret | hex key of the Bitcoin wallet that pays payout fees |
 | `STELLAR_RPC_URL` | `https://soroban-testnet.stellar.org` | |
 | `STELLAR_PASSPHRASE` | testnet | |
-| `BITCOIN_URL` | `https://mempool.space/signet/api` | Esplora, or a node as `http://user:password@host:port` |
+| `BITCOIN_URL` | the signet servers of mempool.space and blockstream.info | Esplora, or a node as `http://user:password@host:port`. Several with commas between them: when one gives no answer the next is read, and a payout goes to each until one takes it |
 | `BITCOIN_NETWORK` | `signet` | `signet` or `regtest` |
 | `BITCOIN_FEE_RATE` | `2` | satoshis per virtual byte of a payout |
 | `BITCOIN_FEE_RATE_MAX` | `50` | the most a payout that waits is raised to |

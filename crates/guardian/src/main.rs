@@ -152,10 +152,9 @@ struct RouteConfig {
     rpc: [String; 2],
     #[serde(default)]
     policy: Overrides,
-    /// Hashes, in hex, of the groups of guardians that the operator has compared.
-    #[serde(default)]
-    groups: Vec<String>,
-    /// The same for groups that the recovery holders are expected to name.
+    /// Hash, in hex, of the groups of guardians that the operator has compared.
+    groups: Option<String>,
+    /// Hashes of groups that the recovery holders are expected to name.
     #[serde(default)]
     expected_recovery: Vec<String>,
 }
@@ -181,9 +180,10 @@ impl Way {
             vault: word(&config.vault)?,
             coin: hex::decode(&config.coin).map_err(|_| "coin is not hex")?,
         };
-        let hashes = |list: &[String]| list.iter().map(|t| relay::word(t)).collect::<Option<_>>();
-        let hashes = |list| hashes(list).ok_or("a hash of groups is 32 bytes in hex");
-        let (groups, recovery) = (hashes(&config.groups)?, hashes(&config.expected_recovery)?);
+        let hash = |text: &String| relay::word(text).ok_or("a hash of groups is 32 bytes in hex");
+        let groups = config.groups.as_ref().map(hash).transpose()?;
+        let recovery = config.expected_recovery.iter().map(hash);
+        let recovery = recovery.collect::<Result<_, _>>()?;
         if config.rpc[0] == config.rpc[1] {
             return Err("the two sources of a chain have to be two".into());
         }

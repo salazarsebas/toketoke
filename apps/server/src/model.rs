@@ -187,7 +187,7 @@ pub const SELECT: &str = "SELECT t.*, a.address, a.refund_address, a.salt, a.ver
      r.address AS route_address, r.salt AS route_salt, r.refund AS route_refund, \
      r.refund_address AS route_refund_address, r.inner_commit AS route_inner, r.memo AS route_memo \
      FROM transfers t LEFT JOIN deposit_addresses a ON a.id = t.deposit_address_id \
-     LEFT JOIN route_addresses r ON r.asset = t.asset AND r.commit = t.route_commit";
+     LEFT JOIN route_addresses r ON r.asset IN (t.asset, 'retired:' || t.asset) AND r.commit = t.route_commit";
 
 /// The block explorer page of a transaction, where the chain has one. Bitcoin ids are given in internal byte order.
 pub fn explorer(chain: &str, tx: &[u8]) -> Option<String> {
