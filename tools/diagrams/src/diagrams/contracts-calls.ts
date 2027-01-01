@@ -1,11 +1,11 @@
-// The clients in `contracts/bridge/src/state.rs`, `contracts/gateway/src/lib.rs`
-// and `contracts/issuer/src/lib.rs`.
+// The clients in `contracts/bridge/src/state.rs`, `contracts/gateway/src/lib.rs`,
+// `contracts/escrow/src/lib.rs` and `contracts/issuer/src/lib.rs`.
 import type { Diagram } from "../draw.ts";
 
 export const contractsCalls: Diagram = {
   name: "contracts-calls",
   title: "Which contract calls which",
-  desc: "For Bitcoin, the bridge asks bitcoin-client whether a payment is in the chain and the guardian-registry of the operators whether enough of them signed, and has its issuer create and burn tkBTC. For each other vault, a gateway asks the registries of the operators and of the co-signers, and has an issuer of its own create and burn tkETH, tkSOL or tkSTRK. Watchers can stop bridge and gateways, the council resumes them. Nobody can change the code or the limits. The council can change the smallest fee of a gateway, below a ceiling.",
+  desc: "For Bitcoin, the bridge asks bitcoin-client whether a payment is in the chain and the guardian-registry of the operators whether enough of them signed, and has its issuer create and burn tkBTC. For each other vault, a gateway asks the registries of the operators and of the co-signers, and has an issuer of its own create and burn tkETH, tkSOL or tkSTRK. For Thruput, the escrow asks the same two registries before it pays XLM back, and it has no issuer. Watchers can stop bridge, gateways and escrow, the council resumes them. Nobody can change the code or the limits. The council can change the smallest fees of a gateway and of the escrow, below a ceiling.",
   draw(c) {
     const box = { w: 196, h: 104, tag: "CONTRACT" };
     c.box({
@@ -115,16 +115,56 @@ export const contractsCalls: Diagram = {
       ],
       { dashed: true },
     );
-    c.sentence(508, [
-      "An issuer creates and burns its token on the word of one contract alone.",
+    c.box({
+      ...box,
+      x: 24,
+      y: 528,
+      tone: "quiet",
+      tag: "AS ABOVE",
+      title: "Both registries",
+      mono: ["for the way back"],
+    });
+    c.box({
+      ...box,
+      x: 318,
+      y: 528,
+      tone: "accent",
+      title: "escrow",
+      mono: ["XLM for Thruput"],
+    });
+    c.box({
+      x: 592,
+      y: 528,
+      w: 384,
+      h: 104,
+      tag: "TOKEN",
+      title: "XLM",
+      mono: ["kept while tkXLM exists on Thruput"],
+    });
+    c.arrow(
+      [
+        [318, 580],
+        [220, 580],
+      ],
+      { label: "SIGNED?", at: [269, 568] },
+    );
+    c.arrow(
+      [
+        [514, 580],
+        [592, 580],
+      ],
+      { label: "PAY", at: [553, 568] },
+    );
+    c.sentence(672, [
+      "An issuer creates and burns its token on the word of one contract alone. Watchers can stop the escrow too.",
       "Nobody can change code or limits. The council sets the smallest fee, below a fixed ceiling.",
     ]);
-    c.legend(562, [
+    c.legend(726, [
       { swatch: "accent", text: "Holds the rules of a route" },
       { swatch: "plain", text: "Asked or told by it" },
       { stroke: "solid", text: "Calls" },
       { stroke: "dashed", text: "May stop" },
     ]);
-    return 618;
+    return 782;
   },
 };
