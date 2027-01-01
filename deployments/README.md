@@ -53,20 +53,20 @@ Every deposit has an address of its own. Bitcoin waits there until it pays a wit
 
 ## The first transfers
 
-On 31 December 2026 we sent coins to Stellar on every route and took them back on three. The times run from the payment to the finished transfer.
+On 31 December 2026 we sent coins to Stellar on every route and took them back. The times run from the payment to the finished transfer.
 
 | | Bitcoin | Ethereum | Solana | Starknet |
 | --- | --- | --- | --- | --- |
 | Sent | 0.00006 BTC | 0.005 ETH | 0.1 SOL, three times | 20 STRK, three times |
 | To Stellar | 32 minutes | 20 minutes | 26 or 27 seconds | 27 to 30 seconds |
-| Back | Not yet | 19 minutes | 17 or 18 seconds | 19 or 20 seconds |
+| Back | 1 hour 46 minutes | 19 minutes | 17 or 18 seconds | 19 or 20 seconds |
 | Paid to the deposit address | [`ce48348f…`](https://mempool.space/signet/tx/ce48348fe5a21bdec09b5f333ca06e457f3eb407892fdef416207a905c0f0694) | [`0x70358b04…`](https://sepolia.etherscan.io/tx/0x70358b049aea6f09c54059f3ff859327aecfd6389dcc427d30e04e704f330b58) | [`p7FJ3S5D…`](https://explorer.solana.com/tx/p7FJ3S5DfcC4XZ4xg8JGW9BWyX19fnNbyX7rJAGvMuDSixTUwQboYVs97ShpQgmakawj7t5UybBhZX4cqodCVq4?cluster=devnet) | [`0x213486c3…`](https://sepolia.voyager.online/tx/0x213486c36444e299ddb9d0a1c6776962642cc1881f1bae754b053909709802a) |
 | The vault takes the coins | Stays at its address until a payout | [`0x55a7bc9a…`](https://sepolia.etherscan.io/tx/0x55a7bc9a8ae6582b4fce58f46bf6b656dc70adfbcb43981a90a690e98798d355) | [`3wvNWD2N…`](https://explorer.solana.com/tx/3wvNWD2NXf9NvMzNtrTvSj9MvRybv3avkCRxMbvCPeca1TgA5ThG4EEbMu6Qq6Xx1jucAJkUmhrefmtSgNtvE3DC?cluster=devnet) | [`0x042a023a…`](https://sepolia.voyager.online/tx/0x042a023aca1186bb382dc191b870b45c9fcbf3d72d6efe9c091ee6ba720cfcd9) |
 | The token is issued | [`d2083ea7…`](https://stellar.expert/explorer/testnet/tx/d2083ea7d6706db7a1d3bb9e821c39a5fd93976384ec63c132a694129dcd2ad4) | [`84707f01…`](https://stellar.expert/explorer/testnet/tx/84707f0168ab645529f28f3c688131d45ac8640a2b473e1b53c9665802d7ff04) | [`fd6dcc7d…`](https://stellar.expert/explorer/testnet/tx/fd6dcc7d385802d8dcaa8c20187ac65d426118e2de62659d628a2744b7d8ab1e) | [`9358febf…`](https://stellar.expert/explorer/testnet/tx/9358febff15615e57e7ff3e75034fa7b9fe7ea901ed1b3f354c863d2ddb1a969) |
-| The token is burned | Not yet | [`b6851b84…`](https://stellar.expert/explorer/testnet/tx/b6851b8420f282cc16b9682a0a013125d4f6459a0025ea0c87dbf2f9b2bdd8d2) | [`18f06309…`](https://stellar.expert/explorer/testnet/tx/18f063094aa23c14dd4596148a9b04c11f49e2bf2ca4ae290e8f65631cf86e2d) | [`2dd302df…`](https://stellar.expert/explorer/testnet/tx/2dd302df8a94328653959f09171a24a13657d3a5b9e73d60ff9ad3be3070a072) |
-| The vault pays | Not yet | [`0xa709e3e2…`](https://sepolia.etherscan.io/tx/0xa709e3e2e11436d023d780d10b47d3af355970aa93302f74f372699b8bf1c103) | [`arVfkVyH…`](https://explorer.solana.com/tx/arVfkVyHotAu6bgwWsFNAZMLx5wCDKJBjjdkckcUhXEBaby1e5tCZSxdxhNnRL3ZXvt7nzunGensUbhFJk6tMSe?cluster=devnet) | [`0x02c6143a…`](https://sepolia.voyager.online/tx/0x02c6143a9216d7f98cffdfa75675624ea7072c57834ee7a82783c005eecb7137) |
+| The token is burned | [`7ad89edc…`](https://stellar.expert/explorer/testnet/tx/7ad89edc5e02fa1babdacf7789c635ef85267ff7461809ebcf415fd4ed0fef62) | [`b6851b84…`](https://stellar.expert/explorer/testnet/tx/b6851b8420f282cc16b9682a0a013125d4f6459a0025ea0c87dbf2f9b2bdd8d2) | [`18f06309…`](https://stellar.expert/explorer/testnet/tx/18f063094aa23c14dd4596148a9b04c11f49e2bf2ca4ae290e8f65631cf86e2d) | [`2dd302df…`](https://stellar.expert/explorer/testnet/tx/2dd302df8a94328653959f09171a24a13657d3a5b9e73d60ff9ad3be3070a072) |
+| The vault pays | [`aaa24718…`](https://mempool.space/signet/tx/aaa247181f0798d7b25609bcdf09aa596081febe288be43d34ac708c92f66a63) | [`0xa709e3e2…`](https://sepolia.etherscan.io/tx/0xa709e3e2e11436d023d780d10b47d3af355970aa93302f74f372699b8bf1c103) | [`arVfkVyH…`](https://explorer.solana.com/tx/arVfkVyHotAu6bgwWsFNAZMLx5wCDKJBjjdkckcUhXEBaby1e5tCZSxdxhNnRL3ZXvt7nzunGensUbhFJk6tMSe?cluster=devnet) | [`0x02c6143a…`](https://sepolia.voyager.online/tx/0x02c6143a9216d7f98cffdfa75675624ea7072c57834ee7a82783c005eecb7137) |
 
-The transactions are those of the first trip of each. Nobody has taken signet coins back out yet: a payout needs at least 0.0001 BTC in the reserve, and it holds less.
+The transactions are those of the first trip of each. The withdrawal of bitcoin paid 0.00005 BTC and took long: for 37 minutes the one node we sent it through was out of order, and then signet was slow. Since then the server sends through two.
 
 ## Check it yourself
 

@@ -139,7 +139,7 @@ The [threat model](THREAT_MODEL.md) goes through the cases one by one, including
 | --- | --- | --- |
 | Contracts | On Stellar testnet, with [addresses and explorer links](deployments/README.md) | A vault on Ethereum Sepolia, Solana devnet and Starknet Sepolia, the rest on Stellar testnet, with [addresses and explorer links](deployments/README.md) |
 | Whole system, both directions | Tested with a Bitcoin chain of our own | Tested with a local node of each and Stellar testnet |
-| With coins of the public test networks | [Into Stellar](deployments/README.md#the-first-transfers). Nobody has taken signet coins back out yet | [There and back](deployments/README.md#the-first-transfers) |
+| With coins of the public test networks | [There and back](deployments/README.md#the-first-transfers) | [There and back](deployments/README.md#the-first-transfers) |
 | Website, API and SDK | Deposit and withdrawal | Deposit and withdrawal |
 
 There is no public server yet, so you run your own, which takes one command. There are no tokens other than the four native coins. The [roadmap](ROADMAP.md) lists what is missing.
