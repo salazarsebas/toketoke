@@ -27,6 +27,8 @@ export async function regtest() {
       // Ten guardians and a server ask at once, and an import holds its thread.
       "rpcthreads=8",
       "rpcworkqueue=256",
+      // From version 32 on, a node leaves more than 16 connections without an answer. Earlier ones ignore this.
+      "rpcmaxconnections=128",
       "[regtest]",
       "rpcuser=e2e",
       `rpcpassword=${randomBytes(16).toString("hex")}`,

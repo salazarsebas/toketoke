@@ -91,6 +91,8 @@ If a watcher key of a gateway leaks, the council signs `gateway.appoint` with th
 
 The smallest fees of a gateway should cover what our account pays. `bun tools/deploy/src/cli.ts fees testnet` measures a sweep and a release and proposes them, and `cli.ts set-fees testnet <asset> <in> <out>` has the council set them. A rise counts after a day.
 
+A Bitcoin node of your own needs `txindex=1`. From version 32 on, Bitcoin Core answers only 16 connections at once, and the rest get no answer. If all guardians and the server of a test share one node, set `rpcmaxconnections=128` there.
+
 We limit the fees we pay: 20 gwei per gas on Ethereum and 10 STRK for one transaction on Starknet. While a network asks more, sweeps and releases wait.
 
 ## Deploy

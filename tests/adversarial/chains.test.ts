@@ -90,7 +90,6 @@ test("a deposit that leaves the chain after it was attested mints nothing", asyn
   const watcher = keys.stellar("operator-1.stellar");
   const by = new Address(watcher.publicKey()).toScVal();
   const before = await f.tokens();
-  await chain.send("stop_credits", bridge("stop_credits", [by]), [watcher]);
 
   const refund = await f.bitcoin.wallet<string>("getnewaddress", [
     "",
@@ -100,6 +99,8 @@ test("a deposit that leaves the chain after it was attested mints nothing", asyn
   const { deposit_address } = asked.next_action as {
     deposit_address: { address: string };
   };
+  // After the address was given, because the server gives none while deposits are stopped.
+  await chain.send("stop_credits", bridge("stop_credits", [by]), [watcher]);
   const coins = await f.bitcoin.wallet<
     { txid: string; vout: number; amount: number }[]
   >("listunspent", [101]);
