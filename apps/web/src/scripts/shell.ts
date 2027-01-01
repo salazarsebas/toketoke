@@ -76,6 +76,18 @@ connect.addEventListener("click", () => {
   });
 });
 
+const thruput = document.querySelectorAll<HTMLElement>(
+  'nav a[href="/thruput/"]',
+);
+if (thruput.length)
+  void fetch("/v1/thruput")
+    .then((r) => r.status !== 404)
+    // Not reachable is not the same as not served.
+    .catch(() => true)
+    .then((served) => {
+      for (const a of thruput) a.hidden = !served;
+    });
+
 const status = byId("head-status");
 live(
   () => api().getStatus(),

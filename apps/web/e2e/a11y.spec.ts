@@ -9,6 +9,8 @@ export const PAGES = [
   "/transfer/",
   "/withdraw/",
   "/transparency/",
+  "/thruput/",
+  "/thruput/?to=stellar",
   "/assets/",
   "/assets/tkbtc/",
   "/assets/tketh/",

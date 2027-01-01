@@ -6,7 +6,7 @@ export default defineConfig({
   testMatch:
     process.env.PUBLIC_BITCOIN_NETWORK === "regtest"
       ? "lab.spec.ts"
-      : ["a11y.spec.ts", "flow.spec.ts", "weight.spec.ts"],
+      : ["a11y.spec.ts", "flow.spec.ts", "thruput.spec.ts", "weight.spec.ts"],
   workers: 1,
   timeout: 40_000,
   reporter: "line",

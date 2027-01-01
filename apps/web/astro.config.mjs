@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import sitemap from "@astrojs/sitemap";
 import { defineConfig } from "astro/config";
 
+import { pin } from "./src/lib/thruput/pin.ts";
+
 // The mock build points at the stand-in server and never goes to `dist`.
 const mock = process.env.MOCK_BUILD === "1";
 
@@ -22,6 +24,7 @@ const standIn = () => ({
   asset: { code: "tkBTC", issuer: keys.attacker, contract: keys.attackerContract },
   // Invented, in the shape of `routes` in a deployment file.
   routes: read("./mock/routes.json"),
+  thruput: read("./mock/thruput.json"),
 });
 const deployment = mock
   ? standIn()
@@ -41,6 +44,8 @@ const routes = deployment.routes ?? [];
 
 const settings = {
   routes,
+  // XLM on Thruput. Without it there is no page and no menu entry.
+  thruput: pin(deployment.thruput),
   bitcoinNetwork,
   bridge: deployment.contracts?.bridge ?? "",
   rpc: mock ? "/rpc" : (process.env.PUBLIC_RPC ?? deployment.stellar?.rpc ?? "https://soroban-testnet.stellar.org"),
