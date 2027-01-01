@@ -5,6 +5,9 @@ cd "$(dirname "$0")/.."
 
 bun=$(ci/tool.sh bun)
 PATH=$(dirname "$bun"):$PATH
+# Without it, the tests of the deployment that need a node are skipped.
+anvil=$(ci/tool.sh anvil)
+PATH=$(dirname "$anvil"):$PATH
 
 # When there is no lock file at all, `bun ci` installs whatever is newest and
 # says nothing about it.
