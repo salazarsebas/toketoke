@@ -20,7 +20,9 @@ test("the routes are in the order in which the website shows them", () => {
 });
 
 test("the page for people names the addresses that the programs use", () => {
-  const { contracts, asset, routes, thruput } = JSON.parse(read("testnet.json")) as {
+  const { contracts, asset, routes, thruput } = JSON.parse(
+    read("testnet.json"),
+  ) as {
     contracts: Record<string, string>;
     asset: Record<string, string>;
     routes: Pick<RouteRecord, "contracts" | "token_asset" | "vault_address">[];
