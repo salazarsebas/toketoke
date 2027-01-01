@@ -1,4 +1,4 @@
-//! What guardians sign for a release, as `crates/attestation` builds it, and who signed it.
+//! What guardians sign, as `crates/attestation` builds it, and who signed it.
 
 use crate::{Word, settings::Name, settings::Settings};
 
@@ -10,6 +10,15 @@ const TRANSFER_TYPE: &[u8] = b"TransferAttestation(uint8 action,SourceEvent sour
     bytes recipient,uint32 guardianSet,uint64 expiry)";
 const ASSET_TYPE: &[u8] = b"Asset(bytes32 network,bytes token)";
 
+/// The actions that leave the vault its coins. Their messages come from the vault and go to it.
+#[derive(Clone, Copy)]
+pub enum Action {
+    Sweep = 3,
+    Propose = 4,
+    Accept = 5,
+    Recover = 6,
+}
+
 const RELEASE: u64 = 2;
 /// Half of the order of secp256k1, rounded down.
 const HALF_ORDER: Word = [
@@ -17,11 +26,63 @@ const HALF_ORDER: Word = [
     0x5d, 0x57, 0x6e, 0x73, 0x57, 0xa4, 0x50, 0x1d, 0xdf, 0xe9, 0x2f, 0x46, 0x68, 0x1b, 0x20, 0xa0,
 ];
 
-pub fn release(settings: &Settings, vault: &Word, id: &Word, recipient: &Word, units: u64) -> Word {
+/// What a message says apart from who the vault is.
+struct Transfer<'a> {
+    action: u64,
+    /// Network, emitter and id.
+    source: [&'a Word; 3],
+    units: u64,
+    recipient: &'a [u8],
+    set: u32,
+    expiry: u64,
+}
+
+pub fn release(
+    settings: &Settings,
+    vault: &Word,
+    set: u32,
+    id: &Word,
+    recipient: &Word,
+    units: u64,
+) -> Word {
+    let transfer = Transfer {
+        action: RELEASE,
+        source: [settings.stellar, settings.gateway, id],
+        units,
+        recipient,
+        set,
+        // Coins that were burned on Stellar are owed for good.
+        expiry: u64::MAX,
+    };
+    digest(settings, vault, &transfer)
+}
+
+/// `id` is the commit of a sweep, and the hash of the new groups for the others.
+pub fn own(
+    settings: &Settings,
+    vault: &Word,
+    action: Action,
+    set: u32,
+    id: &Word,
+    expiry: u64,
+) -> Word {
+    let transfer = Transfer {
+        action: action as u64,
+        source: [settings.network, vault, id],
+        units: 0,
+        recipient: &[],
+        set,
+        expiry,
+    };
+    digest(settings, vault, &transfer)
+}
+
+fn digest(settings: &Settings, vault: &Word, transfer: &Transfer) -> Word {
+    let [network, emitter, id] = transfer.source;
     let source = keccak(&[
         &keccak(&[SOURCE_EVENT_TYPE]),
-        settings.stellar,
-        settings.gateway,
+        network,
+        emitter,
         id,
         &word(0),
     ]);
@@ -29,16 +90,15 @@ pub fn release(settings: &Settings, vault: &Word, id: &Word, recipient: &Word, u
     let asset = keccak(&[&keccak(&[ASSET_TYPE]), settings.network, &keccak(&[])]);
     let transfer = keccak(&[
         &keccak(&[TRANSFER_TYPE, SOURCE_EVENT_TYPE]),
-        &word(RELEASE),
+        &word(transfer.action),
         &source,
         settings.network,
         vault,
         &asset,
-        &word(units),
-        &keccak(&[recipient]),
-        // The only set of guardians, and no expiry.
-        &word(1),
-        &word(u64::MAX),
+        &word(transfer.units),
+        &keccak(&[transfer.recipient]),
+        &word(transfer.set.into()),
+        &word(transfer.expiry),
     ]);
     let domain = keccak(&[
         &keccak(&[DOMAIN_TYPE]),
@@ -67,7 +127,7 @@ fn word(n: u64) -> Word {
 }
 
 /// Keccak-256 of the parts, one after the other.
-fn keccak(parts: &[&[u8]]) -> Word {
+pub fn keccak(parts: &[&[u8]]) -> Word {
     let mut out = [0; 32];
     // SAFETY: the syscall reads the list of slices and writes 32 bytes.
     #[cfg(target_os = "solana")]
