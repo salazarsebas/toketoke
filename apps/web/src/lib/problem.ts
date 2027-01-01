@@ -7,6 +7,12 @@ const VERIFY: Record<string, string> = {
     "The address the server sent is not the one computed in your browser, so it is not shown. Do not send anything.",
   wrong_call:
     "The server asked for another signature than this withdrawal needs, so nothing was offered to sign.",
+  fee_too_high:
+    "The server asked you to allow a higher fee than the gateway announces, so nothing was offered to sign.",
+  wrong_memo:
+    "The server put another memo on the transfer than you entered, so no address is shown. Do not send anything.",
+  wrong_refund:
+    "The server put another refund address on the transfer than yours, so no address is shown. Do not send anything.",
   wrong_amount:
     "The server asked for another amount than you entered, so the transfer was dropped.",
   wrong_transfer:

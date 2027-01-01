@@ -1,7 +1,7 @@
 import { keccak_256 } from "@noble/hashes/sha3.js";
 
 import { concat, fromHex, toHex, utf8 } from "../bytes.ts";
-import type { PinnedRoute } from "../vaults.ts";
+import type { PinnedRoute, RefundCall } from "../vaults.ts";
 
 /** The 20 bytes of an address, with zeros in front. */
 function word(address: Uint8Array): Uint8Array {
@@ -40,4 +40,16 @@ export function depositAddress(
     concat(Uint8Array.of(0xff), vault, commit, keccak_256(code)),
   );
   return word(hash.subarray(12));
+}
+
+export function refund(
+  route: PinnedRoute,
+  inner: Uint8Array,
+  to: Uint8Array,
+): RefundCall {
+  const selector = keccak_256(utf8("refund(bytes32,bytes32)")).subarray(0, 4);
+  return {
+    to: show(fromHex(route.vault)),
+    data: `0x${toHex(concat(selector, inner, to))}`,
+  };
 }

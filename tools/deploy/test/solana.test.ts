@@ -34,15 +34,19 @@ describe("solana vault", () => {
       operatorQuorum: 1,
       cosigners: [Buffer.alloc(20, 5)],
       cosignerQuorum: 1,
+      recovery: [Buffer.alloc(20, 6)],
+      recoveryQuorum: 1,
       minimum: 6n,
       maximum: 7n,
       burst: 8n,
       perDay: 9n,
+      quiet: 10n,
+      delay: 11n,
     });
-    expect(stored.length).toBe(96 + 32 + 4 + 40);
+    expect(stored.length).toBe(96 + 48 + 6 + 60);
     expect(stored.readBigUInt64LE(96)).toBe(6n);
-    expect(stored.readBigUInt64LE(120)).toBe(9n);
-    expect([...stored.subarray(128, 133)]).toEqual([1, 1, 1, 1, 4]);
+    expect(stored.readBigUInt64LE(136)).toBe(11n);
+    expect([...stored.subarray(144, 151)]).toEqual([1, 1, 1, 1, 1, 1, 4]);
     expect(vaultAddress(stored, program).length).toBe(32);
   });
 

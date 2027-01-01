@@ -60,6 +60,15 @@ function scAddress(address: string): Uint8Array {
     : concat(u32(1), decoded.key);
 }
 
+/** The number in an `ScVal` of type i128, base64, or null if it is none. */
+export function readI128(value: string): bigint | null {
+  const bytes = fromBase64(value);
+  if (bytes?.length !== 20) return null;
+  const view = new DataView(bytes.buffer);
+  if (view.getUint32(0) !== 10) return null;
+  return (view.getBigInt64(4) << 64n) | view.getBigUint64(12);
+}
+
 /** Ledger key of a contract's instance, or of one of its persistent entries. */
 export function contractDataKey(contract: string, key?: Uint8Array): string {
   return toBase64(concat(u32(6), scAddress(contract), key ?? u32(20), u32(1)));

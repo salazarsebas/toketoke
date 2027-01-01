@@ -19,8 +19,13 @@
       "maximum": "2500000",
       "burst": "10000000",
       "per_day": "100000000",
-      "fee_min": "1000",
+      "fee_min_in": "1000",
+      "fee_min_out": "1500",
       "fee_ppm": "1000",
+      "fee_ceiling": "9000",
+      "fee_delay": "86400",
+      "quiet": "15724800",
+      "delay": "1209600",
       "withdrawal_minimum": "10000"
     },
     "contracts": {
@@ -47,7 +52,13 @@
         "8318b1381b18acc9190ac2f7e8e4b6179fc5e380",
         "9d61a6424e895f0013b5a06f1a9eb2997bd7ebb8"
       ],
-      "cosigner_quorum": 2
+      "cosigner_quorum": 2,
+      "recovery": [
+        "0a9f1f7c2b5d4e6f8091a2b3c4d5e6f708192a3b",
+        "5b8c2d4e6f8091a2b3c4d5e6f708192a3b4c5d6e",
+        "c7d8e9f0a1b2c3d4e5f60718293a4b5c6d7e8f90"
+      ],
+      "recovery_quorum": 2
     }
   },
   {
@@ -72,8 +83,13 @@
       "maximum": "125000000",
       "burst": "500000000",
       "per_day": "5000000000",
-      "fee_min": "25000",
+      "fee_min_in": "25000",
+      "fee_min_out": "18000",
       "fee_ppm": "1000",
+      "fee_ceiling": "90000",
+      "fee_delay": "86400",
+      "quiet": "15724800",
+      "delay": "1209600",
       "withdrawal_minimum": "100000"
     },
     "contracts": {
@@ -100,7 +116,13 @@
         "8318b1381b18acc9190ac2f7e8e4b6179fc5e380",
         "9d61a6424e895f0013b5a06f1a9eb2997bd7ebb8"
       ],
-      "cosigner_quorum": 2
+      "cosigner_quorum": 2,
+      "recovery": [
+        "0a9f1f7c2b5d4e6f8091a2b3c4d5e6f708192a3b",
+        "5b8c2d4e6f8091a2b3c4d5e6f708192a3b4c5d6e",
+        "c7d8e9f0a1b2c3d4e5f60718293a4b5c6d7e8f90"
+      ],
+      "recovery_quorum": 2
     }
   },
   {
@@ -125,8 +147,13 @@
       "maximum": "250000000000",
       "burst": "1000000000000",
       "per_day": "10000000000000",
-      "fee_min": "5000000",
+      "fee_min_in": "5000000",
+      "fee_min_out": "6000000",
       "fee_ppm": "1000",
+      "fee_ceiling": "50000000",
+      "fee_delay": "86400",
+      "quiet": "15724800",
+      "delay": "1209600",
       "withdrawal_minimum": "100000000"
     },
     "contracts": {
@@ -153,7 +180,13 @@
         "8318b1381b18acc9190ac2f7e8e4b6179fc5e380",
         "9d61a6424e895f0013b5a06f1a9eb2997bd7ebb8"
       ],
-      "cosigner_quorum": 2
+      "cosigner_quorum": 2,
+      "recovery": [
+        "0a9f1f7c2b5d4e6f8091a2b3c4d5e6f708192a3b",
+        "5b8c2d4e6f8091a2b3c4d5e6f708192a3b4c5d6e",
+        "c7d8e9f0a1b2c3d4e5f60718293a4b5c6d7e8f90"
+      ],
+      "recovery_quorum": 2
     }
   }
 ]

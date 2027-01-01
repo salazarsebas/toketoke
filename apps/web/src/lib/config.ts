@@ -30,7 +30,12 @@ export interface RouteSettings {
     | "maximum"
     | "burst"
     | "per_day"
+    // A deployment from before the fees had directions has `fee_min` for both.
     | "fee_min"
+    | "fee_min_in"
+    | "fee_min_out"
+    | "fee_ceiling"
+    | "fee_delay"
     | "fee_ppm"
     | "withdrawal_minimum",
     string

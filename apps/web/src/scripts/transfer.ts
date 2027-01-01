@@ -5,6 +5,7 @@ import {
   chains,
   type CreatedTransfer,
   type Route,
+  stellarRecipient,
   type TransferRequest,
 } from "toketoke";
 
@@ -23,7 +24,15 @@ import {
   say,
   task,
 } from "../lib/dom.ts";
-import { clock, count, percent, rescale, short, span } from "../lib/format.ts";
+import {
+  clock,
+  count,
+  percent,
+  rescale,
+  short,
+  span,
+  when,
+} from "../lib/format.ts";
 import { look } from "../lib/landing.ts";
 import { txUrl } from "../lib/links.ts";
 import { live } from "../lib/live.ts";
@@ -39,6 +48,7 @@ import { disagrees, disagreesText, pinned } from "../lib/token.ts";
 import {
   bitcoinProblem,
   looksSecret,
+  memoProblem,
   nothingMoves,
   readAmount,
   stellarProblem,
@@ -63,6 +73,9 @@ const destination = () => (out ? asset.chain : chains.stellarTestnet);
 const amountInput = byId<HTMLInputElement>("amt");
 const toInput = byId<HTMLInputElement>("to");
 const backInput = out ? null : byId<HTMLInputElement>("back");
+/** Where a deposit to a vault can be taken back to. */
+const refundInput = out ? null : byId<HTMLInputElement>("refund-at");
+const memoInput = out ? null : byId<HTMLInputElement>("memo");
 const go = byId<HTMLButtonElement>("go");
 const goNote = byId("go-note");
 
@@ -175,10 +188,17 @@ function showAsset(): void {
   } else {
     byId("back-field").hidden = !!asset.route;
     backInput!.placeholder = `${ADDRESS_PREFIX}q…`;
+    byId("refund-field").hidden = !asset.route;
+    byId("refund-label").textContent =
+      `Your ${shortName()} address, for the way back`;
+    refundInput!.placeholder =
+      asset.route?.kind === "solana" ? "Solana address" : "0x…";
+    toInput.placeholder = asset.route ? "G…, C… or M…" : "G… or C…";
   }
   showOptions();
   showNext();
   showWrong();
+  showMemo();
 }
 
 function choose(next: Net): void {
@@ -192,11 +212,13 @@ function choose(next: Net): void {
   fill(byId("server-warning"));
   // An address of one network says nothing about another.
   if (out) toInput.value = "";
+  else refundInput!.value = "";
   lastChecked = null;
   showAsset();
   showRoute();
   showAmount();
   void checkTo();
+  void checkRefund();
   void showSender();
   compareAssets();
 }
@@ -238,7 +260,7 @@ const closedNote = () => {
   if (out)
     return "Nothing moves yet. You see what you sign before you sign it.";
   return asset.route
-    ? `Nothing moves until you send ${asset.symbol}. There is no automatic way back.`
+    ? `Nothing moves until you send ${asset.symbol}.`
     : "Nothing moves until you send bitcoin to the address.";
 };
 
@@ -308,12 +330,12 @@ function showWrong(): void {
         ]
       : [
           item(
-            "There is no automatic way back",
-            `What you send to a deposit address can only go into the vault and become ${token} for the recipient you named. There is no refund and no recovery file.`,
+            "It is not moved into the vault",
+            `While your ${symbol} waits at the deposit address, your refund address can take it back alone. Once it is in the vault it becomes ${token} for the recipient, and the way back closes.`,
           ),
           item(
             "You sent less than the minimum",
-            "It waits at the address until more arrives there.",
+            "It waits at the address until more arrives there, or until your refund address takes it back.",
           ),
           item(
             "Something else was sent",
@@ -379,6 +401,10 @@ async function quote(value: Amount | string | null): Promise<void> {
 function showFee(fee: Amount | null): void {
   const route = current();
   if (!route) return void (byId("fee").textContent = "unknown");
+  const { next } = route.fee;
+  const coming = next
+    ? ` From ${when(next.from)}, at least ${shown(next.minimum)} ${gotUnit()}.`
+    : "";
   const rate = `${percent(route.fee.basis_points)}, at least ${shown(route.fee.minimum)} ${gotUnit()}`;
   const network = out
     ? "Stellar takes a small fee in XLM"
@@ -386,7 +412,11 @@ function showFee(fee: Amount | null): void {
   fill(
     byId("fee"),
     fee ? `${shown(fee)} ${gotUnit()}` : rate,
-    h("span", { class: "soft" }, fee ? `${rate}. ${network}.` : `${network}.`),
+    h(
+      "span",
+      { class: "soft" },
+      `${fee ? `${rate}. ` : ""}${network}.${coming}`,
+    ),
   );
 }
 
@@ -465,7 +495,7 @@ function showRoute(): void {
       vault
         ? [
             out ? "Once you signed" : "Way back",
-            out ? "no cancel" : "none automatic",
+            out ? "no cancel" : "your refund address, until it is in the vault",
             "sum",
           ]
         : out
@@ -488,6 +518,7 @@ async function checkTo(): Promise<void> {
   // Leaving the field fires again with the same text, which must not replace what is offered below it.
   if (v === lastChecked) return;
   lastChecked = v;
+  showMemo();
   const slot = byId("to-check");
   const field = byId("to-field");
   field.classList.remove("bad", "warn");
@@ -510,7 +541,7 @@ async function checkTo(): Promise<void> {
     ? await vaultProblem(vault, v)
     : out
       ? bitcoinProblem(v)
-      : stellarProblem(v);
+      : stellarProblem(v, !!asset.route);
   if (mine !== checking) return;
   if (problem) return fail(problem);
   if (vault)
@@ -539,6 +570,12 @@ async function checkTo(): Promise<void> {
         ),
       ),
     );
+  // An M address is an account with its memo, and the account is what has to be able to receive.
+  const named = v.startsWith("M") ? stellarRecipient(v) : null;
+  const account = named?.to ?? v;
+  const carries = named
+    ? `This address carries the memo ${named.memo} in itself. `
+    : "";
   if (v.startsWith("C"))
     return fill(
       slot,
@@ -561,7 +598,7 @@ async function checkTo(): Promise<void> {
   try {
     const ours = pinned(asset.id);
     if (!ours) throw new Error("no token");
-    found = await readAccount(v, ours.reference);
+    found = await readAccount(account, ours.reference);
   } catch {
     if (mine !== checking) return;
     lastChecked = null;
@@ -582,7 +619,11 @@ async function checkTo(): Promise<void> {
   if (found.state === "ready")
     return fill(
       slot,
-      note("", "check", h("p", {}, `This account can receive ${asset.token}.`)),
+      note(
+        "",
+        "check",
+        h("p", {}, `${carries}This account can receive ${asset.token}.`),
+      ),
     );
   if (found.state === "missing") {
     field.classList.add("bad");
@@ -595,7 +636,75 @@ async function checkTo(): Promise<void> {
     );
   }
   field.classList.add("warn");
-  fill(slot, trustlineStep(v));
+  fill(slot, trustlineStep(account));
+}
+
+/* the memo, which only accounts that an exchange shares need */
+
+const memoField = () => byId("memo-field");
+/** Whether the person asked for the field. */
+let memoAsked = false;
+
+function showMemo(): void {
+  if (out) return;
+  // It is of a classic account on a network with a vault, and an M address has its own.
+  const can = !!asset.route && !/^[CM]/.test(toInput.value.trim());
+  byId("memo-offer").hidden = !can || memoAsked;
+  memoField().hidden = !can || !memoAsked;
+}
+
+/** What goes into the request, and nothing when no memo is wanted. */
+const memoValue = (): string =>
+  !out && !memoField().hidden ? memoInput!.value.trim() : "";
+
+function checkMemo(): boolean {
+  if (out) return true;
+  const v = memoValue();
+  const problem = v ? memoProblem(v) : "";
+  memoField().classList.toggle("bad", !!problem);
+  memoInput!.setAttribute("aria-invalid", String(!!problem));
+  fill(byId("memo-check"), problem ? wrong(problem) : null);
+  return !problem;
+}
+
+/* the refund address of a deposit to a vault */
+
+let refundChecking = 0;
+
+async function checkRefund(): Promise<boolean> {
+  if (!refundInput) return true;
+  const mine = ++refundChecking;
+  const route = asset.route;
+  const v = route ? refundInput.value.trim() : "";
+  const slot = byId("refund-check");
+  const field = byId("refund-field");
+  const secret = !!v && looksSecret(v);
+  if (secret) refundInput.value = "";
+  const problem = secret
+    ? "That looked like a secret key or a recovery phrase, so we removed it. Enter an address."
+    : v
+      ? await vaultProblem(route!, v)
+      : "";
+  if (mine !== refundChecking) return false;
+  field.classList.toggle("bad", !!problem);
+  refundInput.setAttribute("aria-invalid", String(!!problem));
+  fill(
+    slot,
+    problem
+      ? wrong(problem)
+      : v
+        ? note(
+            "",
+            "check",
+            h(
+              "p",
+              {},
+              `A valid ${shortName()} address. Check that you can sign with it: nothing else can use this way back.`,
+            ),
+          )
+        : null,
+  );
+  return !problem;
 }
 
 /** Waits until Stellar has the trustline, or never will. */
@@ -926,6 +1035,19 @@ async function submit(): Promise<void> {
     if (wrongAddress) return toInput.focus();
   }
   if (toInput.getAttribute("aria-invalid") === "true") return toInput.focus();
+  const refundAt = asset.route && refundInput ? refundInput.value.trim() : "";
+  if (asset.route && refundInput) {
+    if (!refundAt) {
+      fill(
+        byId("refund-check"),
+        wrong(`Enter your ${shortName()} address, for the way back.`),
+      );
+      return refundInput.focus();
+    }
+    if (!(await checkRefund())) return refundInput.focus();
+    if (!checkMemo()) return memoInput!.focus();
+  }
+  const memo = asset.route ? memoValue() : "";
   let sender = walletAddress();
   if (out) {
     const before = sender;
@@ -949,7 +1071,7 @@ async function submit(): Promise<void> {
     ...(out
       ? { sender: sender! }
       : asset.route
-        ? {}
+        ? { refund_address: refundAt, ...(memo && { memo }) }
         : { refund_address: backInput!.value.trim() }),
   };
   go.disabled = true;
@@ -973,6 +1095,14 @@ async function submit(): Promise<void> {
           refundAfter: own.refundAfter,
           operators: own.operators,
           cosigners: own.cosigners,
+        },
+      }),
+      ...(own?.type === "send_to_vault" && {
+        way: {
+          address: refundAt,
+          inner: own.refund.inner,
+          deposit: own.address,
+          call: own.refund.call,
         },
       }),
     });
@@ -1015,11 +1145,22 @@ function compareAssets(): void {
 
 amountInput.addEventListener("input", showAmount);
 let typing: ReturnType<typeof setTimeout>;
+let typingRefund: ReturnType<typeof setTimeout>;
 toInput.addEventListener("input", () => {
   clearTimeout(typing);
   typing = setTimeout(() => void checkTo(), 300);
 });
 backInput?.addEventListener("input", checkBack);
+refundInput?.addEventListener("input", () => {
+  clearTimeout(typingRefund);
+  typingRefund = setTimeout(() => void checkRefund(), 300);
+});
+memoInput?.addEventListener("input", checkMemo);
+document.getElementById("memo-offer")?.addEventListener("click", () => {
+  memoAsked = true;
+  showMemo();
+  memoInput!.focus();
+});
 document.getElementById("make-key")?.addEventListener("click", makeRescueKey);
 document.getElementById("use-wallet")?.addEventListener(
   "click",

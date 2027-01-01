@@ -81,8 +81,14 @@ for (const scheme of ["light", "dark"] as const) {
       await page.keyboard.press("Escape");
       await page.getByLabel("You send").fill("10");
       await page.getByLabel("Recipient on Stellar").fill(USER);
+      await page
+        .getByLabel(/^Your (Ethereum|Solana|Starknet) address/)
+        .fill(`0x04${"a3".repeat(31)}`);
+      await page.getByRole("button", { name: /asks for a memo/ }).click();
+      await clean(page, "strk form");
       await page.getByRole("button", { name: "Get a deposit address" }).click();
       await expect(page.locator("#address")).toBeVisible();
+      await page.locator("details.take-back summary").click();
       await clean(page, "strk address");
     });
   }

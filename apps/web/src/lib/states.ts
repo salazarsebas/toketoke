@@ -95,7 +95,7 @@ const UNKNOWN = () =>
     "Send nothing and sign nothing. Come back later.",
   );
 
-/** A network with a vault. There is no refund and no way back to offer. */
+/** A network with a vault. A deposit can be taken back for as long as it was not swept. */
 function describeVault(view: View, { symbol, token, network }: Names): Words {
   const { direction, status, reason } = view;
   const incoming = direction === "deposit";
@@ -123,9 +123,9 @@ function describeVault(view: View, { symbol, token, network }: Names): Words {
         ? words(
             "",
             "Seen, not final yet",
-            `At your deposit address or already in the vault on ${network}. From there it can only go to the vault.`,
+            `At your deposit address or already in the vault on ${network}.`,
             `We move it into the vault, then wait until ${network} can no longer undo that.`,
-            CLOSE,
+            "Nothing is needed. While it is still at the deposit address, your refund address can take it back.",
           )
         : UNKNOWN();
     case "authorizing":
@@ -173,7 +173,7 @@ function describeVault(view: View, { symbol, token, network }: Names): Words {
           "Below the minimum, waiting for more",
           "At your deposit address.",
           "It moves on once at least the minimum is there.",
-          "Send the rest to the same address. There is no automatic way back.",
+          "Send the rest to the same address, or take it back with your refund address.",
         );
       return words(
         "warn",
@@ -183,10 +183,26 @@ function describeVault(view: View, { symbol, token, network }: Names): Words {
           : "Recorded on Stellar, and owed to you.",
         `${why} It continues when that changes.`.trim(),
         incoming
-          ? "Wait. There is no automatic way back."
+          ? "Wait. If the coins are still at the deposit address, your refund address can take them back."
           : "Wait. The amount stays owed to you.",
       );
     }
+    case "refunding":
+      return words(
+        "warn",
+        "Going back to you",
+        `In a transaction on ${network} to your refund address.`,
+        "It counts once it can no longer be undone.",
+        CLOSE,
+      );
+    case "refunded":
+      return words(
+        "warn",
+        "Returned",
+        `Back at your refund address on ${network}.`,
+        "Nothing. This transfer is finished.",
+        "Check the return transaction below.",
+      );
     case "completed":
       return words(
         "",
@@ -203,7 +219,9 @@ function describeVault(view: View, { symbol, token, network }: Names): Words {
         "Expired",
         "Nothing moved.",
         "Nothing. No funds arrived in time.",
-        "Start a new transfer. Do not send to the old address.",
+        incoming
+          ? "Start a new transfer. Do not send to the old address. If you did send, your refund address can take it back."
+          : "Start a new withdrawal.",
       );
     default:
       return UNKNOWN();

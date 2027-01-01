@@ -1,4 +1,5 @@
 // The shapes of docs/api/openapi.yaml, with amounts as bigint.
+import type { RefundCall } from "./vaults.ts";
 
 export interface Amount {
   /** Whole number of the smallest unit. */
@@ -37,19 +38,33 @@ export interface TransferRequest {
   recipient: string;
   /** Required for a withdrawal. */
   sender?: string;
-  /** Required for a deposit: your own `tb1q` address (`bcrt1q` on regtest). */
+  /**
+   * Required for a deposit: your own address on the source network, one that you can sign
+   * with, never one of an exchange. For bitcoin a `tb1q` address (`bcrt1q` on regtest).
+   */
   refund_address?: string;
+  /** Deposit of a route to a classic account that an exchange shares: a decimal number. */
+  memo?: string;
+  /** Public https address that gets a signed POST for each change of status. */
+  webhook_url?: string;
 }
 
 export interface DepositAddress {
   address: string;
   recipient: string;
-  /** Null for a vault: nothing takes a deposit back from it. */
   refund_address: string | null;
   minimum: Amount;
   derivation:
     | { type: "bitcoin_p2wsh"; version: number; salt: number }
-    | { type: "vault"; salt: number; commit: string };
+    | {
+        type: "vault";
+        salt: number;
+        memo: string | null;
+        /** Words are 32 bytes in hex. `commit` is `keccak256(inner || refund)`. */
+        refund: string;
+        inner: string;
+        commit: string;
+      };
 }
 
 export type NextAction =
@@ -85,6 +100,11 @@ export interface Transfer {
   recipient: string;
   refund_address: string | null;
   next_action: NextAction | null;
+  /**
+   * Deposit of a route, while nothing was swept: the call with which the refund address
+   * takes the coins back. Believe your own `refundCall`, not this.
+   */
+  refund?: RefundCall | null;
   source_transaction: ChainTransaction | null;
   destination_transaction: ChainTransaction | null;
   refund_transaction: ChainTransaction | null;
@@ -147,7 +167,12 @@ export interface Route {
   minimum: Amount;
   maximum: Amount;
   available: Amount;
-  fee: { basis_points: number; minimum: Amount };
+  fee: {
+    basis_points: number;
+    minimum: Amount;
+    /** An announced change of the smallest fee of a route. */
+    next?: { minimum: Amount; from: string } | null;
+  };
   source_confirmations: number;
   destination_confirmations: number;
   estimated_seconds: number;
@@ -164,6 +189,8 @@ export interface Quote {
   send: Amount;
   fee: Amount;
   receive: Amount;
+  /** Withdrawal of a route: what the contract call allows the gateway to keep. */
+  max_fee?: Amount | null;
   estimated_seconds: number;
 }
 
@@ -208,6 +235,16 @@ export interface NetworkStatus {
     available: Amount;
     maximum: Amount;
     total_remaining: Amount | null;
+  }[];
+  /** Per vault of a route: the number of its guardians, and a change that is pending. */
+  vaults?: {
+    asset: string;
+    set: number;
+    pending: {
+      kind: "guardians" | "recovery";
+      /** From when it can happen. Null while that is not known. */
+      ready_at: string | null;
+    } | null;
   }[];
   chains: {
     chain: string;

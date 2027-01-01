@@ -32,18 +32,20 @@ export interface GatewayWithdrawalTerms {
   recipient: string;
   /** 32 bytes as hex. The contract takes each salt of an owner once. */
   salt: string;
+  /** The most the gateway may keep, in token units. A higher fee makes the call fail. */
+  maxFee: bigint;
 }
 
 /**
  * A contract call for a wallet to sign: `bridge.request(owner, salt, units, script)`, or
- * `gateway.withdraw(owner, salt, units, recipient)` for a vault.
+ * `gateway.withdraw(owner, salt, units, recipient, max_fee)` for a vault.
  */
 export interface ContractCall {
   contract: string;
   function: "request" | "withdraw";
   /** In order. Each value is an `ScVal` in base64 XDR. */
   arguments: {
-    name: "owner" | "salt" | "units" | "script" | "recipient";
+    name: "owner" | "salt" | "units" | "script" | "recipient" | "max_fee";
     value: string;
   }[];
   /** Id of the withdrawal in that contract, hex. `bridge.cancel` takes it. */
@@ -90,6 +92,8 @@ export async function gatewayWithdrawal(
   const salt = saltBytes(terms.salt, terms.units);
   const recipient = await parseAddress(terms.chain, terms.recipient);
   const owner = scval.address(terms.owner);
+  if (terms.maxFee < 0n || terms.maxFee >= terms.units)
+    throw new RangeError("maxFee has to be below units");
   return {
     contract: terms.gateway,
     function: "withdraw",
@@ -98,6 +102,7 @@ export async function gatewayWithdrawal(
       { name: "salt", value: toBase64(scval.bytes(salt)) },
       { name: "units", value: toBase64(scval.i128(terms.units)) },
       { name: "recipient", value: toBase64(scval.bytes(recipient)) },
+      { name: "max_fee", value: toBase64(scval.i128(terms.maxFee)) },
     ],
     withdrawalId: await withdrawalId(terms.owner, terms.salt),
   };

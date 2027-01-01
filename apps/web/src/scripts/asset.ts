@@ -1,6 +1,6 @@
 import { api } from "../lib/api.ts";
 import { byId, copyButton, fill, h, link, note, rows } from "../lib/dom.ts";
-import { percent } from "../lib/format.ts";
+import { percent, when } from "../lib/format.ts";
 import { live, unavailable } from "../lib/live.ts";
 import { coins, net } from "../lib/networks.ts";
 import { disagrees, disagreesText, pinned } from "../lib/token.ts";
@@ -106,6 +106,14 @@ live(
                 "Fee",
                 `${percent(r.fee.basis_points)}, at least ${coins(r.fee.minimum)} ${r.direction === "deposit" ? n.token : n.symbol}`,
               ],
+              ...(r.fee.next
+                ? ([
+                    [
+                      `Fee from ${when(r.fee.next.from)}`,
+                      `at least ${coins(r.fee.next.minimum)} ${r.direction === "deposit" ? n.token : n.symbol}`,
+                    ],
+                  ] as [string, string][])
+                : []),
             ]),
           ];
         }),

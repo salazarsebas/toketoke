@@ -37,22 +37,41 @@ export interface RouteRules {
   maximum: bigint;
   burst: bigint;
   per_day: bigint;
-  fee_min: bigint;
+  /**
+   * The smallest fees at the start, for a deposit and for a withdrawal: what a sweep and a
+   * release cost, with room for a price of gas that multiplies. `cli.ts fees` measures it,
+   * and the council changes them with `cli.ts set-fees`.
+   */
+  fee_min_in: bigint;
+  fee_min_out: bigint;
+  /** No smallest fee can ever be set above this. Below `minimum`, so that a fee never eats a deposit. */
+  fee_ceiling: bigint;
   fee_ppm: bigint;
 }
+
+/** Seconds. A higher smallest fee is announced this long before it is charged. */
+export const FEE_DELAY = 86_400n;
+
+/**
+ * Seconds without a sign of the guardians before the recovery holders of a vault may name
+ * others, and seconds until those can take over.
+ */
+export const VAULT_TIMES = { quiet: 182n * 86_400n, delay: 14n * 86_400n };
 
 /** One transfer takes at most a quarter of the bucket, so that others before it do not make it wait. */
 const rules = (
   minimum: bigint,
   burst: bigint,
   per_day: bigint,
-  fee_min: bigint,
+  [fee_min_in, fee_min_out, fee_ceiling]: [bigint, bigint, bigint],
 ): RouteRules => ({
   minimum,
   maximum: burst / 4n,
   burst,
   per_day,
-  fee_min,
+  fee_min_in,
+  fee_min_out,
+  fee_ceiling,
   fee_ppm: 1000n,
 });
 
@@ -66,7 +85,7 @@ export const NETWORKS = [
     testnet: ["Ethereum Sepolia", "https://sepolia.etherscan.io"],
     local: "Local Ethereum",
     lastAddress: 2n ** 160n - 1n,
-    rules: rules(10_000n, 10_000_000n, 100_000_000n, 1000n),
+    rules: rules(50_000n, 10_000_000n, 100_000_000n, [640n, 1_200n, 40_000n]),
   },
   {
     asset: "sol",
@@ -77,7 +96,11 @@ export const NETWORKS = [
     testnet: ["Solana devnet", "https://explorer.solana.com"],
     local: "Local Solana",
     lastAddress: 2n ** 256n - 1n,
-    rules: rules(100_000n, 500_000_000n, 5_000_000_000n, 25_000n),
+    rules: rules(100_000n, 500_000_000n, 5_000_000_000n, [
+      16_000n,
+      11_000n,
+      90_000n,
+    ]),
   },
   {
     asset: "strk",
@@ -89,12 +112,11 @@ export const NETWORKS = [
     local: "Local Starknet",
     // Addresses are below 2^251 - 256, which is less than the field has.
     lastAddress: 2n ** 251n - 257n,
-    rules: rules(
-      100_000_000n,
-      1_000_000_000_000n,
-      10_000_000_000_000n,
-      5_000_000n,
-    ),
+    rules: rules(250_000_000n, 1_000_000_000_000n, 10_000_000_000_000n, [
+      62_000_000n,
+      62_000_000n,
+      200_000_000n,
+    ]),
   },
 ] as const;
 
@@ -103,10 +125,12 @@ export const NETWORKS = [
  * an issuer: with others, coins or tokens could get stuck.
  */
 export function checkRules(rules: RouteRules, lastAddress: bigint): void {
-  const { minimum, maximum, burst, per_day, fee_min, fee_ppm } = rules;
+  const { minimum, maximum, burst, per_day, fee_ceiling, fee_ppm } = rules;
+  const fees = [rules.fee_min_in, rules.fee_min_out];
   const holds =
-    fee_min > 0n &&
-    minimum > fee_min &&
+    fees.every((fee) => fee > 0n && fee <= fee_ceiling) &&
+    // The gateway refuses a ceiling that reaches the smallest deposit.
+    minimum > fee_ceiling &&
     fee_ppm >= 0n &&
     fee_ppm < 1_000_000n &&
     // A vault splits what is above the maximum, and no part may be below the minimum.
@@ -168,6 +192,7 @@ export const ENVIRONMENTS: Record<Environment["name"], Environment> = {
 
 export const ASSET_CODE = "tkBTC";
 
+/** How many keys a group has and how many of them have to sign. Each vault of a route has its own recovery keys. */
 export const GROUPS = {
   operators: { size: 7, threshold: 5 },
   cosigners: { size: 3, threshold: 2 },

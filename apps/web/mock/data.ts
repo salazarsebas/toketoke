@@ -10,10 +10,12 @@ import {
   type BitcoinNetwork,
   chains,
 } from "../../../packages/sdk/src/chains.ts";
-import { commit, depositAddress } from "../../../packages/sdk/src/deposit.ts";
+import { depositAddress } from "../../../packages/sdk/src/deposit.ts";
 import {
   parseAddress,
+  refundCall,
   vaultAddress,
+  vaultCommit,
 } from "../../../packages/sdk/src/vaults.ts";
 import {
   transferSalt,
@@ -69,6 +71,8 @@ export interface Faults {
     | "wrong_recipient"
     | "wrong_contract"
     | "wrong_function"
+    | "wrong_refund"
+    | "wrong_memo"
     | "amount_above_maximum"
     | "rate_limited"
     | "unavailable";
@@ -92,6 +96,10 @@ export interface Faults {
   /** Stellar refuses to take a transaction now, or does not say what became of it. */
   busy: boolean;
   lost: "" | "pending" | "expired";
+  /** A higher smallest fee is announced for every vault. */
+  fee_rise: boolean;
+  /** A change of every vault's keys is signed and has not taken effect. */
+  keys_pending: "" | "guardians" | "recovery";
 }
 
 export const noFaults = (): Faults => ({
@@ -113,6 +121,8 @@ export const noFaults = (): Faults => ({
   other_keys: false,
   busy: false,
   lost: "",
+  fee_rise: false,
+  keys_pending: "",
 });
 
 export const sats = (n: number | bigint) => ({ units: String(n), decimals: 8 });
@@ -145,13 +155,17 @@ const decimalsOn = (asset: string, chain: string) =>
 const on = (asset: string, chain: string, from: Json) =>
   amountOf(scale(from, decimalsOn(asset, chain)), decimalsOn(asset, chain));
 
+/** The smallest fee of a gateway for a transfer that goes to `to`. */
+const smallest = (route: VaultRoute, to: string): bigint =>
+  BigInt(to === XLM ? route.rules.fee_min_in : route.rules.fee_min_out);
+
 /** What the bridge keeps, in the decimals of the chain that is paid. */
 function feeFor(asset: string, to: string, send: Json): Json {
   const route = routeOf(asset);
   if (!route) return on(asset, to, amountOf(feeOf(scale(send, 8)), 8));
   const units = scale(send, 7);
   const part = (units * BigInt(route.rules.fee_ppm)) / 1_000_000n;
-  const least = BigInt(route.rules.fee_min);
+  const least = smallest(route, to);
   return on(asset, to, amountOf(part > least ? part : least, 7));
 }
 
@@ -166,6 +180,8 @@ export function quote(request: Json): Json {
   const { asset, destination_chain: to, amount } = request;
   const fee = feeFor(asset, to, amount);
   return {
+    // Of a withdrawal to a vault: what the signature allows the gateway to keep.
+    ...(routeOf(asset) && to !== XLM && { max_fee: fee }),
     asset,
     direction: to === XLM ? "deposit" : "withdrawal",
     send: amount,
@@ -218,8 +234,15 @@ export function routes(faults: Faults): Json[] {
           minimum: on(
             asset,
             to,
-            amountOf(BigInt(rules?.fee_min ?? 500), vault ? 7 : 8),
+            vault ? amountOf(smallest(vault, to), 7) : amountOf(BigInt(500), 8),
           ),
+          next:
+            vault && faults.fee_rise
+              ? {
+                  minimum: on(asset, to, amountOf(smallest(vault, to) * 2n, 7)),
+                  from: new Date(Date.now() + 72_000_000).toISOString(),
+                }
+              : null,
         },
         source_confirmations: direction === "deposit" ? (vault ? 1 : 3) : 1,
         destination_confirmations: direction === "deposit" || vault ? 1 : 3,
@@ -403,6 +426,19 @@ export function status(faults: Faults): Json {
         observed_at: before(6),
       })),
     ],
+    vaults: ROUTES.filter((r) => !faults.off.includes(r.asset)).map((r) => ({
+      asset: r.asset,
+      set: faults.keys_pending ? 2 : 1,
+      pending: faults.keys_pending
+        ? {
+            kind: faults.keys_pending,
+            ready_at:
+              faults.keys_pending === "recovery"
+                ? new Date(Date.now() + 900_000_000).toISOString()
+                : null,
+          }
+        : null,
+    })),
     guardians: {
       set: 1,
       vault_version: 1,
@@ -438,8 +474,23 @@ async function vaultDeposit(
     fault === "wrong_recipient" ? OTHER : (request.recipient as string);
   const gateway =
     fault === "wrong_contract" ? TOKEN_CONTRACT : route.contracts.gateway;
-  const own = await commit({ gateway, recipient, salt });
-  const another = await commit({ gateway, recipient, salt: salt + 1 });
+  // The vault's own address stands for any that is not the person's.
+  const refundAddress =
+    fault === "wrong_refund"
+      ? route.vault_address
+      : (request.refund_address as string);
+  const memo =
+    fault === "wrong_memo" ? "7" : (request.memo as string | undefined);
+  const terms = {
+    gateway,
+    recipient,
+    salt,
+    chain: route.chain,
+    refundAddress,
+    ...(memo !== undefined && { memo }),
+  };
+  const own = await vaultCommit(terms);
+  const another = await vaultCommit({ ...terms, salt: salt + 1 });
   const amount = request.amount as Json;
   return {
     type: "send_to_address",
@@ -450,17 +501,25 @@ async function vaultDeposit(
     deposit_address: {
       address: await vaultAddress(
         route,
-        fault === "wrong_address" ? another : own,
+        fault === "wrong_address" ? another.commit : own.commit,
       ),
       recipient,
-      refund_address: null,
+      refund_address: refundAddress,
       minimum: on(
         route.asset,
         route.chain,
         amountOf(BigInt(route.rules.minimum), 7),
       ),
-      derivation: { type: "vault", salt, commit: own },
+      derivation: {
+        type: "vault",
+        salt,
+        memo: own.memo,
+        refund: own.refund,
+        inner: own.inner,
+        commit: own.commit,
+      },
     },
+    refund: await refundCall(route, own),
   };
 }
 
@@ -490,6 +549,16 @@ async function vaultWithdrawal(
         value: base64(nativeToScVal(units, { type: "i128" })),
       },
       { name: "recipient", value: base64(hex32(word)) },
+      {
+        name: "max_fee",
+        value: base64(
+          nativeToScVal(
+            BigInt(feeFor(route.asset, route.chain, amount).units) /
+              10n ** BigInt(route.decimals - 7),
+            { type: "i128" },
+          ),
+        ),
+      },
     ],
   };
 }
@@ -560,6 +629,8 @@ export async function create(
     : deposit
       ? await vaultDeposit(route, request, faults.create)
       : await vaultWithdrawal(route, id, request, faults.create);
+  // The way back is a field of the transfer, not of what has to be done next.
+  const { refund = null, ...action } = next;
   const at = now();
   return {
     id,
@@ -584,7 +655,8 @@ export async function create(
     sender: request.sender ?? null,
     recipient: request.recipient,
     refund_address: request.refund_address ?? request.sender ?? null,
-    next_action: next,
+    next_action: action,
+    refund,
     source_transaction: null,
     destination_transaction: null,
     refund_transaction: null,
@@ -636,6 +708,9 @@ export const transaction = (chain: string, confirmations: number): Json => ({
 export function advance(t: Json, change: Json, detail: string): void {
   Object.assign(t, { reason: null, step: null, next_action: null }, change);
   t.final = ["completed", "refunded", "expired"].includes(t.status);
+  // Gone once the vault shows that it swept the address.
+  if (["authorizing", "settling", "completed", "refunded"].includes(t.status))
+    t.refund = null;
   if (t.source_transaction && !t.amounts.sent) {
     const { expected, fee } = t.amounts;
     const total = amountOf(
@@ -729,7 +804,7 @@ export async function seed(): Promise<Json[]> {
         ...(deposit
           ? asset === "btc"
             ? { refund_address: REFUND }
-            : {}
+            : { refund_address: RECIPIENTS[asset]!() }
           : { sender: USER }),
       };
       const names = states({
@@ -766,16 +841,41 @@ export function gatewayEntry(route: VaultRoute, faults: Faults) {
     ]),
   );
   // A struct is a map with its fields in order.
-  const config = xdr.ScVal.scvMap(
-    (
-      [
-        ["asset", word(Buffer.from(asset).toString("hex"))],
-        ["network", word(route.network)],
-        ["token", new Address(route.contracts.token).toScVal()],
-        ["vault", word(faults.other_vault ? "33".repeat(32) : route.vault)],
-      ] as const
-    ).map(([name, val]) => new xdr.ScMapEntry({ key: symbol(name), val })),
-  );
+  const struct = (fields: [string, xdr.ScVal][]) =>
+    xdr.ScVal.scvMap(
+      fields.map(
+        ([name, val]) => new xdr.ScMapEntry({ key: symbol(name), val }),
+      ),
+    );
+  const number = (n: bigint, type: "i128" | "u64" = "i128") =>
+    nativeToScVal(n, { type });
+  const config = struct([
+    ["asset", word(Buffer.from(asset).toString("hex"))],
+    ["fee_ceiling", number(BigInt(route.rules.fee_ceiling))],
+    ["fee_delay", number(BigInt(route.rules.fee_delay), "u64")],
+    ["fee_ppm", number(BigInt(route.rules.fee_ppm))],
+    ["maximum", number(BigInt(route.rules.maximum))],
+    ["minimum", number(BigInt(route.rules.minimum))],
+    ["network", word(route.network)],
+    ["token", new Address(route.contracts.token).toScVal()],
+    ["vault", word(faults.other_vault ? "33".repeat(32) : route.vault)],
+  ]);
+  const fees = (times: bigint) =>
+    struct([
+      ["min_in", number(BigInt(route.rules.fee_min_in) * times)],
+      ["min_out", number(BigInt(route.rules.fee_min_out) * times)],
+    ]);
+  const plan = struct([
+    ["current", fees(1n)],
+    [
+      "from",
+      number(
+        faults.fee_rise ? BigInt(Math.floor(Date.now() / 1000) + 72_000) : 0n,
+        "u64",
+      ),
+    ],
+    ["next", fees(faults.fee_rise ? 2n : 1n)],
+  ]);
   const contract = new Address(route.contracts.gateway).toScAddress();
   const key = xdr.ScVal.scvLedgerKeyContractInstance();
   const durability = xdr.ContractDataDurability.persistent;
@@ -786,6 +886,10 @@ export function gatewayEntry(route: VaultRoute, faults: Faults) {
         new xdr.ScMapEntry({
           key: xdr.ScVal.scvVec([symbol("Config")]),
           val: config,
+        }),
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvVec([symbol("Fees")]),
+          val: plan,
         }),
       ],
     }),

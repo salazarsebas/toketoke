@@ -307,6 +307,7 @@ async function create(
     sender: request.sender ?? null,
     recipient: request.recipient,
     refund_address: request.refund_address ?? null,
+    refund: null,
     next_action: next,
     source_transaction: null,
     destination_transaction: null,
@@ -370,6 +371,7 @@ function network(): Json {
       issuer: BRIDGE,
       token: BRIDGE,
     },
+    vaults: [],
     directions: [direction("deposit"), direction("withdrawal")],
     chains: [chain(BTC, "Bitcoin signet"), chain(XLM, "Stellar testnet")],
     guardians: {

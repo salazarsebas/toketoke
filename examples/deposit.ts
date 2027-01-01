@@ -1,9 +1,13 @@
 // Into Stellar testnet: bitcoin from signet, or the coin of a vault.
 //
 //   API_URL=... BRIDGE_ID=C... STELLAR_RECIPIENT=G... BTC_REFUND=tb1q... bun deposit.ts 0.0001
-//   API_URL=... DEPLOYMENT=testnet.json STELLAR_RECIPIENT=G... bun deposit.ts 0.01 eth
+//   API_URL=... DEPLOYMENT=testnet.json STELLAR_RECIPIENT=G... REFUND_ADDRESS=0x... \
+//     bun deposit.ts 0.01 eth
 //
 // The recipient needs a trustline for the token. BTC_REFUND is any ordinary address of yours.
+// REFUND_ADDRESS is an address on the vault's network that you can sign with, never one of an
+// exchange: it can take the coins back for as long as nothing was swept. MEMO, if set, names
+// your customer at the recipient, as an exchange asks for it.
 // DEPLOYMENT is the deployment file from the documentation, never from the API.
 import { readFileSync } from "node:fs";
 
@@ -50,7 +54,8 @@ const { id, instructions } = await toketoke.createTransfer({
   destination_chain: chains.stellarTestnet,
   amount: parseAmount(amount, route?.decimals ?? 8),
   recipient: env("STELLAR_RECIPIENT"),
-  ...(!route && { refund_address: env("BTC_REFUND") }),
+  refund_address: env(route ? "REFUND_ADDRESS" : "BTC_REFUND"),
+  ...(process.env["MEMO"] && { memo: process.env["MEMO"] }),
 });
 if (
   instructions?.type !== "send_to_address" &&
@@ -67,6 +72,11 @@ if (instructions.type === "send_to_address")
   console.log(`Deposit address: ${instructions.address}
 Return address:  ${env("BTC_REFUND")}
 Witness script:  ${instructions.witnessScript}`);
+// The same for a vault: put this line in a file and give it to take-back-vault.ts.
+else
+  console.log(
+    `Way back: ${JSON.stringify({ asset, address: instructions.refund.address, inner: instructions.refund.inner })}`,
+  );
 
 const done = await toketoke.waitForTransfer(id, {
   onUpdate: (t) =>

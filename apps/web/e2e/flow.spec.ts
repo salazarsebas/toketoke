@@ -856,6 +856,9 @@ async function startVaultDeposit(page: Page, asset: string) {
   if (asset === "eth") await page.getByLabel("You send").fill("0.01");
   if (asset === "sol") await page.getByLabel("You send").fill("0.5");
   await page.getByLabel("Recipient on Stellar").fill(USER);
+  await page
+    .getByLabel(/^Your (Ethereum|Solana|Starknet) address/)
+    .fill(THERE[asset as keyof typeof THERE]);
   await submit(page);
 }
 
@@ -874,14 +877,37 @@ async function startVaultWithdrawal(page: Page, asset: keyof typeof THERE) {
 }
 
 for (const asset of VAULTS) {
-  test(`${asset}: a deposit shows an address with no way back`, async ({
+  test(`${asset}: a deposit keeps a way back of its own`, async ({
     page,
+    request,
   }) => {
     const errors = watch(page);
     await startVaultDeposit(page, asset);
     await expect(page.locator("#address")).toBeVisible();
-    await expect(page.locator("#view")).toContainText("no automatic way back");
+    await expect(page.locator("#view")).toContainText("your refund address");
     await expect(recoveryButton(page)).toHaveCount(0);
+    const back = page.locator("details.take-back");
+    await back.locator("summary").click();
+    await expect(back).toContainText("From your refund address");
+    await expect(back).toContainText(THERE[asset]);
+    const file = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Save the way back" }).click();
+    const saved = JSON.parse(
+      await readFile(await (await file).path(), "utf8"),
+    ) as Record<string, string>;
+    expect(saved["asset"]).toBe(asset);
+    expect(saved["address"]).toBe(THERE[asset]);
+    expect(saved["inner"]).toMatch(/^[0-9a-f]{64}$/);
+
+    // Once the vault has the coins there is nothing left to take back.
+    const id = new URL(page.url()).searchParams.get("id")!;
+    await control(request, "advance", {
+      id,
+      change: { status: "settling" },
+    });
+    await page.reload();
+    await expect(page.locator("#view h1")).toContainText("Issuing");
+    await expect(page.locator("details.take-back")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
@@ -904,6 +930,8 @@ for (const asset of VAULTS) {
   for (const fault of [
     "wrong_address",
     "wrong_amount",
+    "wrong_refund",
+    "wrong_memo",
     "other_vault",
   ] as const) {
     test(`${asset} deposit refused: ${fault}`, async ({ page, request }) => {
@@ -944,3 +972,57 @@ for (const asset of VAULTS) {
     });
   }
 }
+
+test("a memo is asked only of somebody who needs it", async ({ page }) => {
+  await page.goto("/transfer/?asset=sol");
+  await expect(page.locator("#amt-limits")).toContainText("per transfer");
+  await expect(page.getByLabel("Memo")).toBeHidden();
+  await page.getByRole("button", { name: /asks for a memo/ }).click();
+  await page.getByLabel("You send").fill("0.5");
+  await page.getByLabel("Recipient on Stellar").fill(USER);
+  await page
+    .getByLabel(/^Your (Ethereum|Solana|Starknet) address/)
+    .fill(THERE.sol);
+  await page.getByLabel("Memo").fill("12x");
+  await expect(page.locator("#memo-check")).toContainText("digits only");
+  await page.getByLabel("Memo").fill("1234567");
+  await submit(page);
+  await expect(page.locator("#view")).toContainText("memo 1234567");
+});
+
+test("a refund address is asked for, and of the right network", async ({
+  page,
+}) => {
+  await page.goto("/transfer/?asset=eth");
+  await expect(page.locator("#amt-limits")).toContainText("per transfer");
+  await page.getByLabel("You send").fill("0.01");
+  await page.getByLabel("Recipient on Stellar").fill(USER);
+  await submit(page);
+  await expect(page.locator("#refund-check")).toContainText("for the way back");
+  await page
+    .getByLabel(/^Your (Ethereum|Solana|Starknet) address/)
+    .fill(THERE.sol);
+  await expect(page.locator("#refund-check")).toContainText("Ethereum address");
+  await expect(page).toHaveURL("/transfer/?asset=eth");
+});
+
+test("an announced fee and a change of keys are told", async ({
+  page,
+  request,
+}) => {
+  await control(request, "faults", {
+    fee_rise: true,
+    keys_pending: "recovery",
+  });
+  await page.goto("/transfer/?asset=eth");
+  await expect(page.locator("#fee")).toContainText("From ");
+  await page.goto("/");
+  await expect(page.locator('#state [data-asset="eth"]')).toContainText(
+    "recovery holders",
+  );
+  await page.goto("/transparency/");
+  await page.locator('[data-pick="eth"]').click();
+  await expect(page.locator('[data-keys="eth"]')).toContainText(
+    "recovery holders",
+  );
+});

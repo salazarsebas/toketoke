@@ -52,6 +52,29 @@ const unit = out ? "tkBTC" : "BTC";
       </div>
     </div>
     {!out && (
+      <div class="memo">
+        <p class="hint soft"><button type="button" class="copy" id="memo-offer" hidden>The recipient is at an exchange and asks for a memo</button></p>
+        <div class="field" id="memo-field" hidden>
+          <label for="memo">Memo</label>
+          <div class="box mono"><input id="memo" name="memo" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="memo-note"></div>
+          <div id="memo-note">
+            <div aria-live="polite" id="memo-check"></div>
+            <p class="hint soft">The number the exchange shows next to its address. Without it, it cannot tell that the deposit is yours.</p>
+          </div>
+        </div>
+      </div>
+    )}
+    {!out && (
+      <div class="field" id="refund-field" hidden>
+        <label for="refund-at" id="refund-label">Your address, for the way back</label>
+        <div class="box mono"><input id="refund-at" name="refund-at" placeholder="0x…" autocomplete="off" spellcheck="false" aria-describedby="refund-note"></div>
+        <div id="refund-note">
+          <div aria-live="polite" id="refund-check"></div>
+          <p class="hint soft">If your coins are never moved into the vault, only this address can take them back. Use a wallet you can sign with, not an address at an exchange.</p>
+        </div>
+      </div>
+    )}
+    {!out && (
       <div class="field" id="back-field">
         <label for="back">Your own Bitcoin address, for the way back</label>
         <div class="box mono"><input id="back" name="refund" placeholder="tb1q…" autocomplete="off" spellcheck="false" aria-describedby="back-note"></div>

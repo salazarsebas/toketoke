@@ -6,11 +6,14 @@ import type { TransferRequest } from "toketoke";
 
 import type { Pending } from "./landing.ts";
 import type { Recovery } from "./recovery.ts";
+import type { WayBack } from "./way-back.ts";
 
 export interface Saved {
   request: TransferRequest;
   key: string;
   recovery?: Recovery;
+  /** Of a deposit to a vault. */
+  way?: WayBack;
 }
 
 const NAME = "toketoke.transfers";
