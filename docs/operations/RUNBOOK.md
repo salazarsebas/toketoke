@@ -19,7 +19,7 @@ Docker with Compose and Buildx is enough. Stellar testnet has to be reachable.
 
 ```sh
 infrastructure/up.sh            # own node of each network, new throwaway keys, new deployment
-infrastructure/up.sh testnet    # signet, keys and contracts of deployments/testnet.json
+infrastructure/up.sh testnet    # signet, keys and contracts of deployments/testnet.json. Not while Railway runs with them
 infrastructure/up.sh down lab   # stop, keep keys and data
 infrastructure/up.sh reset      # delete the lab
 ```
@@ -131,12 +131,14 @@ ci/build-contracts.sh
 It builds in the pinned container image and takes about five minutes on an ARM
 Mac, where the image is emulated.
 
-Hosting on Railway is described in `.railway/railway.ts`: server, guardians,
-relay and PostgreSQL. Nothing is deployed there until the owner of the account
-agrees.
+Server, guardians, relay and PostgreSQL run on Railway since 1 January 2027, as
+`.railway/railway.ts` describes, at <https://toketoke.up.railway.app>.
 
-First stop everything else that runs with the same keys, and leave it stopped. A
-guardian keeps a journal so that it never signs two versions of one withdrawal,
+While Railway runs, do not start `infrastructure/up.sh testnet` or any other
+server or guardian with these keys.
+
+To set it up anew, first stop everything else that runs with the same keys, and
+leave it stopped. A guardian keeps a journal so that it never signs two versions of one withdrawal,
 and two programs with the same key have two journals. The accounts of the server
 cannot be shared either. The journals on Railway start empty, so wait until no
 withdrawal is open. Then, from a clean `main`:

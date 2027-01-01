@@ -1,6 +1,6 @@
 # Quickstart
 
-From nothing to a first test transfer between Bitcoin signet and Stellar testnet. Test money only.
+From nothing to a first test transfer between Bitcoin signet and Stellar testnet. Test money only. ETH, SOL and STRK work through the same API and SDK, and [the SDK's page](../../packages/sdk/README.md) shows a transfer. XLM to Thruput has [paths of its own](openapi.yaml), under `/v1/thruput`.
 
 The contract is [openapi.yaml](openapi.yaml), the TypeScript client is [packages/sdk](../../packages/sdk/README.md), and the scripts used here are in [examples](../../examples).
 
@@ -19,7 +19,7 @@ This runs the deposit example and the address check against a stand-in that hold
 
 | What | Where from |
 | --- | --- |
-| The address of a server (`API_URL`, default `http://localhost:8080`) | Whoever runs the one you use |
+| The address of a server (`API_URL`, default `http://localhost:8080`) | Ours is `https://toketoke.up.railway.app`. Any other one comes from whoever runs it |
 | The id of the bridge contract (`BRIDGE_ID`) | `deployments/` in this repository, never the API |
 | A Stellar testnet account | `https://friendbot.stellar.org?addr=G...` funds it |
 | A trustline to `tkBTC` on that account | Any Stellar wallet or the Stellar CLI. The issuer is in `GET /v1/assets`, compare it with `deployments/` |

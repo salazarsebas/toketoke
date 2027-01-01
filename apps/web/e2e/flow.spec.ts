@@ -517,6 +517,19 @@ test("home, reserves, assets and search show what the API says", async ({
   await expect(page.locator("#trust")).toContainText(
     "Nobody independent has audited the code.",
   );
+  // What a vault lets through at once is its burst, not the largest transfer.
+  for (const [asset, most] of [
+    ["eth", "1.0000000 ETH"],
+    ["sol", "50.0000000 SOL"],
+    ["strk", "100000.0000000 STRK"],
+  ] as const)
+    await expect(
+      page
+        .locator(`[data-panel="${asset}"] dt`, {
+          hasText: "Largest release at once",
+        })
+        .locator("+ dd"),
+    ).toHaveText(most);
   await page.goto("/assets/");
   await page.getByLabel(/Paste an asset/).fill(`tkBTC:${USER}`);
   await expect(page.locator("#real-note")).toContainText("different issuer");

@@ -1,6 +1,6 @@
 # Security
 
-toketoke runs on test networks only: Stellar testnet, Bitcoin signet, Ethereum Sepolia, Solana devnet and Starknet Sepolia. The coins have no value. **Nobody independent has audited the code.** Do not use it with real funds.
+toketoke runs on test networks only: Stellar testnet, Bitcoin signet, Ethereum Sepolia, Solana devnet, Starknet Sepolia and Thruput's Futurenet. The coins have no value. **Nobody independent has audited the code.** Do not use it with real funds.
 
 What the design trusts and what it does not protect against is in the [threat model](THREAT_MODEL.md).
 
@@ -20,7 +20,7 @@ What helps us most:
 - the commit, and the steps or a test that show it
 - your idea for a fix, if you have one
 
-In scope is everything in this repository: the Stellar contracts, the vaults on Ethereum, Solana and Starknet, the guardian program, the server, the website, the SDK and the crates.
+In scope is everything in this repository: the Stellar contracts, the vaults on Ethereum, Solana and Starknet, the contracts and the relay for Thruput, the guardian program, the server, the website, the SDK and the crates.
 
 Above all we want to hear about anything that could release bitcoin or the coins of a vault without a matching burn, create a token without a deposit, send money to the wrong place, or stop holders from leaving.
 

@@ -6,7 +6,7 @@ Move bitcoin, ether, SOL and STRK into and out of Stellar, and check every step 
 import { chains, parseAmount, Toketoke } from "toketoke";
 
 const toketoke = new Toketoke({
-  baseUrl: "http://localhost:8080",
+  baseUrl: "https://toketoke.up.railway.app", // or your own server
   bridge: "C...", // from the documentation, never from the API
   rpc: "https://soroban-testnet.stellar.org", // yours
 });
@@ -38,7 +38,7 @@ One vault contract per network holds the coins, and one gateway contract on Stel
 import deployment from "./testnet.json" with { type: "json" }; // from the documentation
 
 const toketoke = new Toketoke({
-  baseUrl: "http://localhost:8080",
+  baseUrl: "https://toketoke.up.railway.app", // or your own server
   rpc: "https://soroban-testnet.stellar.org",
   routes: deployment.routes,
 });

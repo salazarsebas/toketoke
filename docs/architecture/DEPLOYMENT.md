@@ -14,9 +14,11 @@ With the routes of Ethereum, Solana and Starknet there are also, per network, a 
 
 All three are deployed on their public test networks, and `deployments/testnet.json` names the routes. The lab of `infrastructure/up.sh` has a node and a vault of each.
 
+For XLM on Thruput there is an `escrow` on Stellar, and a client and a bridge, which is also the token, on Futurenet. The same guardians attest the burns. A relay with an account of its own on Futurenet brings the proofs of locks there. It has no rights on a contract. `deployments/testnet.json` names the contracts under `thruput`, and [the page of the route](../../thruput/README.md) says how they are deployed.
+
 A guardian needs two Stellar RPC servers and two Bitcoin servers run by different people, and two servers of each network it has a route for. Guardians should not all use the same ones.
 
-`infrastructure/up.sh` starts everything on one machine. A hosting definition for Railway is in `.railway/railway.ts`.
+`infrastructure/up.sh` starts everything on one machine. Our own server, guardians, relay and database run on Railway, as `.railway/railway.ts` defines, and the website is at [toketoke.up.railway.app](https://toketoke.up.railway.app). One party runs all of it, so the guardians are not independent of the server there.
 
 ## Order of a deployment
 
@@ -34,7 +36,7 @@ A new version is a new deployment with a new token. Nothing is upgraded in place
 
 The bytes that get deployed are part of the review. `ci/build-contracts.sh --check` builds the contracts again and compares them with the recorded hashes.
 
-`ci/image.sh` builds the container image of the server, the website and the guardians. Two builds of the same commit from an empty cache gave the same image, byte for byte.
+`ci/image.sh` builds two container images: one with the server, the website and the guardians, and one with the relay for Thruput. For the first, two builds of the same commit from an empty cache gave the same image, byte for byte.
 
 ## When testnet resets
 

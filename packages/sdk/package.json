@@ -2,7 +2,7 @@
   "name": "toketoke",
   "version": "0.1.0",
   "private": true,
-  "description": "Move bitcoin into and out of Stellar, and check every step yourself.",
+  "description": "Move bitcoin, ether, SOL and STRK into and out of Stellar, and check every step yourself.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

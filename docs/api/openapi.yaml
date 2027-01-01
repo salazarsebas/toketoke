@@ -4,9 +4,10 @@ info:
   version: 0.1.0
   summary: Move coins into and out of Stellar, and check every step yourself.
   description: |
-    Bitcoin signet into Stellar testnet and back. One request shape for both directions: a
+    Test coins of Bitcoin, Ethereum, Solana and Starknet into Stellar testnet and back, and test
+    XLM to Thruput and back. One request shape for both directions: a
     transfer whose destination is Stellar is a deposit, one whose source is Stellar is a
-    withdrawal.
+    withdrawal. Thruput has paths of its own, under `/v1/thruput`.
 
     A server may also serve routes to the test networks of Ethereum (`eth`), Solana (`sol`)
     and Starknet (`strk`). On Bitcoin a light client on Stellar checks the chain itself. For
@@ -46,6 +47,8 @@ info:
     name: Apache-2.0
     identifier: Apache-2.0
 servers:
+  - url: https://toketoke.up.railway.app
+    description: Our server, on test networks. It also serves the website from this origin.
   - url: http://localhost:8080
     description: A server on your machine. The server also serves the website from this origin.
 security: []

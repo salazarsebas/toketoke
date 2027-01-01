@@ -83,13 +83,13 @@ const contract = (id: string) => `https://stellar.expert/explorer/testnet/contra
               <p class="prose mt-s">Stellar cannot check {n.chainName}. It believes {n.route.guardians.operator_quorum} of {n.route.guardians.operators.length} operators and {n.route.guardians.cosigner_quorum} of {n.route.guardians.cosigners.length} co-signers about what arrived, and the vault believes them about what to pay. If both groups are compromised, the reserve can be stolen, but no more than the daily limit of the vault each day. On this test network one party runs all of them. Nobody independent has audited the code.</p>
               <dl class="rows mt-s">
                 <dt>Smallest deposit</dt><dd>{tokens(n.route.rules.minimum)} {n.symbol}</dd>
-                <dt>Largest release at once</dt><dd>{tokens(n.route.rules.maximum)} {n.symbol}</dd>
+                <dt>Largest release at once</dt><dd>{tokens(n.route.rules.burst)} {n.symbol}</dd>
                 <dt>Released a day, at most</dt><dd>{tokens(n.route.rules.per_day)} {n.symbol}</dd>
               </dl>
             </div>
             <div class="card">
               <h2>The guardians' keys</h2>
-              <p class="prose mt-s">The names by which the vault on {n.chainName} knew them when it was made. They can hand over to new keys by signing for them. If they stay silent for about six months, three recovery holders can name others, who wait two weeks more. Nobody can change the contract itself.</p>
+              <p class="prose mt-s">The names by which the vault on {n.chainName} knew them when it was made. They can hand over to new keys by signing for them. If they stay silent for about six months, two of three recovery holders can name others, who wait two weeks more. Nobody can change the contract itself.</p>
               <div data-keys={n.id}></div>
               <table class="table stacks mt" role="table" aria-label={`Keys of the ${n.symbol} vault`}>
                 <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Signer</th><th role="columnheader" scope="col">Key</th></tr></thead>

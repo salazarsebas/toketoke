@@ -1,8 +1,8 @@
 # What hosting the testnet release on Railway costs
 
-Date: 2027-01-01. Nothing was deployed on Railway when this was written. The figures come from the
-lab with all four networks on a developer's machine, and no bill has confirmed
-them.
+Date: 2027-01-01, the day it was first deployed there. The figures come from the
+lab with all four networks on a developer's machine, measured before that, and no
+bill has confirmed them.
 
 **Expected: 5 USD a month**, the price of the Hobby plan, which includes 5 USD
 of usage. We expect to use about 4.65 USD of it. If every service sat at its
@@ -88,5 +88,5 @@ stays at the higher figure until a longer run confirms the lower one.
 * More than a few requests a second all month.
 * The first outside operator, or any real money.
 
-The lowest hard limit Railway accepts is 10 USD, and it stops every service of
-the workspace. Set it anyway, with an email alert at 5 USD.
+The workspace has a hard limit of 25 USD a month, which stops every service in
+it. 10 USD is the lowest that Railway accepts.

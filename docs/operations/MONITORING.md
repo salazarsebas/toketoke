@@ -24,10 +24,11 @@ somebody has to look, or point an uptime checker at the two addresses below.
 | Memory of each service | Railway | near its limit (server and guardians 96 MB, relay 128, PostgreSQL 256) | The next step is a kill |
 | Usage of the project | Railway | more than 1.20 USD in a week | The month will pass the included 5 USD |
 
-## Set up on Railway, once it exists
+## Limits on Railway
 
-A usage email alert at 5 USD and a hard limit at 10 USD, the lowest values the
-platform accepts. The hard limit stops every service of the workspace.
+The workspace has a hard limit of 25 USD a month. Reaching it stops every service
+of the workspace, those of other projects too. 10 USD is the lowest that Railway
+accepts.
 
 ## Not watched
 

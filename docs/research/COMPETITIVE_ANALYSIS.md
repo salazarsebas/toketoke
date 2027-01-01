@@ -1,6 +1,6 @@
 # How existing systems move assets across chains
 
-*Status on 30 December 2026: toketoke has nothing live. This document describes other systems, based on what their operators and public incident reports say about them. It is not an audit, and we have not tested any of these systems.*
+*Written on 30 December 2026, before toketoke ran anywhere. It now runs on [test networks](../../deployments/README.md). This document describes other systems, based on what their operators and public incident reports say about them. It is not an audit, and we have not tested any of these systems.*
 
 Every system here gets the same four questions, with Bitcoin and Stellar in mind. Then come the public losses since 2021, counted by cause, and what both parts imply for a new design.
 

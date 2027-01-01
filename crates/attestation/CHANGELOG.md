@@ -1,6 +1,6 @@
 # Changelog of toketoke-attestation
 
-## 0.2.0
+## 0.2.0 (not published yet)
 
 - `Action` has four more values, for a vault that changes its own guardians: `Sweep`, `Propose`, `Accept` and `Recover`. Whoever matches on it without a fallback has to add them.
 - No hash changed.
