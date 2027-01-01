@@ -1,13 +1,77 @@
 {
-  "about": "Releases as the guardians sign them, for the tests of the vault contracts. The keys are public and guard nothing.",
+  "about": "Messages as the guardians sign them, for the tests of the vault contracts. The keys are public and guard nothing. Bytes are hex, addresses of a network are 32 bytes with zeros in front. TOP LEVEL: operators, cosigners, recovery: the first keys, each {key, address}, ascending by address. operator_quorum, cosigner_quorum, recovery_quorum. groups: the encoded groups. groups_hash: their keccak256. next: a second set of keys with the same eight fields. now: a time at which every order is good. CASES, one per network: name, stellar_network, gateway, network, vault, coin, asset. release {id, recipient, units} with source_key, digest, operator_signatures and cosigner_signatures of the case: the release for guardian set 1, signed by all of each group. deposits: [{salt, to, to_kind, memo, inner, refund, commit}], to is a Stellar contract id or an account's key, memo a decimal string or null, inner with a memo = sha256(inner without it || memo as 8 bytes big-endian), commit = keccak256(inner || refund). credits: [{id, memo, units, recipient, registry, source_id, source_index, guardian_set, expiry, digest, ed25519_message}], what guardians attest on Stellar for the deposit id: without a memo source_id is id and source_index 0, with one sha256(id || memo as 8 bytes big-endian) and 1. recipient is an XDR ScAddress. sweep, propose, accept, recover: {id, guardian_set, expiry, digest, operator_signatures, cosigner_signatures}, signed by the first of each group, as many as the quorum. sweep.id is deposits[0].commit. The id of the other three is next.groups_hash. accept is signed by the keys of next. recover has recovery_signatures of the first recovery holders and no others.",
   "cases": [
     {
+      "accept": {
+        "cosigner_signatures": [
+          "f584f2566f12919238da2c732aa50c52b8c79d0ab0d8ef40f7b1776973f858270a27386ecc88e0c62eea1458ceda4401baaac45c4b67738cf53b92d8cddee63a1b",
+          "a5d7a75b51c90707ff3447a39dc0e6175cfb02ad6590643806a75ce20c20b18f4d4737879110534952e63fb09462600c36e315ab88e9866fd7c4c19c3f85e8dd1b",
+          "14cb835b474f0394ff8513ad75a0a7f0afd6f78330df6cd35fea9bbf15211d3526cfadf92388682b4dea473fa18590010db9f0a78b3e05c19e1a62e0709918151b"
+        ],
+        "digest": "2d3ef900f968801aff96c0675901429238410aed2964417e8f5cb9eb9d3873b3",
+        "expiry": 1800518400,
+        "guardian_set": 2,
+        "id": "36e627bc2b19cf1cda1df07ae091fef98b5d7045e9e9f2a1139dda8cbfda0097",
+        "operator_signatures": [
+          "0779ed4d0d658a32f6f9ec06d5bba01cd9139bf452e5724dbe233487fb6cf9267be694058938ddbab38faed5795e37e068b4c1dd6031959f80b03124c242080e1c",
+          "26b06319a45a2a9b6eeeefb103b59b52b4acd504fff5ba6cabf27d7151b0cf24666850bede8f469dd8146ed78119772ae57c38d6384c1ca5f0ea58567412e8961c",
+          "81a3843b0ce07632759386ef603871a5798f34646b8c30195dc718d2d80b6f3e1fa3260242d0a40dc3da755e262db04fadca8987eb5de60ba836066dcc1431231c"
+        ]
+      },
       "asset": "415fa6557c041ad7178af6ff5bc259e1991c140b2c95b8ebf66357e6929baecc",
       "coin": "",
       "cosigner_signatures": [
         "2350719445a7d495c70fb8808ab646fba095eb97e40f0d5bfa02a9e8f09a5b442ff93119cce10d684b68428266ff46bdd1eaf6578858f574c9c6d1f2f4251df81c",
         "4097820ba497f1aebf0b025bf9d22f701db371a8b691acdb7639c188b7b9a5b42f424c6a0c0c61f7b676c53f00b07144905eac404eda415dfd91fe034e1060c51b",
         "4f4d60a5008a739a75eebb2806c750245b63f288d57cccb721db3f4ff1aaa43435ebf262490d8edb84c8acd68a8e70fcef3bd9fda866efca84fc17de7169b4871b"
+      ],
+      "credits": [
+        {
+          "digest": "2b7b19786b365d443f9a7f7f87d689e91e84e23bc30d6c22204466d6a00f0782",
+          "ed25519_message": "1e99546b64908e4349a4072711a82b7e018728efa7fb852876533d97b5033ba4",
+          "expiry": 1800518400,
+          "guardian_set": 1,
+          "id": "a24106adb9b7c288be0da38240504da3fc22988a531db82fc2bddcbcd69c6735",
+          "memo": null,
+          "recipient": "0000000000000000d564850948a6cc4e5e6d959cd1acc46b849ced9c5ff61da0bd0c3e4abb6b400c",
+          "registry": "ebdfd1cc34deeadc699fdd20b4fb0b25781e70e04fdbb13904905d838fe2e599",
+          "source_id": "a24106adb9b7c288be0da38240504da3fc22988a531db82fc2bddcbcd69c6735",
+          "source_index": 0,
+          "units": 23456789
+        },
+        {
+          "digest": "037da8477fd6c88be9983189a1f526d227bb34d36646b52b256213787783d83c",
+          "ed25519_message": "2538f42e17d09ffb7ac3e5c238ef6e8ae46a04bb0adfaae78cba5feef3d9d408",
+          "expiry": 1800518400,
+          "guardian_set": 1,
+          "id": "a24106adb9b7c288be0da38240504da3fc22988a531db82fc2bddcbcd69c6735",
+          "memo": "9876543210123456789",
+          "recipient": "0000000000000000d564850948a6cc4e5e6d959cd1acc46b849ced9c5ff61da0bd0c3e4abb6b400c",
+          "registry": "ebdfd1cc34deeadc699fdd20b4fb0b25781e70e04fdbb13904905d838fe2e599",
+          "source_id": "ab326cfdc59a18c08d23881a902f8ed5b5ee4a471422c9318da6a4848a058fc6",
+          "source_index": 1,
+          "units": 23456789
+        }
+      ],
+      "deposits": [
+        {
+          "commit": "75b5c24c22b9ec172698245e5a722c5a9d7ff6f3c9a614f02a196a140608bf7e",
+          "inner": "f875d1f05490b0f6176e5634a63da54096fa7dbf1a7dfcccd2890238c40eeed5",
+          "memo": null,
+          "refund": "00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "salt": 7,
+          "to": "391227f34be76463b629738508827a7f281e3fe3210244c138282c8c2c69baf6",
+          "to_kind": "contract"
+        },
+        {
+          "commit": "8cf194acb4e36444c220fd71ce25af0b841e66ab71cc25a9a0d1d155fdcf166f",
+          "inner": "a88283da3559c3688ccd844bb87c919c21560f67522bafa808306ccd7b36e7c2",
+          "memo": "9876543210123456789",
+          "refund": "00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "salt": 7,
+          "to": "391227f34be76463b629738508827a7f281e3fe3210244c138282c8c2c69baf6",
+          "to_kind": "account"
+        }
       ],
       "digest": "861ff8db099ec75dcf93d9705e7afa14fdd7487589df36da8cbca515c17e0f2e",
       "gateway": "7ea4d08acc8c3cdc7df003a4c8ab94fb647bc00f83c57d4e9f1dd35bdfdba9ad",
@@ -22,6 +86,34 @@
         "2230009893277b9cbcfe42d1f616e457483cfc38616d26a3dfc99b3b690fb25b775cd4c6e055c645a13e16967664d45978f8852eb8babf80722b555c6f024da81b",
         "c4822ed57da80f0b06547a135b7c113cc60ff66a091b9c23082b474344f3305e09d5facb2cdbe461ebf01bb068f43b02b62efaa69029c372ea475366a0447bfa1b"
       ],
+      "propose": {
+        "cosigner_signatures": [
+          "090f3fcf71a91cfb5bd2a085ec2cdceb72ef2b6484efe6cbc3da605d1b750a1d5f8f5d9cfb2cc1eb488bdad1edb3781ab9b2e677ee93e7ac92d6f57b2151eead1b",
+          "32c71b76bcf0e55b9b5058a777e584f39aa3c7fb07c089085f01882bf8020f055775962b538a4470c64ab65697dcd3b6a8e9d0582e1c5ccba93715b5bab005dd1b"
+        ],
+        "digest": "06ee9ddb12bd9219f65a988e2ea0a66f6d0692efcd6de40f5acae119decca363",
+        "expiry": 1800518400,
+        "guardian_set": 1,
+        "id": "36e627bc2b19cf1cda1df07ae091fef98b5d7045e9e9f2a1139dda8cbfda0097",
+        "operator_signatures": [
+          "cc7cb6d5035be80c64d023f648b49a9d0f7f83986c49e41146fc2f55d4b32eb938d8680897e5624d8392180da5694742d6408f0800db922e9659b6bb5f141fbd1c",
+          "63186b56e17df7d6210754d3715563e36305093bf84bd40013cc41df7d70e88c68e2a69c08250dd50fc02a6644552d9c2bb9079e669b2edd6d9862c5a5c5d0761c",
+          "69a32649e386bc886d844c1757da54d126bda23d8b78d3d66e1f9356db8c9f1a4cf7448aad1698037e1312eec958afb93b1f6bf143d6df062a4ecd7f06a2ad2d1b",
+          "9c70f701f6edc331a410c12efdd21196f10cf7129694a6147adb9a7a931439284db8f11904fb2bd97a0fe9ceb28f53e62123aa31b27003377385a325a6392cad1c",
+          "6db7b02fd49231c6d8c3e9e22d0d1e503a42a702f88af3005d2abbcb75267ccf0e862bf63b96c73f9448f24792d59e9d0f78ffa04110cc3f0209ec1e5e448ff01b"
+        ]
+      },
+      "recover": {
+        "digest": "cbbd5762294a3240f8597aad350f9fc51b8ddb6083bcd75ba76e8e4c7651b3fd",
+        "expiry": 1800518400,
+        "guardian_set": 1,
+        "id": "36e627bc2b19cf1cda1df07ae091fef98b5d7045e9e9f2a1139dda8cbfda0097",
+        "recovery_signatures": [
+          "70909b8d6c80b0c1c43c34d1cab456abb243e27cd4f31ede1794097239b00d0f3d17308ded87b6dea62573b1f6394a692f19972aae87c0d817c176fc64bbbb4f1c",
+          "12cb33448e95819aef3d96f2398aa283021b60794fc2b7e30ad70a8b42a0f9621b4a3871bf14c86cca5f0def7772c74ffdb1773422f047c689c88954640676ee1b",
+          "ad09bf8181094719449585fa877256e3be419fd0aaa036bd5372f228d0d1e12e3ea4e99f984c1c525be317e8137fb72071525877d7bd3d60b18c6ac34ef9325c1b"
+        ]
+      },
       "release": {
         "id": "dec431ab966d0a768ed0bd1a4f75f16b07aa7040740af3d1ad27b6a14f71e21c",
         "recipient": "00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8",
@@ -29,15 +121,96 @@
       },
       "source_key": "7f61975e45fe458eb21cb19c806f60f63d9231eb14289e2ece4bda19c9c961c5",
       "stellar_network": "cee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472",
+      "sweep": {
+        "cosigner_signatures": [
+          "64180092cff511f84f4b7468158b96991c459159f76d6204cd8ee304624eaf9d7f306e6aa1b1ef7d3ae34a53d73396c7747e9fb870721c42b6280cf3efe3470d1c",
+          "f4c36d82c034421d214c19fe44910f4e510a742c18d82d942d7f768b99080b24789c06847d6e2cca524259e52da2aecb362bdb6db9bbd39e336f45d9bbcff4cb1b"
+        ],
+        "digest": "0039f2c6f07f1e476bf5430713ac457ec00318669a200a3b3811e633aa1ad462",
+        "expiry": 1800518400,
+        "guardian_set": 1,
+        "id": "75b5c24c22b9ec172698245e5a722c5a9d7ff6f3c9a614f02a196a140608bf7e",
+        "operator_signatures": [
+          "7b679e64e00066d27ad29918112696592c876bc273875d5678040ae1ec50ff485fe88176b55f5db59a851257d7078b58d06148d4baf5402ebaade66fd4f200e11b",
+          "8fd5c1c65f4fd0fdd1cd941bd79873299b9f9c2e740fa32916a97d00f2fd5c073583cc4c1f2c551a85a072008093b68f9964e915fad60b893c2be754aca9add21c",
+          "c99e9c7de4f2073c1193f5439e9988a70ac1813b8d1411271008634556592c8355803244c0fca6b244bbdc8e4e051c549b194836a7d12911cd7cce5abdb3233e1c",
+          "f739c9d25e242eec038f63dee585134baafb04553909b996e1d144150b75637d31e509f835e26451c0835580bb553e7e5ddb7a46b6ad8eb8cccb4afb78aedf141b",
+          "ccf8d6a551a4319273aa0b15701ef21c09f5ecf0a8e467ac577aee97379184335bbaaa185034b6f06357f6b0cf480267134a51e91c653ffdac7a20ae4a4772061b"
+        ]
+      },
       "vault": "0000000000000000000000005fbdb2315678afecb367f032d93f642f64180aa3"
     },
     {
+      "accept": {
+        "cosigner_signatures": [
+          "d28a325ec91b618bd09372d65e8efb2283a60719e6204ef55d60b04b6c50d2805fc317836f3b2ccfc752d40465c7234a03c03aa2328a5869ae41afcdb80e3c0d1b",
+          "978fceaf3303426eaab0d3c4685a94210a0a65145cf34dcfba8798d30fee685a683ff88fadfa6e6b1bcf66fd461b1f1dabb99f0fa3d134c52b131a5f8b8c89d71b",
+          "6c6263de663fa813b8a5822c836c680d10d64df1d39e2e39ce1b33de17b5de6e5edc3700fd9025770350285c126729384f9a710ce42e88c03b73e29831a6c1c01c"
+        ],
+        "digest": "07bdadfaa747c018f6ac2560a31e5d8fd626f3475084d6032083caf0fd261872",
+        "expiry": 1800518400,
+        "guardian_set": 2,
+        "id": "36e627bc2b19cf1cda1df07ae091fef98b5d7045e9e9f2a1139dda8cbfda0097",
+        "operator_signatures": [
+          "88216fb0d6856b061a0def88bf02fcacaac13e3886c7b2373411d4df67586334693625ef7df6ca2cafe9d2808dca5345981954d368805fc1727cc88b058be2811b",
+          "5c664593c450fdfcd888e588c418f662a572263fc74818ad4391d1ae57dee5ce7a2d3ef252822b73e8551e69851e7f9b28516492879b2ed8b520d58509be5e9d1c",
+          "421dc2aff93a1d6c82cb7703d9f15040a60d259541f46256b6f5ed593851ee022773b13d304218462246c4d983966e3d494b8480e4f7aa17e724112a8b318bcb1b"
+        ]
+      },
       "asset": "29f35c25c9df89695befe2f23cd11df93af3ea637fe3bbd1d50a4aafb6b61fa3",
       "coin": "",
       "cosigner_signatures": [
         "f09cc22f64c5c75024851b8a8750fcb15b53090692585efb52d5de3fb3dcd55c4d5db4e87122e5c205eeb2c3386ff9a61456e408a66e4327a0bc79fc93dff8c91c",
         "6368f997a0083a63db452558d63d47c48dc3d6ea02a104b00d0f4581a0351a290e554f944e872e23279773c76fdc3b0092a032c9a18e822996259030360be4661b",
         "a7ccc748532dbf9ae905adbd1a16f589c3dee776425aab3fc0b3ee7b862330375f59359251162ffef88dc6c556ff85a673220f4565fea5c633d9c778222929b41c"
+      ],
+      "credits": [
+        {
+          "digest": "d275e1f711ed54763c9f91a593cbd1daca9ae219201e87c624d1bd4a7b809e1b",
+          "ed25519_message": "92928679785f2885c3c047ab671e0b6996e72ba0e7319380964310a866369e36",
+          "expiry": 1800518400,
+          "guardian_set": 1,
+          "id": "a24106adb9b7c288be0da38240504da3fc22988a531db82fc2bddcbcd69c6735",
+          "memo": null,
+          "recipient": "0000000000000000d564850948a6cc4e5e6d959cd1acc46b849ced9c5ff61da0bd0c3e4abb6b400c",
+          "registry": "ebdfd1cc34deeadc699fdd20b4fb0b25781e70e04fdbb13904905d838fe2e599",
+          "source_id": "a24106adb9b7c288be0da38240504da3fc22988a531db82fc2bddcbcd69c6735",
+          "source_index": 0,
+          "units": 23456789
+        },
+        {
+          "digest": "bb9b8e38678827a3f3f15ac698bc4263a514dd37a3b38957e8df479fa6d674e7",
+          "ed25519_message": "9d09f30cd7edab1d194bfd061623b9039e90827f8a146f4ba607d04c6dd33181",
+          "expiry": 1800518400,
+          "guardian_set": 1,
+          "id": "a24106adb9b7c288be0da38240504da3fc22988a531db82fc2bddcbcd69c6735",
+          "memo": "9876543210123456789",
+          "recipient": "0000000000000000d564850948a6cc4e5e6d959cd1acc46b849ced9c5ff61da0bd0c3e4abb6b400c",
+          "registry": "ebdfd1cc34deeadc699fdd20b4fb0b25781e70e04fdbb13904905d838fe2e599",
+          "source_id": "ab326cfdc59a18c08d23881a902f8ed5b5ee4a471422c9318da6a4848a058fc6",
+          "source_index": 1,
+          "units": 23456789
+        }
+      ],
+      "deposits": [
+        {
+          "commit": "b85eec664ca59cbd64f45076a2bdc2b34c873084e3c84945d467d2b545906dd0",
+          "inner": "f875d1f05490b0f6176e5634a63da54096fa7dbf1a7dfcccd2890238c40eeed5",
+          "memo": null,
+          "refund": "b4b83a446c236977de1ed1b208e32db905a513f634407ef0e3081d614ea1af7d",
+          "salt": 7,
+          "to": "391227f34be76463b629738508827a7f281e3fe3210244c138282c8c2c69baf6",
+          "to_kind": "contract"
+        },
+        {
+          "commit": "2290c4d6cc79b9ae18e84967364416b41020c687093cb0d4bd2129a18d373362",
+          "inner": "a88283da3559c3688ccd844bb87c919c21560f67522bafa808306ccd7b36e7c2",
+          "memo": "9876543210123456789",
+          "refund": "b4b83a446c236977de1ed1b208e32db905a513f634407ef0e3081d614ea1af7d",
+          "salt": 7,
+          "to": "391227f34be76463b629738508827a7f281e3fe3210244c138282c8c2c69baf6",
+          "to_kind": "account"
+        }
       ],
       "digest": "66242435a4e83ed527c3c4548c2f24c37246d9b4c4b7be9eabff0b13e3f8af63",
       "gateway": "7ea4d08acc8c3cdc7df003a4c8ab94fb647bc00f83c57d4e9f1dd35bdfdba9ad",
@@ -52,6 +225,34 @@
         "a075ded245a0191bcb38e6edd7f582d091233054d9b53549fa6d6a2b55de6c38795ac296dfea3df5966898ddc026da4517d81d5d5f79c7a759c94c205897c0d31b",
         "2ad2072a36fbccb10e903f1048646bcee7b014678bd256b15899bb9facff25c038545c04f995649bd5c096223e9034d65ffd6d9da1f36ddd394b7b1a27015a831b"
       ],
+      "propose": {
+        "cosigner_signatures": [
+          "6b8e4aa7a587d50d1a64dc99a8b9890991a5bf09023e241ac9536c9f31a724194eedc84985d93bc368dd9ae37f58a59223a81db51a0a714d18486cfaa98c9a181b",
+          "863a6718d329a5a46041bb2b7a07084a178b41602cedc9baf9c66d30f7255faf12b93150c42dbfcb35919e22461fcbdcdf1edc30fe78c36a552b7c01ef3fac081c"
+        ],
+        "digest": "8ed583cf3d3ad1850b2735fdb0b30da8c0971345bbcb7d498b07ebaaedc979ea",
+        "expiry": 1800518400,
+        "guardian_set": 1,
+        "id": "36e627bc2b19cf1cda1df07ae091fef98b5d7045e9e9f2a1139dda8cbfda0097",
+        "operator_signatures": [
+          "d5ebbf856825974f5a291286679e4845fadc333da0acc624dde3d37d0079a47a40f547d822febd0ba2f4cf156b90135ffbfce920e934b5a5653320ed52ce0fa41c",
+          "54f7cf57bdd8e4ef536ab69fef2fd9cdc65746349b89325481c08ab745bb0bd811db61becb6346c97c73733a89ec905e8da183206b0c8b2cd5f1f590cfc12a451b",
+          "d8b29e23af659fafd036268634bf58b3a7ac778f0910063d756717e2974875081acdbd1edac8fa6be9f776b4fb7c7a0955c61676e6c4db840e8d649ff000559b1b",
+          "fa1f9056286fc50d108896bc88a528e7dbd5545cfbb8d3f7e006632b52f0e6160ed9b41721ab877b9eeb00d704e890b9868d688b79e7d35f29b08bb24d448a111c",
+          "9c3e023ae8d57a61fbf3f0c1b50c58fcc955936b427f3d92074f5bb845645b021e8bfe3f224e4dde38dc6ba30ba3bd8c800b75d93419063180c256d04cb04c241c"
+        ]
+      },
+      "recover": {
+        "digest": "c9a8b1e2732473c0f752762852aced970396cd7e82de75c89525bd6bf53b71c8",
+        "expiry": 1800518400,
+        "guardian_set": 1,
+        "id": "36e627bc2b19cf1cda1df07ae091fef98b5d7045e9e9f2a1139dda8cbfda0097",
+        "recovery_signatures": [
+          "9e4ed75a8661ea27635880f52b4615367a7b4f7b252f1444f439013940101abd20e8fcf3b34c76d7afeaa7179a18b78d8178fc77a075a91735dc27ca6efb5e191b",
+          "74594cd5594500e5504fe49dfaf11ceec81c62ceef0019e9ee778d41b30adb02365016f3366dcf4bfbc3dbad25252d9b87079bd3ed0d4a012c02c1e229e09e741c",
+          "d6d69be32ef366cfda10339e244e3c3a9022d01f610f6add280feecffbe2697f1cf148c82c0c53bf96dbc2f252d7398066203ffe9378456e13c8e74672c9aa1c1b"
+        ]
+      },
       "release": {
         "id": "dec431ab966d0a768ed0bd1a4f75f16b07aa7040740af3d1ad27b6a14f71e21c",
         "recipient": "b4b83a446c236977de1ed1b208e32db905a513f634407ef0e3081d614ea1af7d",
@@ -59,15 +260,96 @@
       },
       "source_key": "7f61975e45fe458eb21cb19c806f60f63d9231eb14289e2ece4bda19c9c961c5",
       "stellar_network": "cee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472",
+      "sweep": {
+        "cosigner_signatures": [
+          "24135c10bff5ca31da98c58d4594fea39330c8f19e9f254135c66cc4c4d554ff544799688553593cdfdf88af34980ce25b86f3c9c122769956e53850e70297b31c",
+          "cabbbae53e44817e90404046a567d7f7cbc6e050d30406d864163ef80aa4dd150d1b718b381c26eaae4e49b50bc8c90626141419ad9655a92517fd1a3f2cb4ea1c"
+        ],
+        "digest": "704db3ce6afbba8f3c73b5172e37dd3009dd6f52b2d3291482e2c7157a5e53c3",
+        "expiry": 1800518400,
+        "guardian_set": 1,
+        "id": "b85eec664ca59cbd64f45076a2bdc2b34c873084e3c84945d467d2b545906dd0",
+        "operator_signatures": [
+          "2102c0f6c912563e14657599d4f6dc108f256a10300eaa4f7da40907ac83f1ce5996c6192f9e1cb1d596ad2d3871da0f171933a938b78dd71acc22ca179a6c441c",
+          "c70654fb96c5ad6172a5ea0f3ac1c368f97ff99ba8649ff1b6cab435309a4d024e9471e4557f5984c521296a55457f9c69c67c28d0cfc13f5626238a98d6243c1c",
+          "00f21983ef2fd5e65d6daf32cf4882e3edf50a67cfa39f72863898c2ffd8d78277a9db9d161c353906f7a946dea53307e6e62174f30cac0bfd7d0b4370e482e41c",
+          "19d7fb8a86001cf1f96bdd19667ba1dc97e53d041698c8df72a4097c13e8ce963005626d5dae725e6b2b1dbb8922f91d4ffa86d6af3c0f59b1eb5aa5cae4717c1b",
+          "a006cb899d4b811e031808d88b2a5ac5a700595c2dc20e62c39353141e43da2677214c59392f65d8dcacab6f43376472584012d52cea5cc19e4f3e18c98de8141b"
+        ]
+      },
       "vault": "3d5721ab4bfdd30a2032e66df75e9bc3d807733d1da0db063e43715ce0e0c099"
     },
     {
+      "accept": {
+        "cosigner_signatures": [
+          "7ae6f8b5aaeb88c544549d638c59a5f2a15631efa84318021e54ed7817ffef144937499ea3f42847cd2469c6f3da499633cb3ebc0eaf8d8a091054ee2a770d591b",
+          "a6e6cefe80b46415a38579527889ab6dcd7d198045a144852c56f7deebc5609d2022f235cbbc0de6311d732c2d8e0e5004852f482a5d3fe9da810b22c59955fd1b",
+          "7078a1c10f1b18d98b45bf147e2e864c21709a3626b268bc2ccde59dab9a0a9c125b0c626f7ff9e3aea2c85b9935b31a1dc2887d6a20b3f23dc60cdf09a6e4a21c"
+        ],
+        "digest": "80668f0925ad230df7fbf31439250b8f864ffef9dab0335175559df8433c4f24",
+        "expiry": 1800518400,
+        "guardian_set": 2,
+        "id": "36e627bc2b19cf1cda1df07ae091fef98b5d7045e9e9f2a1139dda8cbfda0097",
+        "operator_signatures": [
+          "9e1d871b53270a2a0bbefd39d4ac9f276f4dda0782c31ef2ebf0c1b004b576a666627991f7a337f4fc128930b1e166c0726a16964d7a9dd6f756be503b428b961b",
+          "3f37bf8a13a01ece4c26c94811d857d28f3e083ab8936c2d072a0435cff70b5312e880a8c0540a51732c98799d803e5214da40638313be80ca9eea8aefa5d6561b",
+          "7aa2349b58f970eab5e0a1897928a977a517d3a15f062b6e2d43e5b0d70aa9f0671472fa48f74824205f6022454eb8f2e5ce81ed1ae42c6b38aba5f2141425081c"
+        ]
+      },
       "asset": "5d5cf1c09346c5f7dd1ac05e88606420be770c5fee2e1d8ddbeb979035b432fc",
       "coin": "04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
       "cosigner_signatures": [
         "9aba907343266f57d0b88932a3ed3ef281cc165206d93cf729090a70761df3e07430af6d0bde8df2bef9194511f11b1e0f706e4cfa8e7c15bd3ebebd6d2577021c",
         "d7b6f45aefb685a3d164ecb73989b2be7a659103cfc7a2a052d959d54db841076c0ca8a768e1cd4b6181a8a925e8cbcd8f4282e2ef07b8ee45c78cdd6e17ade21c",
         "9fbd6cd841c475f8c3795c2cce756f654b0b785d833e7edb9a3d1922dbbd5dd3022303fa8a4ef0e5de196daedf65635070050a2b3da360d135f6c69a7254c2fc1c"
+      ],
+      "credits": [
+        {
+          "digest": "9c15f33a5f800c71505bdcb153d5f00923b5903cf8962667afefe2db90711a37",
+          "ed25519_message": "0bf16d4ede389a25b3c2f9c83c4625aeeb8079ccdbe52b1e945e973ba960c7e4",
+          "expiry": 1800518400,
+          "guardian_set": 1,
+          "id": "a24106adb9b7c288be0da38240504da3fc22988a531db82fc2bddcbcd69c6735",
+          "memo": null,
+          "recipient": "0000000000000000d564850948a6cc4e5e6d959cd1acc46b849ced9c5ff61da0bd0c3e4abb6b400c",
+          "registry": "ebdfd1cc34deeadc699fdd20b4fb0b25781e70e04fdbb13904905d838fe2e599",
+          "source_id": "a24106adb9b7c288be0da38240504da3fc22988a531db82fc2bddcbcd69c6735",
+          "source_index": 0,
+          "units": 23456789
+        },
+        {
+          "digest": "748b76a52631d069cd38bb4b9d7da5396440e958507480c63134ce4683b6f92e",
+          "ed25519_message": "db2123588478bfe36f7f1ed193a9ec804586968fda51277bba14f57cd873358c",
+          "expiry": 1800518400,
+          "guardian_set": 1,
+          "id": "a24106adb9b7c288be0da38240504da3fc22988a531db82fc2bddcbcd69c6735",
+          "memo": "9876543210123456789",
+          "recipient": "0000000000000000d564850948a6cc4e5e6d959cd1acc46b849ced9c5ff61da0bd0c3e4abb6b400c",
+          "registry": "ebdfd1cc34deeadc699fdd20b4fb0b25781e70e04fdbb13904905d838fe2e599",
+          "source_id": "ab326cfdc59a18c08d23881a902f8ed5b5ee4a471422c9318da6a4848a058fc6",
+          "source_index": 1,
+          "units": 23456789
+        }
+      ],
+      "deposits": [
+        {
+          "commit": "66c6fe7fdb665e63559b56c9cd99396dae3d70d06f137d90a47d1b5892a4ee43",
+          "inner": "f875d1f05490b0f6176e5634a63da54096fa7dbf1a7dfcccd2890238c40eeed5",
+          "memo": null,
+          "refund": "0000000000000000000000000000000000000000000000000123456789abcdef",
+          "salt": 7,
+          "to": "391227f34be76463b629738508827a7f281e3fe3210244c138282c8c2c69baf6",
+          "to_kind": "contract"
+        },
+        {
+          "commit": "bd40cb7c40876408ba97c9bc61f42899d305ffe20b9410cb4e17ce72c63c0e57",
+          "inner": "a88283da3559c3688ccd844bb87c919c21560f67522bafa808306ccd7b36e7c2",
+          "memo": "9876543210123456789",
+          "refund": "0000000000000000000000000000000000000000000000000123456789abcdef",
+          "salt": 7,
+          "to": "391227f34be76463b629738508827a7f281e3fe3210244c138282c8c2c69baf6",
+          "to_kind": "account"
+        }
       ],
       "digest": "0005914d5a3a25b2a244ab4b65c614ba5cd28ef570f894aa7ab483fd6a04be9f",
       "gateway": "7ea4d08acc8c3cdc7df003a4c8ab94fb647bc00f83c57d4e9f1dd35bdfdba9ad",
@@ -82,6 +364,34 @@
         "6a641d5d59dac1ff882e882ec9baa408e587241b76c3c8022ca76717806043633830ebd763f7708bd5e2c35df2c6fcf1bec8c2e6075a43dca4feed703ff76ca81c",
         "d7e01e5c6e311fce9ca5223a341ea5754cc28a652740aa64d2fe997500bf94b4383ab878bcac8646cc6a6b1644c660fa496b769c344caaa6858b40a08121a9271c"
       ],
+      "propose": {
+        "cosigner_signatures": [
+          "11ffe80a7da82eaa1ee09a045f9cee6ff1444c5555edb51b0730f8e7df14385d07cda5acfdeb006adbd31a9ff2cf17f0b266415619d9637a955b0ac2eb7b52d61b",
+          "cc0a204e736a634d6a538240576a9c1ecf869a7fb8279a22592441239b490626415190ff98148f637a7202586aee8e96f1c41fb5f3111214441c6e885a9d3e7f1b"
+        ],
+        "digest": "c8a41df5cf1e8e4193f4007300803ce10b7c7fcca630ceee03a79cf68b1902b6",
+        "expiry": 1800518400,
+        "guardian_set": 1,
+        "id": "36e627bc2b19cf1cda1df07ae091fef98b5d7045e9e9f2a1139dda8cbfda0097",
+        "operator_signatures": [
+          "786d6f542073526b2831125f9ce0011c3b85a5bc6209cc2aa67128b7d3a750f838b00390e4a7bf9663c12a85d37a1dd3010ef884995bca767a84a7d97ae774201b",
+          "df073e33c8e4a6d1a29bbb3e5b46c365cec43ca3a26020ab7c86db1b0ab7adf718fbe90fc521c782a3025c5599818b59c924e249a198e20db295291086e563661c",
+          "dd53f9f76ba48d5a30f9455b150b1f1c9cd5d0c726fa3231847089aad4e626433de3b8828be9c173c3a3d839be2fdfac0c43f92236974a6385f6f53cf783acca1c",
+          "269202affebec0e67d0219fedce28469b7234c64da3c623245d16e535e496f174220ab6b41e636f6ba5348dcabb461958b3b6bca9a1a6119d764b9d6901e463a1b",
+          "0cedb1547df71ce5d84c74b2f6fd4cf5d715f21cfb3a709bc084e353f86f7653271379733d22f8d043b1f97a84657d610b58488cd37d6c66a13773c5ab120f1a1c"
+        ]
+      },
+      "recover": {
+        "digest": "4667d418ab22be633925134990233888c868e81b09b2331c223120498cb0ee37",
+        "expiry": 1800518400,
+        "guardian_set": 1,
+        "id": "36e627bc2b19cf1cda1df07ae091fef98b5d7045e9e9f2a1139dda8cbfda0097",
+        "recovery_signatures": [
+          "b6c9dcb242ddd7a1ccce2596b505cb1e979c9cbfec117d56e8481bd079f74e000931167f8828ef1b5c37a231d6f63baf8efe1e03f357437c64dacc30cfba0ab21c",
+          "3694c8cbd4dcd3f4c3bef55614dc3043b73b0a0e32dcbf7d3d6be37b8eacfe2e7311a4ab554315703b6c9a37e37de822f00eff9c573006ded8354e33b4a71a361c",
+          "1c9d2eb99ad18f7b900867da25c300908fbdccbac999ec78b1f91dacdeabefb47b02c8be9a1cad868c96b895879a00afdef337b483de8fad012bf764f55477401c"
+        ]
+      },
       "release": {
         "id": "dec431ab966d0a768ed0bd1a4f75f16b07aa7040740af3d1ad27b6a14f71e21c",
         "recipient": "0000000000000000000000000000000000000000000000000123456789abcdef",
@@ -89,9 +399,27 @@
       },
       "source_key": "7f61975e45fe458eb21cb19c806f60f63d9231eb14289e2ece4bda19c9c961c5",
       "stellar_network": "cee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472",
+      "sweep": {
+        "cosigner_signatures": [
+          "a905ce1bf4d2245d9b5b7e4bc51e3d3d2c62b61c2d10fe398256613ba852e4e7524c44990b28e4c0bd0a7f1c430b0097a68d4c1bfc54d5d108309cbb12c8623b1b",
+          "0bc760fdeac63fa25eb2afd398759613e090f7357df0d106cf5fcf0a882a1a1b622933d8a578d08137c793b9d11c90fcc5cea54790c793532658addc96250d101b"
+        ],
+        "digest": "522f14214436e28c310e5fb6d3d8ae390e32cc649e32f421a75ccd05b48b0599",
+        "expiry": 1800518400,
+        "guardian_set": 1,
+        "id": "66c6fe7fdb665e63559b56c9cd99396dae3d70d06f137d90a47d1b5892a4ee43",
+        "operator_signatures": [
+          "799d5bb285ef32451adf30236ad59a0650263e9a9a646740533d9684443b41a00a31de6110a00aae3e19b48e8aafb344a66c6e61fcae1fc3ef3b846e558181631c",
+          "9d273cd5597cd466cbfefeec662b0212d746267f488a174e8acce5e4591f431c2abe54dac62b97e8b39138e7c9f5a59bcde8600db80b21ff40bdbcb4208250a21c",
+          "5c0ac2d9a7e3342312aae8692fb1aad653ff66746a3a14dc1637885409bdd9a923dd54c1081188ef83afe5ecd633dc0c3c8c7a7fd884d404b22a4aec9539e1001b",
+          "91c3d813b552d9390c9193a96c889ca2ccd50a83a429619bf87d62fe8e0a18f36273f1267d95477e4161dbb3acad9690e6884812fd7d44d104a0bb95c6f56ce21b",
+          "f9e1fcea5c0910ae932c3fda39fc1cb2344293d3fb533302d1c48ef25985051e3be16adb0749e2dfb1a1f4ae7255badc177f5ba66ad28fb4eaa834ae02b986241b"
+        ]
+      },
       "vault": "0000000000000000000000000000000000000000000000000000000002c0ffee"
     }
   ],
+  "cosigner_quorum": 2,
   "cosigners": [
     {
       "address": "6f1a7173121a1e0e36b269ce3ff512b9a0e960a0",
@@ -106,6 +434,71 @@
       "key": "2c4568b050b3608083a5446fe44a483fe211a5844a3ebaf5ea1467a0a60cad18"
     }
   ],
+  "groups": "05020307030507546b1700463c4e178cb7406d0e1ad7e5414d9e30694650fdd3a286bdfa2f1776adc1b1464a3395363fbf7be4ecf600f3ee321047415466cca806f7484e6b0336b26b4687fca5466738a629282d5d6b6e228c497cd4080b72956abd37d55a0c4eacfa3572e91de13df309a56f2fca62b8f0b5255d40beb3e712dcc9cacc1b75e77e0c4aaa3fd70c2163c1746f1a7173121a1e0e36b269ce3ff512b9a0e960a0cf0d75584f3e7dd52f13d5ec9809ae668511ee59e74f64382d2056676b225beff5c6584e469d3b69023d8109f37bdb42ad44b7865d647ff4dfef89441a5368ef1850c302fb83712091560eed857e08334a7c27a019a678045837ad8d25671e6116f928ae4dec3d962b4cbf97922795430f4cff06053806d8b12786dcea73d964b515ba236bc84a06e3599a5e",
+  "groups_hash": "1987c49a52cafe6096d2042d55e4c172fee20a8040173aecc3302f4bef6cd8a6",
+  "next": {
+    "cosigner_quorum": 3,
+    "cosigners": [
+      {
+        "address": "1e6edcae3d405486a26e726cb0549ca1f7561d94",
+        "key": "524a50965e5cf8cbfb3a56ee2919fbd37a84bf59e45e061baf0c14d8500e9d70"
+      },
+      {
+        "address": "665203e5a62c38518cd46275b8a360fa5d88dd0b",
+        "key": "723eaac02cc4c9487d533ca75139382e84bfff745db8b39691e2175b784b3c19"
+      },
+      {
+        "address": "89fe7acd93c97f7097fb989c220776d94d274e2d",
+        "key": "cdc68f95203f27320819d119ba644c913853106212c0ad9c3acd50c272025be4"
+      },
+      {
+        "address": "8e7b599a93a7eb5c80a98902119460504ec6e89f",
+        "key": "f217f6a67aa857d0670fa20e5e4e72a84af637d7aeaf08e872ccbc19e00c136c"
+      }
+    ],
+    "groups": "03030205040300d6662d284692c183c54b113e543fa9050e868f305b9397c6a8685509ab201e3844e4202c8f84b24018e405dc286e762aec56dfb058b8559d14923b470394950c5a40e7865e7c22fc9132d5b7e4823ccfa2e8245bf17692fde4a822ebcd5995c4f9e8a51e6edcae3d405486a26e726cb0549ca1f7561d94665203e5a62c38518cd46275b8a360fa5d88dd0b89fe7acd93c97f7097fb989c220776d94d274e2d8e7b599a93a7eb5c80a98902119460504ec6e89f6681cb5f44e72d6089b953d02d67bc19bad0f5f484f3c9e40cc3fe84b9af6641d4be10cdb80a63ebeb031edc1cbf29a7fefb21ddf9fdea9bc56c2238",
+    "groups_hash": "36e627bc2b19cf1cda1df07ae091fef98b5d7045e9e9f2a1139dda8cbfda0097",
+    "operator_quorum": 3,
+    "operators": [
+      {
+        "address": "00d6662d284692c183c54b113e543fa9050e868f",
+        "key": "82a7ba1af4f773c0b169324a55a963dcdfba895aafd3d31a57ca152c6b41fabd"
+      },
+      {
+        "address": "305b9397c6a8685509ab201e3844e4202c8f84b2",
+        "key": "98be1143ea31c0b925511d07a4f52427f81e9f11da6dfabb2ff489cec0b96ab6"
+      },
+      {
+        "address": "4018e405dc286e762aec56dfb058b8559d14923b",
+        "key": "53e3bbef950d37ef2f2f9bbdeb794d772841e7c0e2c0770337f2420965dfc5bb"
+      },
+      {
+        "address": "470394950c5a40e7865e7c22fc9132d5b7e4823c",
+        "key": "ea08cf4f525fc9068810b5888fc86a7a57072824207076ee32ae3f836b3a83dc"
+      },
+      {
+        "address": "cfa2e8245bf17692fde4a822ebcd5995c4f9e8a5",
+        "key": "8379c282db8db07c3f8977c59d1e3b8f9f91f0c8028697a54021b36068a796b3"
+      }
+    ],
+    "recovery": [
+      {
+        "address": "6681cb5f44e72d6089b953d02d67bc19bad0f5f4",
+        "key": "7c4f1e15f55bcd1204d7dd7d4b053500b1a9b12b435d1f061573055ec258b569"
+      },
+      {
+        "address": "84f3c9e40cc3fe84b9af6641d4be10cdb80a63eb",
+        "key": "4db95c9499a39197084b520338da20d9ea29c4564bf19d94157a5d5f076781fc"
+      },
+      {
+        "address": "eb031edc1cbf29a7fefb21ddf9fdea9bc56c2238",
+        "key": "4a0dfbc711089d4eb803e844263d3a0ab23ab2a16418c142c2bb051d2c7363e6"
+      }
+    ],
+    "recovery_quorum": 2
+  },
+  "now": 1800000000,
+  "operator_quorum": 5,
   "operators": [
     {
       "address": "07546b1700463c4e178cb7406d0e1ad7e5414d9e",
@@ -135,5 +528,28 @@
       "address": "e712dcc9cacc1b75e77e0c4aaa3fd70c2163c174",
       "key": "237f144da5a123ee55a2dfe17ae7ef71650dd6302de0818a5a9225e79f4e5b83"
     }
-  ]
+  ],
+  "recovery": [
+    {
+      "address": "023d8109f37bdb42ad44b7865d647ff4dfef8944",
+      "key": "98c3589c12d128075d83e361d7c9754ab62dedf4cf77e60541c761b48aac8618"
+    },
+    {
+      "address": "1a5368ef1850c302fb83712091560eed857e0833",
+      "key": "2f73faf2914e16a6cb6ab2e5509bb9800ea0bee4c599acf08b3e05a31600dfaa"
+    },
+    {
+      "address": "4a7c27a019a678045837ad8d25671e6116f928ae",
+      "key": "6694afcb3821cfe885a5e61cc3cd26029d84fe71644d2907487eb7f09246a047"
+    },
+    {
+      "address": "4dec3d962b4cbf97922795430f4cff06053806d8",
+      "key": "daf2fa8b39d0ea2548e9e1347d8f2f1ee795d4f6ad12ccf88c11355de7395ab8"
+    },
+    {
+      "address": "b12786dcea73d964b515ba236bc84a06e3599a5e",
+      "key": "bb2a1987c476dd46e11a06ec09d7cfe98d7bebc483f5c206a8d70ea6dba0a0e5"
+    }
+  ],
+  "recovery_quorum": 3
 }

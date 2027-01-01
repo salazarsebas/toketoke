@@ -3,16 +3,14 @@
 mod message;
 mod rpc;
 
-use std::collections::BTreeMap;
-
 use async_trait::async_trait;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signer as _, SigningKey};
 use serde_json::{Value, json};
 
 use crate::vault::{
-    Call, Courier, Deposit, Error, Fate, Guardian, Guardians, Prepared, Release, Result, Route,
-    Signature, Vault, signer,
+    Call, Courier, Deposit, Error, Fate, Group, Groups, Guardians, Keys, Pending, Prepared,
+    Release, Result, Route, Signature, Vault, refundable,
 };
 use message::{Account, Instruction, derive};
 use rpc::{Rpc, number};
@@ -20,7 +18,7 @@ use rpc::{Rpc, number};
 type Key = [u8; 32];
 
 /// The program of `vaults/solana/program-id.txt`. An address depends on it, so it has to be known without asking.
-const PROGRAM: &str = "Dft9afB6SAwRsXtWNzkZfA6WyTUH5EZjGxDrQF2jfTjv";
+const PROGRAM: &str = "9EdKNU8V6hNYdzJT4f4HEwSQ6B9nC6Gau27MGfS7Qu6T";
 const COMPUTE_BUDGET: &str = "ComputeBudget111111111111111111111111111111";
 const SYSTEM: Key = [0; 32];
 /// Owners of the accounts that the runtime keeps for itself. Nothing can be paid to them.
@@ -32,9 +30,8 @@ const RUNTIME: [&str; 2] = [
 const LAMPORTS_PER_UNIT: u64 = 100;
 /// In millionths of a SOL. A sweep costs about 1 400 of them and a release 900, mostly the rent of what they make.
 const ENOUGH_FUNDS: u64 = 200_000;
-const SWEEP_COMPUTE: u32 = 60_000;
-/// Seven signatures to recover are 175 000 of them.
-const RELEASE_COMPUTE: u32 = 400_000;
+/// For every call. Nine signatures to recover, the most that a vault asks for, are 225 000 of them.
+const COMPUTE: u32 = 400_000;
 /// In millionths of a lamport for each compute unit.
 const COMPUTE_PRICE: u64 = 10_000;
 /// Most accounts that one `getMultipleAccounts` takes.
@@ -44,8 +41,17 @@ const SIGNATURES: usize = 1_000;
 
 const VAULT_TAG: u8 = 1;
 const RECORD_TAG: u8 = 2;
-/// The header of a vault account, before its settings.
-const VAULT_HEADER: usize = 17;
+/// Places in the account of a vault, from `vaults/solana/src/state.rs`: the last sign of the guardians, the set number,
+/// the kind of the pending groups and their time, two numbers of the settings, and the groups.
+const ACTIVE: usize = 17;
+const SET: usize = 25;
+const KIND: usize = 29;
+const SINCE: usize = 30;
+const QUIET: usize = 166;
+const DELAY: usize = 174;
+const GROUPS: usize = 182;
+const PENDING: usize = 548;
+const VAULT_SIZE: usize = 914;
 
 pub struct Solana {
     rpc: Rpc,
@@ -106,7 +112,7 @@ impl Solana {
             .filter(|a| {
                 a.owner == self.program
                     && a.data.first() == Some(&VAULT_TAG)
-                    && a.data.len() > VAULT_HEADER
+                    && a.data.len() == VAULT_SIZE
             })
             .ok_or_else(|| Error::Refused("there is no vault at this address".into()))
     }
@@ -146,7 +152,78 @@ impl Solana {
         Ok(number)
     }
 
-    async fn sweep(&self, payer: Key, commit: &Key, known: u32) -> Result<Instruction> {
+    async fn instruction(&self, payer: Key, call: &Call) -> Result<Instruction> {
+        let now = self.keys_at("confirmed").await?;
+        let (route, set) = (&self.route, now.guardians.set);
+        let current = &now.guardians.groups;
+        let guardians = [&current.operators, &current.cosigners];
+        let hash = |groups: &Groups| {
+            let hash = groups.hash();
+            hash.ok_or_else(|| Error::Refused("groups that no vault takes".into()))
+        };
+        let of_vault = |data| Instruction {
+            program: self.program,
+            accounts: vec![Account::writable(self.route.vault)],
+            data,
+        };
+        Ok(match call {
+            Call::Sweep {
+                commit,
+                known,
+                expiry,
+                signatures,
+            } => {
+                let digest = route.sweep(*commit, set, *expiry).digest();
+                let signed = Signed::pick(&guardians, &digest, signatures)?;
+                self.sweep(payer, commit, *known, *expiry, &signed).await?
+            }
+            Call::Release {
+                release,
+                signatures,
+            } => {
+                let digest = route.release(release, set).digest();
+                let signed = Signed::pick(&guardians, &digest, signatures)?;
+                self.release(payer, release, &signed)
+            }
+            Call::Propose {
+                groups,
+                expiry,
+                signatures,
+            } => {
+                let digest = route.propose(hash(groups)?, set, *expiry).digest();
+                let signed = Signed::pick(&guardians, &digest, signatures)?;
+                of_vault(name_groups(4, groups, *expiry, &signed))
+            }
+            Call::Accept { expiry, signatures } => {
+                let next = now.pending;
+                let next = next.ok_or_else(|| Error::Refused("no groups are pending".into()))?;
+                let next = next.groups;
+                let digest = route.accept(hash(&next)?, set, *expiry).digest();
+                let both = [&next.operators, &next.cosigners];
+                let signed = Signed::pick(&both, &digest, signatures)?;
+                let expiry = expiry.to_le_bytes();
+                of_vault([&[5][..], &expiry, &signed.bitmaps, &signed.signatures].concat())
+            }
+            Call::Recover {
+                groups,
+                expiry,
+                signatures,
+            } => {
+                let digest = route.recover(hash(groups)?, set, *expiry).digest();
+                let signed = Signed::pick(&[&current.recovery], &digest, signatures)?;
+                of_vault(name_groups(6, groups, *expiry, &signed))
+            }
+        })
+    }
+
+    async fn sweep(
+        &self,
+        payer: Key,
+        commit: &Key,
+        known: u32,
+        expiry: u64,
+        signed: &Signed,
+    ) -> Result<Instruction> {
         let number = self.free_number(commit, known).await?;
         let mut accounts = vec![
             Account::signer(payer),
@@ -158,42 +235,32 @@ impl Solana {
         if let Some(previous) = number.checked_sub(1) {
             accounts.push(Account::readonly(self.record(commit, previous)));
         }
+        let (number, expiry) = (number.to_le_bytes(), expiry.to_le_bytes());
+        let data = [
+            &[1][..],
+            commit,
+            &number,
+            &expiry,
+            &signed.bitmaps,
+            &signed.signatures,
+        ];
         Ok(Instruction {
             program: self.program,
             accounts,
-            data: [&[1][..], commit, &number.to_le_bytes()].concat(),
+            data: data.concat(),
         })
     }
 
-    async fn release_call(
-        &self,
-        payer: Key,
-        release: &Release,
-        signatures: &[Signature],
-    ) -> Result<Instruction> {
-        let guardians = self.guardians().await?;
-        let digest = self.route.release(release).digest();
-        let (operators, mut chosen) = pick(
-            &digest,
-            signatures,
-            &guardians.operators,
-            guardians.operator_quorum,
-        )?;
-        let (cosigners, more) = pick(
-            &digest,
-            signatures,
-            &guardians.cosigners,
-            guardians.cosigner_quorum,
-        )?;
-        chosen.extend(more);
-        let mut data = vec![2];
-        data.extend(release.id);
-        data.extend(release.recipient);
-        data.extend(release.units.to_le_bytes());
-        data.extend(operators.to_le_bytes());
-        data.extend(cosigners.to_le_bytes());
-        data.extend(chosen.concat());
-        Ok(Instruction {
+    fn release(&self, payer: Key, release: &Release, signed: &Signed) -> Instruction {
+        let data = [
+            &[2][..],
+            &release.id,
+            &release.recipient,
+            &release.units.to_le_bytes(),
+            &signed.bitmaps,
+            &signed.signatures,
+        ];
+        Instruction {
             program: self.program,
             accounts: vec![
                 Account::signer(payer),
@@ -202,35 +269,82 @@ impl Solana {
                 Account::writable(self.mark(&release.id)),
                 Account::readonly(SYSTEM),
             ],
-            data,
+            data: data.concat(),
+        }
+    }
+
+    async fn keys_at(&self, commitment: &str) -> Result<Keys> {
+        read_keys(&self.vault(commitment).await?.data)
+            .ok_or_else(|| Error::Unreachable("a vault that makes no sense".into()))
+    }
+}
+
+/// The bitmaps and the signatures of a quorum of some groups, one group after the other.
+struct Signed {
+    bitmaps: Vec<u8>,
+    signatures: Vec<u8>,
+}
+
+impl Signed {
+    fn pick(groups: &[&Group], digest: &Key, signatures: &[Signature]) -> Result<Self> {
+        let (mut bitmaps, mut chosen) = (Vec::new(), Vec::new());
+        for group in groups {
+            let mut bitmap = 0u16;
+            for (place, signature) in group.pick(digest, signatures)? {
+                // A vault has at most 16 names in a group.
+                let bit = u32::try_from(place).ok().and_then(|p| 1u16.checked_shl(p));
+                bitmap |= bit.ok_or_else(|| Error::Refused("a group is too large".into()))?;
+                chosen.extend(signature);
+            }
+            bitmaps.extend(bitmap.to_le_bytes());
+        }
+        Ok(Self {
+            bitmaps,
+            signatures: chosen,
         })
     }
 }
 
-/// The bitmap and the signatures of the first `quorum` guardians of a group that signed, in the order of the group.
-fn pick(
-    digest: &Key,
-    signatures: &[Signature],
-    group: &[Guardian],
-    quorum: usize,
-) -> Result<(u16, Vec<Signature>)> {
-    let signed: BTreeMap<usize, Signature> = signatures
-        .iter()
-        .filter_map(|signature| {
-            let name = signer(digest, signature)?;
-            let place = group.iter().position(|g| *g == name)?;
-            Some((place, *signature))
-        })
-        .collect();
-    if signed.len() < quorum {
-        return Err(Error::Refused(format!(
-            "{} of {quorum} signatures of a group",
-            signed.len()
-        )));
-    }
-    let (places, chosen): (Vec<_>, Vec<_>) = signed.into_iter().take(quorum).unzip();
-    let bitmap = places.iter().fold(0, |bits, place| bits | 1 << place);
-    Ok((bitmap, chosen))
+/// The data of `Propose` and `Recover`.
+fn name_groups(which: u8, groups: &Groups, expiry: u64, signed: &Signed) -> Vec<u8> {
+    let (expiry, names) = (expiry.to_le_bytes(), groups.encode().unwrap_or_default());
+    let data = [
+        &[which][..],
+        &expiry,
+        &signed.bitmaps,
+        &names,
+        &signed.signatures,
+    ];
+    data.concat()
+}
+
+/// All that the account of a vault says about its keys.
+fn read_keys(vault: &[u8]) -> Option<Keys> {
+    let number = |at: usize| Some(u64::from_le_bytes(*vault.get(at..)?.first_chunk()?));
+    let groups = |at: usize| {
+        let rest = vault.get(at..)?;
+        let sizes = rest.get(3..6)?.iter().map(|n| usize::from(*n));
+        Groups::decode(rest.get(..6 + 20 * sizes.sum::<usize>())?)
+    };
+    let pending = match *vault.get(KIND)? {
+        0 => None,
+        kind @ (1 | 2) => Some(Pending {
+            groups: groups(PENDING)?,
+            since: number(SINCE)?,
+            recovery: kind == 2,
+        }),
+        _ => return None,
+    };
+    Some(Keys {
+        guardians: Guardians {
+            set: u32::from_le_bytes(*vault.get(SET..)?.first_chunk()?),
+            groups: groups(GROUPS)?,
+        },
+        pending,
+        active: number(ACTIVE)?,
+        quiet: number(QUIET)?,
+        delay: number(DELAY)?,
+    })
 }
 
 fn key32(text: &str) -> Result<Key> {
@@ -254,6 +368,10 @@ fn name_of(error: &Value) -> String {
         Some(7) => "too fast for the bucket",
         Some(8) => "the vault does not hold that much",
         Some(9) => "a number was left out",
+        Some(10) => "expired, or good for too long",
+        Some(11) => "no groups are pending",
+        Some(12) => "too early",
+        Some(13) => "pending already",
         _ => return error.to_string(),
     };
     name.into()
@@ -293,10 +411,27 @@ impl Vault for Solana {
         Ok(!account.executable && !runtime)
     }
 
+    fn refund(&self, inner: &Key, refund: &Key) -> Value {
+        let account = |key: &Key, signer: bool, writable: bool| json!({ "pubkey": self.show_address(key), "isSigner": signer, "isWritable": writable });
+        let deposit = self.deposit_address(&refundable(inner, refund));
+        json!({
+            "programId": self.show_address(&self.program),
+            "keys": [
+                account(refund, true, true),
+                account(&self.route.vault, false, false),
+                account(&deposit, false, true),
+                account(&SYSTEM, false, false),
+            ],
+            "data": STANDARD.encode([&[3][..], inner].concat()),
+        })
+    }
+
     async fn guardians(&self) -> Result<Guardians> {
-        let data = self.vault("finalized").await?.data;
-        settings_guardians(&data[VAULT_HEADER..])
-            .ok_or_else(|| Error::Unreachable("settings that make no sense".into()))
+        Ok(self.keys().await?.guardians)
+    }
+
+    async fn keys(&self) -> Result<Keys> {
+        self.keys_at("confirmed").await
     }
 
     async fn deposit(&self, id: &Key, tx: &str) -> Result<Option<Deposit>> {
@@ -372,21 +507,6 @@ impl Vault for Solana {
     }
 }
 
-/// The names and quorums in the settings of a vault.
-fn settings_guardians(settings: &[u8]) -> Option<Guardians> {
-    // Network, Stellar network, gateway and four numbers come first.
-    let (&[operator_quorum, cosigner_quorum, operators, cosigners], names) =
-        settings.get(128..)?.split_first_chunk::<4>()?;
-    let (names, rest) = names.as_chunks::<20>();
-    let (operators, more) = names.split_at_checked(operators.into())?;
-    (rest.is_empty() && more.len() == usize::from(cosigners)).then(|| Guardians {
-        operators: operators.to_vec(),
-        operator_quorum: operator_quorum.into(),
-        cosigners: more.to_vec(),
-        cosigner_quorum: cosigner_quorum.into(),
-    })
-}
-
 #[async_trait]
 impl Courier for Solana {
     fn account(&self) -> String {
@@ -405,18 +525,7 @@ impl Courier for Solana {
     async fn prepare(&self, call: &Call) -> Result<Prepared> {
         let key = self.payer()?;
         let payer = key.verifying_key().to_bytes();
-        let (instruction, compute) = match call {
-            Call::Sweep { commit, known } => {
-                (self.sweep(payer, commit, *known).await?, SWEEP_COMPUTE)
-            }
-            Call::Release {
-                release,
-                signatures,
-            } => (
-                self.release_call(payer, release, signatures).await?,
-                RELEASE_COMPUTE,
-            ),
-        };
+        let instruction = self.instruction(payer, call).await?;
         let budget = |data: Vec<u8>| -> Result<Instruction> {
             Ok(Instruction {
                 program: key32(COMPUTE_BUDGET)?,
@@ -425,7 +534,7 @@ impl Courier for Solana {
             })
         };
         let instructions = [
-            budget([&[2][..], &compute.to_le_bytes()].concat())?,
+            budget([&[2][..], &COMPUTE.to_le_bytes()].concat())?,
             budget([&[3][..], &COMPUTE_PRICE.to_le_bytes()].concat())?,
             instruction,
         ];
@@ -503,11 +612,11 @@ mod tests {
         let shown = |seeds: &[&[u8]]| bs58::encode(derive(seeds, &program)).into_string();
         assert_eq!(
             shown(&[b"vault", &[1; 32]]),
-            "8BNdGZszABc6xYFGnZVmgftYoQaN18Ybs1DGyxbGxLF5"
+            "5Bzv3f4vTmC8xL3fzFeYyhsxtL3FPgVHkaLsMswbfdfZ"
         );
         assert_eq!(
             shown(&[b"paid", &[2; 32]]),
-            "EHutfREQXovUDmBtEgExqwik8cHihgBfQbS8CxrsTfbq"
+            "26vWBi59mSQht8GDSmnKHVaWhazYhxjhpEMtmn86d8j7"
         );
     }
 

@@ -18,55 +18,60 @@ The coins on all of these networks have no value. One party runs every signer, a
 | On Stellar testnet, for Ethereum, Solana and Starknet | Address |
 | --- | --- |
 | `guardian-registry` of the co-signers. The operators are in the one above | [`CDKHWXMASJZ3IUJNQZLK2Q7UDKPWTAFHYHCY67DJSZTZE7WMSM5T3ODF`](https://stellar.expert/explorer/testnet/contract/CDKHWXMASJZ3IUJNQZLK2Q7UDKPWTAFHYHCY67DJSZTZE7WMSM5T3ODF) |
-| `gateway` for Ether | [`CBFNBDOUYNOO23C6DKW2A4LY5EXEZO4DUEW353CNEBRJ4BC3NLJ2YT7H`](https://stellar.expert/explorer/testnet/contract/CBFNBDOUYNOO23C6DKW2A4LY5EXEZO4DUEW353CNEBRJ4BC3NLJ2YT7H) |
-| `issuer` of tkETH | [`CAFJNFSGV4KJ5WQ7KEK6SQTVQTXCNDXVT52YNZWBKXQ634S7ZY5O6SBD`](https://stellar.expert/explorer/testnet/contract/CAFJNFSGV4KJ5WQ7KEK6SQTVQTXCNDXVT52YNZWBKXQ634S7ZY5O6SBD) |
-| tkETH, the asset | [`tkETH:GDQF7H7P23NKWFIVNOC67YDUO65ZLFAZJHYUBKVCNTUWCEC6GX3EFKY3`](https://stellar.expert/explorer/testnet/asset/tkETH-GDQF7H7P23NKWFIVNOC67YDUO65ZLFAZJHYUBKVCNTUWCEC6GX3EFKY3) |
-| tkETH, as a contract | [`CAUFEWUS4B3O4IAH332SDE5MFSZYPBZX3RW4XBQYCSPE446OKGZ3QFHD`](https://stellar.expert/explorer/testnet/contract/CAUFEWUS4B3O4IAH332SDE5MFSZYPBZX3RW4XBQYCSPE446OKGZ3QFHD) |
-| `gateway` for SOL | [`CAAX5QWRKUOSJIK3BEM5HIETAWV3AD2KXH45XZ65C4TEBIEAKHYOCSMB`](https://stellar.expert/explorer/testnet/contract/CAAX5QWRKUOSJIK3BEM5HIETAWV3AD2KXH45XZ65C4TEBIEAKHYOCSMB) |
-| `issuer` of tkSOL | [`CCRV7YJMMCV33BD2V4IQKU3XS2X3KCNGT5PFXOS5CZ3KOUILZ7XZRLBN`](https://stellar.expert/explorer/testnet/contract/CCRV7YJMMCV33BD2V4IQKU3XS2X3KCNGT5PFXOS5CZ3KOUILZ7XZRLBN) |
-| tkSOL, the asset | [`tkSOL:GDQTCHHK3MH53HTRQUNZB72HZMM26UBZZJVU3R2SQLRN6SRMA6OVIYGS`](https://stellar.expert/explorer/testnet/asset/tkSOL-GDQTCHHK3MH53HTRQUNZB72HZMM26UBZZJVU3R2SQLRN6SRMA6OVIYGS) |
-| tkSOL, as a contract | [`CCRQJIZULEPJIYCCKBBSZCOYZ3IA47MC6WFESLA4CQ3M7LH4S65WYHCB`](https://stellar.expert/explorer/testnet/contract/CCRQJIZULEPJIYCCKBBSZCOYZ3IA47MC6WFESLA4CQ3M7LH4S65WYHCB) |
-| `gateway` for STRK | [`CDEVKWF6ABW5TXOQWV5WD3C6JWEWSTTVGHOWQ7MFRBZAWCMA5KTCASO2`](https://stellar.expert/explorer/testnet/contract/CDEVKWF6ABW5TXOQWV5WD3C6JWEWSTTVGHOWQ7MFRBZAWCMA5KTCASO2) |
-| `issuer` of tkSTRK | [`CDO6QTY3JTFOHQXSIB6LERAXNAYJVPKSMOGIYUTL45PXENO2X4BLCPWX`](https://stellar.expert/explorer/testnet/contract/CDO6QTY3JTFOHQXSIB6LERAXNAYJVPKSMOGIYUTL45PXENO2X4BLCPWX) |
-| tkSTRK, the asset | [`tkSTRK:GBJ3IJKZR4NE6NLIJAHSCYFKKX33Z7M2CHTI3YBWDH6ICCTNRR7G6MPZ`](https://stellar.expert/explorer/testnet/asset/tkSTRK-GBJ3IJKZR4NE6NLIJAHSCYFKKX33Z7M2CHTI3YBWDH6ICCTNRR7G6MPZ) |
-| tkSTRK, as a contract | [`CBE7V4RRP4NMX4L3S2DNQWX6CIKSINOVGPW7TOF6UBEGVU7BX24NHHPP`](https://stellar.expert/explorer/testnet/contract/CBE7V4RRP4NMX4L3S2DNQWX6CIKSINOVGPW7TOF6UBEGVU7BX24NHHPP) |
+| `gateway` for Ether | [`CB5I3BUWMHOBHPAT4COQ3LYRVTKZIK54OMIV2A6S6LBPKUZ2H5ZZIS6U`](https://stellar.expert/explorer/testnet/contract/CB5I3BUWMHOBHPAT4COQ3LYRVTKZIK54OMIV2A6S6LBPKUZ2H5ZZIS6U) |
+| `issuer` of tkETH | [`CCTVHUBQJZB3APFWTM6HF3P3PQKDJP4MM56LBHNBL24S2TKFYKRO62XR`](https://stellar.expert/explorer/testnet/contract/CCTVHUBQJZB3APFWTM6HF3P3PQKDJP4MM56LBHNBL24S2TKFYKRO62XR) |
+| tkETH, the asset | [`tkETH:GC5UDH323ER67UUG4KECUTG2F5QFT3ANEOON5C5VACMHLXE3BIKFCBDQ`](https://stellar.expert/explorer/testnet/asset/tkETH-GC5UDH323ER67UUG4KECUTG2F5QFT3ANEOON5C5VACMHLXE3BIKFCBDQ) |
+| tkETH, as a contract | [`CALYF5P2PBIBXMW3NEUA3TFNH3ZMG6I2PFY3EDV7DD6TLV7J5LRMEAW4`](https://stellar.expert/explorer/testnet/contract/CALYF5P2PBIBXMW3NEUA3TFNH3ZMG6I2PFY3EDV7DD6TLV7J5LRMEAW4) |
+| `gateway` for SOL | [`CDB3ZPEQONEVRZ4EEOYOGJTFRXMIZT4E5XKSYZX2WNS4H4GY4U5QFVZM`](https://stellar.expert/explorer/testnet/contract/CDB3ZPEQONEVRZ4EEOYOGJTFRXMIZT4E5XKSYZX2WNS4H4GY4U5QFVZM) |
+| `issuer` of tkSOL | [`CDFASIABUX5T22MYVTVF73DST5TCMSW6YWXKUS2UDIG4JOOCOIY5GQLC`](https://stellar.expert/explorer/testnet/contract/CDFASIABUX5T22MYVTVF73DST5TCMSW6YWXKUS2UDIG4JOOCOIY5GQLC) |
+| tkSOL, the asset | [`tkSOL:GC6J6VGIO76NIYIPQZFG6ZPHTS7FJ5Q5GWOWGPM64YIE5ZGEFXHATNJF`](https://stellar.expert/explorer/testnet/asset/tkSOL-GC6J6VGIO76NIYIPQZFG6ZPHTS7FJ5Q5GWOWGPM64YIE5ZGEFXHATNJF) |
+| tkSOL, as a contract | [`CDXCUH55SC6W7TPBPZYQ3RTNX47JEGVLHD7TJ5LQYAZAHPBYYRMIOOXF`](https://stellar.expert/explorer/testnet/contract/CDXCUH55SC6W7TPBPZYQ3RTNX47JEGVLHD7TJ5LQYAZAHPBYYRMIOOXF) |
+| `gateway` for STRK | [`CCKUO6UEF4WXI6COK2HXYPF7RARAIWZML475FLVS52MWOSUBCSNSONSX`](https://stellar.expert/explorer/testnet/contract/CCKUO6UEF4WXI6COK2HXYPF7RARAIWZML475FLVS52MWOSUBCSNSONSX) |
+| `issuer` of tkSTRK | [`CCB3L47N74RWVTHZOHCVJGC2Y633DFQLT4HH255KZZX3KA7PD7UDGIR3`](https://stellar.expert/explorer/testnet/contract/CCB3L47N74RWVTHZOHCVJGC2Y633DFQLT4HH255KZZX3KA7PD7UDGIR3) |
+| tkSTRK, the asset | [`tkSTRK:GDT52P6CXEALXGBIU4SE7E6VHIQ23UIPWSM7VMGAFDV7MTNX2Y2AGQ7J`](https://stellar.expert/explorer/testnet/asset/tkSTRK-GDT52P6CXEALXGBIU4SE7E6VHIQ23UIPWSM7VMGAFDV7MTNX2Y2AGQ7J) |
+| tkSTRK, as a contract | [`CAYCLQCWVT6WWVX3VCOMJEHHR67FT6Z37GQAN3QMUEPYEAC7YERJB7VK`](https://stellar.expert/explorer/testnet/contract/CAYCLQCWVT6WWVX3VCOMJEHHR67FT6Z37GQAN3QMUEPYEAC7YERJB7VK) |
 
 | The vault, for five of seven operators and two of three co-signers | Address |
 | --- | --- |
 | Bitcoin signet | [`tb1q35463t2zzjym7tkysj8v7ys82khnw7yt9s2thla6ke0wkjlf2k5qvgau3c`](https://mempool.space/signet/address/tb1q35463t2zzjym7tkysj8v7ys82khnw7yt9s2thla6ke0wkjlf2k5qvgau3c) |
-| Ethereum Sepolia | [`0x68ee953E22001ec08663cBe1f935Fb83340493Ea`](https://sepolia.etherscan.io/address/0x68ee953E22001ec08663cBe1f935Fb83340493Ea) |
-| Solana devnet | [`Evpd22DRcMoqsH1fchkhUcfAbiJ5jrguBC4Wq5oEKZdn`](https://explorer.solana.com/address/Evpd22DRcMoqsH1fchkhUcfAbiJ5jrguBC4Wq5oEKZdn?cluster=devnet) |
-| Starknet Sepolia | [`0x037fcafae5d752fd43074ca3a443408d5d86ebfc085c5bc5728780b6792ac5a8`](https://sepolia.voyager.online/contract/0x037fcafae5d752fd43074ca3a443408d5d86ebfc085c5bc5728780b6792ac5a8) |
+| Ethereum Sepolia | [`0xAfd674eED24bA23Bc9D89ECADeC7CA2b579164A9`](https://sepolia.etherscan.io/address/0xAfd674eED24bA23Bc9D89ECADeC7CA2b579164A9) |
+| Solana devnet | [`4Cw29NDiSmLdbrsXLP9D2iDDBkj7FdfaygGmD4KEjkQX`](https://explorer.solana.com/address/4Cw29NDiSmLdbrsXLP9D2iDDBkj7FdfaygGmD4KEjkQX?cluster=devnet) |
+| Starknet Sepolia | [`0x073a887b9a808aeb78b7c46b08c79089800cfae207898909d089c8ff1da6c0a1`](https://sepolia.voyager.online/contract/0x073a887b9a808aeb78b7c46b08c79089800cfae207898909d089c8ff1da6c0a1) |
 
-Every deposit has an address of its own. Bitcoin waits there until it pays a withdrawal or is moved into the vault. Ether, SOL and STRK are moved into the vault right away.
+Every deposit has an address of its own. Bitcoin waits there until it pays a withdrawal or is moved into the vault. Ether, SOL and STRK are moved into the vault as soon as the guardians sign for it, and until then the depositor can take them back.
+
+The smallest fees of ETH, SOL and STRK follow what a transfer costs us. The council can change them up to a ceiling of 0.004 ETH, 0.009 SOL and 20 STRK, and a rise counts after a day.
 
 | Asset | From | To | Per transfer | In total | Fee |
 | --- | --- | --- | --- | --- | --- |
 | Bitcoin, as tkBTC with 7 decimals | Bitcoin signet | Stellar testnet | 0.00005 to 3 BTC | 25 BTC a day, 100 BTC in all | 0.1 percent, at least 500 satoshis |
 | tkBTC | Stellar testnet | Bitcoin signet | 0.000055 to 3 BTC | 3 BTC in about three hours | 0.1 percent, at least 500 satoshis |
-| Ether, as tkETH with 7 decimals | Ethereum Sepolia | Stellar testnet | 0.001 to 0.25 ETH | 1 ETH at once, 10 a day, 100 in all | 0.1 percent, at least 0.0001 ETH |
-| tkETH | Stellar testnet | Ethereum Sepolia | 0.001 to 0.25 ETH | 1 ETH at once, 10 a day | 0.1 percent, at least 0.0001 ETH |
-| SOL, as tkSOL with 7 decimals | Solana devnet | Stellar testnet | 0.01 to 12.5 SOL | 50 SOL at once, 500 a day, 5,000 in all | 0.1 percent, at least 0.0025 SOL |
-| tkSOL | Stellar testnet | Solana devnet | 0.01 to 12.5 SOL | 50 SOL at once, 500 a day | 0.1 percent, at least 0.0025 SOL |
-| STRK, as tkSTRK with 7 decimals | Starknet Sepolia | Stellar testnet | 10 to 25,000 STRK | 100,000 STRK at once, 1,000,000 a day, 10,000,000 in all | 0.1 percent, at least 0.5 STRK |
-| tkSTRK | Stellar testnet | Starknet Sepolia | 10 to 25,000 STRK | 100,000 STRK at once, 1,000,000 a day | 0.1 percent, at least 0.5 STRK |
+| Ether, as tkETH with 7 decimals | Ethereum Sepolia | Stellar testnet | 0.005 to 0.25 ETH | 1 ETH at once, 10 a day, 100 in all | 0.1 percent, at least 0.000064 ETH |
+| tkETH | Stellar testnet | Ethereum Sepolia | 0.005 to 0.25 ETH | 1 ETH at once, 10 a day | 0.1 percent, at least 0.00012 ETH |
+| SOL, as tkSOL with 7 decimals | Solana devnet | Stellar testnet | 0.01 to 12.5 SOL | 50 SOL at once, 500 a day, 5,000 in all | 0.1 percent, at least 0.0016 SOL |
+| tkSOL | Stellar testnet | Solana devnet | 0.01 to 12.5 SOL | 50 SOL at once, 500 a day | 0.1 percent, at least 0.0011 SOL |
+| STRK, as tkSTRK with 7 decimals | Starknet Sepolia | Stellar testnet | 25 to 25,000 STRK | 100,000 STRK at once, 1,000,000 a day, 10,000,000 in all | 0.1 percent, at least 6.2 STRK |
+| tkSTRK | Stellar testnet | Starknet Sepolia | 25 to 25,000 STRK | 100,000 STRK at once, 1,000,000 a day | 0.1 percent, at least 6.2 STRK |
 
 ## The first transfers
 
-On 31 December 2026 we sent coins to Stellar on every route and took them back on three. The times run from the payment to the finished transfer.
+On 31 December 2026 we sent coins to Stellar on every route and took them back. The times run from the payment to the finished transfer.
 
 | | Bitcoin | Ethereum | Solana | Starknet |
 | --- | --- | --- | --- | --- |
-| Sent | 0.00006 BTC | 0.005 ETH | 0.1 SOL, three times | 20 STRK, three times |
-| To Stellar | 32 minutes | 20 minutes | 26 or 27 seconds | 27 to 30 seconds |
-| Back | Not yet | 19 minutes | 17 or 18 seconds | 19 or 20 seconds |
-| Paid to the deposit address | [`ce48348f…`](https://mempool.space/signet/tx/ce48348fe5a21bdec09b5f333ca06e457f3eb407892fdef416207a905c0f0694) | [`0x70358b04…`](https://sepolia.etherscan.io/tx/0x70358b049aea6f09c54059f3ff859327aecfd6389dcc427d30e04e704f330b58) | [`p7FJ3S5D…`](https://explorer.solana.com/tx/p7FJ3S5DfcC4XZ4xg8JGW9BWyX19fnNbyX7rJAGvMuDSixTUwQboYVs97ShpQgmakawj7t5UybBhZX4cqodCVq4?cluster=devnet) | [`0x213486c3…`](https://sepolia.voyager.online/tx/0x213486c36444e299ddb9d0a1c6776962642cc1881f1bae754b053909709802a) |
-| The vault takes the coins | Stays at its address until a payout | [`0x55a7bc9a…`](https://sepolia.etherscan.io/tx/0x55a7bc9a8ae6582b4fce58f46bf6b656dc70adfbcb43981a90a690e98798d355) | [`3wvNWD2N…`](https://explorer.solana.com/tx/3wvNWD2NXf9NvMzNtrTvSj9MvRybv3avkCRxMbvCPeca1TgA5ThG4EEbMu6Qq6Xx1jucAJkUmhrefmtSgNtvE3DC?cluster=devnet) | [`0x042a023a…`](https://sepolia.voyager.online/tx/0x042a023aca1186bb382dc191b870b45c9fcbf3d72d6efe9c091ee6ba720cfcd9) |
-| The token is issued | [`d2083ea7…`](https://stellar.expert/explorer/testnet/tx/d2083ea7d6706db7a1d3bb9e821c39a5fd93976384ec63c132a694129dcd2ad4) | [`84707f01…`](https://stellar.expert/explorer/testnet/tx/84707f0168ab645529f28f3c688131d45ac8640a2b473e1b53c9665802d7ff04) | [`fd6dcc7d…`](https://stellar.expert/explorer/testnet/tx/fd6dcc7d385802d8dcaa8c20187ac65d426118e2de62659d628a2744b7d8ab1e) | [`9358febf…`](https://stellar.expert/explorer/testnet/tx/9358febff15615e57e7ff3e75034fa7b9fe7ea901ed1b3f354c863d2ddb1a969) |
-| The token is burned | Not yet | [`b6851b84…`](https://stellar.expert/explorer/testnet/tx/b6851b8420f282cc16b9682a0a013125d4f6459a0025ea0c87dbf2f9b2bdd8d2) | [`18f06309…`](https://stellar.expert/explorer/testnet/tx/18f063094aa23c14dd4596148a9b04c11f49e2bf2ca4ae290e8f65631cf86e2d) | [`2dd302df…`](https://stellar.expert/explorer/testnet/tx/2dd302df8a94328653959f09171a24a13657d3a5b9e73d60ff9ad3be3070a072) |
-| The vault pays | Not yet | [`0xa709e3e2…`](https://sepolia.etherscan.io/tx/0xa709e3e2e11436d023d780d10b47d3af355970aa93302f74f372699b8bf1c103) | [`arVfkVyH…`](https://explorer.solana.com/tx/arVfkVyHotAu6bgwWsFNAZMLx5wCDKJBjjdkckcUhXEBaby1e5tCZSxdxhNnRL3ZXvt7nzunGensUbhFJk6tMSe?cluster=devnet) | [`0x02c6143a…`](https://sepolia.voyager.online/tx/0x02c6143a9216d7f98cffdfa75675624ea7072c57834ee7a82783c005eecb7137) |
+| Sent | 0.00006 BTC | 0.0055 ETH | 0.05 SOL | 40 STRK |
+| To Stellar | 32 minutes | 16 minutes | 36 seconds | 33 seconds |
+| Back | 1 hour 46 minutes | 15 minutes | 12 seconds | 18 seconds |
+| Paid to the deposit address | [`ce48348f…`](https://mempool.space/signet/tx/ce48348fe5a21bdec09b5f333ca06e457f3eb407892fdef416207a905c0f0694) | [`0xfc91a5d2…`](https://sepolia.etherscan.io/tx/0xfc91a5d28aebdc9363face0db8af745893cce53819131102597fa1d0396f2b81) | [`21GRQ48Q…`](https://explorer.solana.com/tx/21GRQ48QmCF1VTp3nJ7QNbu63mNfFUULxFU5e37JYTp2CrtBQnhXmK363HDKcsuoXggNX8DHt1kBwiWsDbWKi8gM?cluster=devnet) | [`0x5c0c8b6a…`](https://sepolia.voyager.online/tx/0x5c0c8b6a4f6082914a074657f0e7a26a9bee635225bc6f98e44fd80e2dd4d6e) |
+| The vault takes the coins | Stays at its address until a payout | [`0x9b982962…`](https://sepolia.etherscan.io/tx/0x9b982962104dd211f1b7d45ab5e9a7d81e739f4573425ed7e86d9d762b7fac69) | [`sjZAYcTT…`](https://explorer.solana.com/tx/sjZAYcTTNykYGzkrLoDFxUpo3VtYNQRFfc1zx4BjZrvKe4Kj1Eu6ji62zF3KeS86EKCCZdNPrPxogUejkqqumcE?cluster=devnet) | [`0x06ee6d78…`](https://sepolia.voyager.online/tx/0x06ee6d78c44e3a60d8b20111f7bc826a4910f0a0b247d0595becde932304f154) |
+| The token is issued | [`d2083ea7…`](https://stellar.expert/explorer/testnet/tx/d2083ea7d6706db7a1d3bb9e821c39a5fd93976384ec63c132a694129dcd2ad4) | [`ee5ebd98…`](https://stellar.expert/explorer/testnet/tx/ee5ebd98533505390b06a85651d1ab4dac08f3c844e60e5d3e4d397d279409ac) | [`1dc1a1a0…`](https://stellar.expert/explorer/testnet/tx/1dc1a1a0b05240bb4cbb788cc316329ece0249ed045080d62fa43a6a49ffecf7) | [`b9c0cbce…`](https://stellar.expert/explorer/testnet/tx/b9c0cbced29d4b766fc0a6c7a4c0fa21586761cef4c951d41a7ceb7fea23bcc4) |
+| The token is burned | [`7ad89edc…`](https://stellar.expert/explorer/testnet/tx/7ad89edc5e02fa1babdacf7789c635ef85267ff7461809ebcf415fd4ed0fef62) | [`31cf9e4e…`](https://stellar.expert/explorer/testnet/tx/31cf9e4e4f114e9ad636a5587d6d1918adfa8aded143a34b0e75c00bcb14a01c) | [`0acfe48d…`](https://stellar.expert/explorer/testnet/tx/0acfe48d6f4ba8ff531f7f015ee02971f49be1a565b34d4f69cc471a52bae296) | [`3a7670ae…`](https://stellar.expert/explorer/testnet/tx/3a7670aeb966f96118787e7bbcd830b4a1802668566f19fbce5fad30b9da132e) |
+| The vault pays | [`aaa24718…`](https://mempool.space/signet/tx/aaa247181f0798d7b25609bcdf09aa596081febe288be43d34ac708c92f66a63) | [`0x1e774493…`](https://sepolia.etherscan.io/tx/0x1e774493f7021df06187a1cf24ef1498232223f61c970aa089a04ba31bd6322a) | [`38qWSQRx…`](https://explorer.solana.com/tx/38qWSQRxMf3gpDvVBo4orujAN3ZAqoBS1UQvwMEPPCkeMB5mgPAHhsreq7StFwR7GwmXjiWR9v3gEDAYCCnz8suv?cluster=devnet) | [`0x07c791d7…`](https://sepolia.voyager.online/tx/0x07c791d7151cbaa776aced3b1e08a4684d8dd034f9445b1b4d3ce848d55bf9ee) |
+| Another deposit, which its depositor took back | Not tried here, it takes a month | [`0x4ff8269a…`](https://sepolia.etherscan.io/tx/0x4ff8269aef674978be813c437190dfc2cb1926393ee9e6821582124897360734) | [`5fwBkwmr…`](https://explorer.solana.com/tx/5fwBkwmrBqQdhMdJZ1z7idCcFkj5TPENARxB761PgFz8Ex22T6sB71imhJPjibV2kLmQsxHzynbUnoNbcjcsoEzU?cluster=devnet) | [`0x6722fcc0…`](https://sepolia.voyager.online/tx/0x6722fcc065290d2396b3f490cd818f0fc53c29b203678c15cd9c710296dd8c9) |
 
-The transactions are those of the first trip of each. Nobody has taken signet coins back out yet: a payout needs at least 0.0001 BTC in the reserve, and it holds less.
+For the last row, the account on Stellar did not accept the token yet, so the vault had not taken the coins. The refund address took all of them back with its own key, and no guardian signed.
+
+The withdrawal of bitcoin paid 0.00005 BTC and took long: for 37 minutes the one node we sent it through was out of order, and then signet was slow. Since then the server sends through two.
 
 ## Check it yourself
 
@@ -82,27 +87,27 @@ For Ethereum, the transaction that made the vault carries its code, and after it
 
 ```sh
 made=$(curl -s https://ethereum-sepolia-rpc.publicnode.com -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,
-  "method":"eth_getTransactionByHash","params":["0x67fb4337d56fe9628befa2a9c033a35ac71c751106249ae80c97bb71b9cf999c"]}' | jq -r .result.input)
+  "method":"eth_getTransactionByHash","params":["0xe82d90f57b9f3e885cd4f1b29de1e9231533039638fc687f98014db9728d351b"]}' | jq -r .result.input)
 code=$(jq -r .bytecode vaults/ethereum/artifact.json)
 [ "${made:66:$((${#code} - 2))}" = "${code:2}" ] && echo the same code
 vaults/ethereum/test.sh --check   # builds the source again and compares, needs Foundry
 ```
 
-On Solana the vault is an account of the program [`Dft9afB6SAwRsXtWNzkZfA6WyTUH5EZjGxDrQF2jfTjv`](https://explorer.solana.com/address/Dft9afB6SAwRsXtWNzkZfA6WyTUH5EZjGxDrQF2jfTjv?cluster=devnet). Nobody can change that program any more, because the account with its code has no authority:
+On Solana the vault is an account of the program [`9EdKNU8V6hNYdzJT4f4HEwSQ6B9nC6Gau27MGfS7Qu6T`](https://explorer.solana.com/address/9EdKNU8V6hNYdzJT4f4HEwSQ6B9nC6Gau27MGfS7Qu6T?cluster=devnet). Nobody can change that program any more, because the account with its code has no authority:
 
 ```sh
-solana program dump Dft9afB6SAwRsXtWNzkZfA6WyTUH5EZjGxDrQF2jfTjv vault.so --url devnet
+solana program dump 9EdKNU8V6hNYdzJT4f4HEwSQ6B9nC6Gau27MGfS7Qu6T vault.so --url devnet
 shasum -a 256 vault.so            # the hash in vaults/solana/vault.so.sha256
 curl -s https://api.devnet.solana.com -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,
-  "method":"getAccountInfo","params":["6NeAy9132Ciar3pAZThVYL53iVspQNjB7AcGeZyYc6LK",{"encoding":"jsonParsed"}]}' |
+  "method":"getAccountInfo","params":["74F5jzFmrCxrKrC5JawNt7nHHkvfsEQDur193FwYgzRH",{"encoding":"jsonParsed"}]}' |
   jq .result.value.data.parsed.info.authority     # null
 ```
 
-For Starknet, ask any node which class the vault has. It is `0x050d940bfcadf14bd0031397ec342ff5134604c53a9979ece4f0d01f0759f983`, the hash of [`Vault.sierra.json`](../vaults/starknet/artifacts/Vault.sierra.json), and `vaults/starknet/test.sh` checks that this file is what the source builds:
+For Starknet, ask any node which class the vault has. It is `0x049f6a26c3b941ba999ad2ef452792c28fe35e1e77f5959c814df53d18713349`, the hash of [`Vault.sierra.json`](../vaults/starknet/artifacts/Vault.sierra.json), and `vaults/starknet/test.sh` checks that this file is what the source builds:
 
 ```sh
 curl -s https://starknet-sepolia-rpc.publicnode.com -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,
-  "method":"starknet_getClassHashAt","params":["latest","0x037fcafae5d752fd43074ca3a443408d5d86ebfc085c5bc5728780b6792ac5a8"]}'
+  "method":"starknet_getClassHashAt","params":["latest","0x073a887b9a808aeb78b7c46b08c79089800cfae207898909d089c8ff1da6c0a1"]}'
 ```
 
 Nobody can issue one of the four tokens by hand: on the page of the asset, the account that issues it has no signer with any weight, and the administrator of the token is its `issuer`.
@@ -116,3 +121,9 @@ Contracts cannot be upgraded, so a correction gets new addresses. Do not use the
 | Bridge | Lived | Replaced because |
 | --- | --- | --- |
 | `CDSCOTGXMMA2ZPH7NAHWMS73LJEEREI4JB5RP4M2I27ZWQXBD4RS6ZNT` | A few hours of 31 December 2026, and never held a coin | After a reorganization it could take a depositor who left alone for a thief ([#11](https://github.com/salazarsebas/toketoke/pull/11)) |
+
+| Vault and gateway | Lived | Replaced because |
+| --- | --- | --- |
+| Ethereum Sepolia: `0x68ee953E22001ec08663cBe1f935Fb83340493Ea` and `CBFNBDOUYNOO23C6DKW2A4LY5EXEZO4DUEW353CNEBRJ4BC3NLJ2YT7H` | A few hours of 31 December 2026 | Their guardians could never be replaced, and a depositor could not take a deposit back |
+| Solana devnet: `Evpd22DRcMoqsH1fchkhUcfAbiJ5jrguBC4Wq5oEKZdn` and `CAAX5QWRKUOSJIK3BEM5HIETAWV3AD2KXH45XZ65C4TEBIEAKHYOCSMB` | A few hours of 31 December 2026 | Their guardians could never be replaced, and a depositor could not take a deposit back |
+| Starknet Sepolia: `0x037fcafae5d752fd43074ca3a443408d5d86ebfc085c5bc5728780b6792ac5a8` and `CDEVKWF6ABW5TXOQWV5WD3C6JWEWSTTVGHOWQ7MFRBZAWCMA5KTCASO2` | A few hours of 31 December 2026 | Their guardians could never be replaced, and a depositor could not take a deposit back |

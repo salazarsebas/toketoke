@@ -3,15 +3,27 @@
 import { keccak_256 } from "@noble/hashes/sha3.js";
 
 import { stellarUnits } from "../amount.ts";
-import { type Fetch, readGateway } from "../bridge.ts";
+import {
+  type Fetch,
+  type Gateway,
+  gatewayFee,
+  readGateway,
+} from "../bridge.ts";
 import { concat, fromHex, toHex, utf8 } from "../bytes.ts";
 import { chains } from "../chains.ts";
 import type { Instructions } from "../client.ts";
-import { commit } from "../deposit.ts";
 import { VerificationError } from "../errors.ts";
 import type { NextAction, Transfer, TransferRequest } from "../types.ts";
-import { network, parseAddress, type PinnedRoute } from "../vaults.ts";
+import {
+  network,
+  parseAddress,
+  type PinnedRoute,
+  refundCall,
+  stellarRecipient,
+  vaultCommit,
+} from "../vaults.ts";
 import { gatewayWithdrawal, transferSalt } from "../withdrawal.ts";
+import { readI128 } from "../xdr.ts";
 
 export interface Sources {
   routes: PinnedRoute[];
@@ -19,6 +31,7 @@ export interface Sources {
   passphrase?: string;
   fetch: Fetch;
   signal?: AbortSignal;
+  maxFee?: bigint;
 }
 
 type Check = (transfer: Transfer) => Promise<Instructions | null>;
@@ -43,9 +56,9 @@ function action(transfer: Transfer): NextAction | null {
 async function compareGateway(
   route: PinnedRoute,
   sources: Sources,
-): Promise<void> {
+): Promise<Gateway> {
   const { rpc, fetch, signal } = sources;
-  if (!rpc) throw new RangeError("set `rpc` to check deposit addresses");
+  if (!rpc) throw new RangeError("set `rpc` to read the gateway");
   const gateway = await readGateway(route.contracts.gateway, {
     rpc,
     fetch,
@@ -61,13 +74,55 @@ async function compareGateway(
       "wrong_route",
       "The gateway on Stellar belongs to another vault or token than the pinned route says.",
     );
+  return gateway;
 }
 
-function deposit(
+/** The same address of the network, or 32 bytes of it in hex. */
+async function sameAddress(
+  chain: string,
+  theirs: string | null | undefined,
+  word: string,
+): Promise<boolean> {
+  if (typeof theirs !== "string") return false;
+  if (theirs === word) return true;
+  const { parse } = await network(chain);
+  const parsed = parse(theirs);
+  return !!parsed && toHex(parsed) === word;
+}
+
+/** Their refund call has to say what ours says. Starknet writes numbers in more than one way. */
+function sameCall(ours: unknown, theirs: unknown): boolean {
+  if (typeof ours === "string")
+    return (
+      typeof theirs === "string" &&
+      (ours.startsWith("0x")
+        ? /^0x[0-9a-fA-F]+$/.test(theirs) && BigInt(theirs) === BigInt(ours)
+        : theirs === ours)
+    );
+  if (typeof ours !== "object" || ours === null) return theirs === ours;
+  if (typeof theirs !== "object" || theirs === null) return false;
+  const keys = Object.keys(ours);
+  return (
+    Array.isArray(ours) === Array.isArray(theirs) &&
+    keys.length === Object.keys(theirs).length &&
+    keys.every((key) =>
+      sameCall(
+        (ours as Record<string, unknown>)[key],
+        (theirs as Record<string, unknown>)[key],
+      ),
+    )
+  );
+}
+
+async function deposit(
   request: TransferRequest,
   route: PinnedRoute,
   sources: Sources,
-): Check {
+): Promise<Check> {
+  const { refund_address: refundAddress, recipient, memo } = request;
+  if (!refundAddress) throw new RangeError("a deposit needs a refund_address");
+  await parseAddress(route.chain, refundAddress);
+  stellarRecipient(recipient, memo);
   return async (transfer) => {
     const next = action(transfer);
     if (!next) return null;
@@ -89,20 +144,44 @@ function deposit(
         "The API asks for a different amount than you requested.",
       );
     await compareGateway(route, sources);
-    const own = await commit({
+    const own = await vaultCommit({
       gateway: route.contracts.gateway,
-      recipient: request.recipient,
+      recipient,
+      ...(memo !== undefined && { memo }),
       salt: derivation.salt,
+      chain: route.chain,
+      refundAddress,
       ...(sources.passphrase && { passphrase: sources.passphrase }),
     });
+    if (
+      !(await sameAddress(route.chain, answer.refund_address, own.refund)) ||
+      !(await sameAddress(route.chain, derivation.refund, own.refund))
+    )
+      throw new VerificationError(
+        "wrong_refund",
+        "The API names another refund address than you did.",
+      );
+    if (derivation.memo !== own.memo)
+      throw new VerificationError(
+        "wrong_memo",
+        "The API names another memo than you did.",
+      );
     const { depositAddress, parse, show } = await network(route.chain);
-    const address = show(depositAddress(route, fromHex(own)));
+    const address = show(depositAddress(route, fromHex(own.commit)));
     const theirs = parse(answer.address);
-    if (!theirs || show(theirs) !== address)
+    if (
+      !theirs ||
+      show(theirs) !== address ||
+      derivation.inner !== own.inner ||
+      derivation.commit !== own.commit
+    )
       throw new VerificationError(
         "wrong_address",
-        `Deposits to ${answer.address} would not credit ${request.recipient}.`,
+        `Deposits to ${answer.address} would not credit ${recipient}.`,
       );
+    const call = await refundCall(route, own);
+    if (transfer.refund && !sameCall(call, transfer.refund))
+      refuse("The API gives another way back than the one of this address.");
     // A setting of the vault, which nobody can change.
     const minimum = {
       units: BigInt(route.rules.minimum) * 10n ** BigInt(route.decimals - 7),
@@ -117,23 +196,55 @@ function deposit(
       type: "send_to_vault",
       chain: route.chain,
       address,
-      commit: own,
+      commit: own.commit,
+      memo: own.memo,
       amount,
       minimum,
+      refund: { address: refundAddress, inner: own.inner, call },
     };
   };
+}
+
+/**
+ * The most that the call may let the gateway keep: what the integrator said, or the fee
+ * that the gateway charges now or has announced.
+ */
+async function allowedFee(
+  units: bigint,
+  route: PinnedRoute,
+  sources: Sources,
+): Promise<bigint> {
+  if (sources.maxFee !== undefined) return sources.maxFee;
+  const gateway = await compareGateway(route, sources);
+  return gatewayFee(gateway, "withdrawal", units).highest;
 }
 
 async function withdrawal(
   request: TransferRequest,
   route: PinnedRoute,
+  sources: Sources,
 ): Promise<Check> {
   const { sender: owner, recipient, amount } = request;
   if (!owner) throw new RangeError("a withdrawal needs a sender");
+  if (request.memo !== undefined)
+    throw new RangeError("only a deposit takes a memo");
   await parseAddress(route.chain, recipient);
+  if (sources.maxFee === undefined && !sources.rpc)
+    throw new RangeError("set `rpc` or pass `maxFee` to bound the fee");
   return async (transfer) => {
     const next = action(transfer);
     if (!next) return null;
+    const wrong =
+      "The API asks the user to sign something other than this withdrawal.";
+    if (next.type !== "invoke_stellar_contract") refuse(wrong);
+    const argument = next.arguments.find((a) => a.name === "max_fee");
+    const maxFee = argument ? readI128(argument.value) : null;
+    if (maxFee === null || maxFee < 0n || maxFee >= amount.units) refuse(wrong);
+    if (maxFee > (await allowedFee(amount.units, route, sources)))
+      throw new VerificationError(
+        "fee_too_high",
+        "The call would let the gateway keep more than its announced fee.",
+      );
     const own = await gatewayWithdrawal({
       gateway: route.contracts.gateway,
       owner,
@@ -141,17 +252,15 @@ async function withdrawal(
       chain: route.chain,
       recipient,
       salt: await transferSalt(transfer.id),
+      maxFee,
     });
     if (
-      next.type !== "invoke_stellar_contract" ||
       next.contract !== own.contract ||
       next.function !== own.function ||
       next.arguments.map((a) => a.value).join() !==
         own.arguments.map((a) => a.value).join()
     )
-      refuse(
-        "The API asks the user to sign something other than this withdrawal.",
-      );
+      refuse(wrong);
     return { type: "invoke_stellar_contract", ...own };
   };
 }
@@ -175,5 +284,5 @@ export async function checkTransfer(
     throw new RangeError(`the amount needs ${decimals} decimals`);
   // Vaults count in units of the token on Stellar.
   stellarUnits(request.amount);
-  return into ? deposit(request, route, sources) : withdrawal(request, route);
+  return (into ? deposit : withdrawal)(request, route, sources);
 }

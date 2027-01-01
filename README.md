@@ -41,11 +41,11 @@ Moving a coin to another chain means trusting somebody with it for a while. Few 
 | Network | You send | You get on Stellar | Per transfer | Usual time | How Stellar knows about a deposit |
 | --- | --- | --- | --- | --- | --- |
 | Bitcoin signet | BTC | tkBTC | 0.00005 to 3 | 30 minutes | It checks the Bitcoin chain itself, and 5 of 7 operators confirm |
-| Ethereum Sepolia | ETH | tkETH | 0.001 to 0.25 | 20 minutes | 5 of 7 operators and 2 of 3 co-signers sign |
+| Ethereum Sepolia | ETH | tkETH | 0.005 to 0.25 | 20 minutes | 5 of 7 operators and 2 of 3 co-signers sign |
 | Solana devnet | SOL | tkSOL | 0.01 to 12.5 | 1 minute | 5 of 7 operators and 2 of 3 co-signers sign |
-| Starknet Sepolia | STRK | tkSTRK | 10 to 25,000 | 1 minute | 5 of 7 operators and 2 of 3 co-signers sign |
+| Starknet Sepolia | STRK | tkSTRK | 25 to 25,000 | 1 minute | 5 of 7 operators and 2 of 3 co-signers sign |
 
-Nearly all of that time is waiting until the other network can no longer undo the payment. The fee is 0.1 percent each way, with a small minimum. The tokens are ordinary Stellar assets with 7 decimals, so any Stellar wallet can hold them and any contract can use them.
+Nearly all of that time is waiting until the other network can no longer undo the payment. The fee is 0.1 percent each way, with a minimum that follows what the transfer costs us. The tokens are ordinary Stellar assets with 7 decimals, so any Stellar wallet can hold them and any contract can use them.
 
 ## How it works
 
@@ -61,9 +61,9 @@ Nearly all of that time is waiting until the other network can no longer undo th
 
 ### Into Stellar
 
-1. You name your Stellar account. The server answers with a deposit address, and your browser computes the same address again before it shows it.
+1. You name your Stellar account, and an address of yours where the coins go back if something is wrong. The server answers with a deposit address, and your browser computes the same address again before it shows it.
 2. You pay that address from any wallet.
-3. When the payment is final, the guardians read it from the chain and sign.
+3. The guardians read the payment from the chain and sign. Ether, SOL and STRK first move into the vault, which both groups sign too.
 4. A contract on Stellar checks the signatures and creates the token in your account. The same deposit never counts twice.
 
 <picture>
@@ -87,11 +87,11 @@ Bitcoin works a little differently. A deposit needs a proof from the block heade
 
 ### A deposit address that can do one thing
 
-The address stands for your Stellar account, the token and one transfer. Change any of them, and it is a different address. Whatever is paid there can only move into the vault and become your token, whoever sets it in motion.
+The address stands for your Stellar account, the token, your refund address and one transfer. Change any of them, and it is a different address. Whatever is paid there can move into the vault and become your token, or go back to your refund address, whoever sets it in motion.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/deposit-address-dark.svg">
-  <img src="docs/diagrams/deposit-address.svg" alt="How a deposit address is computed from your account, and why only the vault can take what is paid there">
+  <img src="docs/diagrams/deposit-address.svg" alt="How a deposit address is computed from your account, and the two places where what is paid there can go">
 </picture>
 
 So you do not have to believe the address that a server shows you. The website and the SDK compute it from your own account and from contracts they were built for, and refuse to show another one.
@@ -110,14 +110,14 @@ toketoke is not trustless. Two groups of signers hold the reserve, and this is w
 | Who confirms a deposit | A contract on Stellar, from Bitcoin's block headers, and 5 of 7 operators | 5 of 7 operators and 2 of 3 co-signers. Stellar cannot check these chains |
 | Who can move the coins | 5 of 7 operators together with 2 of 3 co-signers | The same two groups |
 | If both groups are compromised | They can steal the whole reserve | They can take what the vault lets through: 1 ETH, 50 SOL or 100,000 STRK at once, and ten times that in a day |
-| If they disappear | You take back your own deposit after about a month if it was never credited. A third group can return the reserve after about six months | There is no way back yet |
+| If they disappear | You take back your own deposit after about a month if it was never credited. A third group can return the reserve after about six months | You take back a deposit that the vault has not taken, at any time. For the rest, a third group can name other guardians after about six months |
 | Who can change the contracts | Nobody | Nobody |
 
 **On the test networks one party runs all of these keys.** That shows that the software works and says nothing about decentralization.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/who-can-do-what-dark.svg">
-  <img src="docs/diagrams/who-can-do-what.svg" alt="A table of who can take coins, create unbacked tokens, stop transfers, change contracts or fees, and redirect coins">
+  <img src="docs/diagrams/who-can-do-what.svg" alt="A table of who can take coins, create unbacked tokens, stop transfers, change contracts, fees or guardians, and redirect coins">
 </picture>
 
 The [threat model](THREAT_MODEL.md) goes through the cases one by one, including those we do not protect against.
@@ -129,7 +129,8 @@ The [threat model](THREAT_MODEL.md) goes through the cases one by one, including
 - **No master key.** The contracts have no owner and cannot be upgraded. One guardian that sees something wrong can stop withdrawals for a day, and then cannot do it again for a week.
 - **Limits in the contracts.** How much can be created on Stellar in a day is fixed there, and so is what leaves the vaults of Ethereum, Solana and Starknet. A Bitcoin script cannot limit what its signers take, which is why it needs more than signatures to create tkBTC.
 - **You can count the reserve yourself.** [`count-reserve.ts`](examples/count-reserve.ts) asks a Bitcoin explorer and the contracts, and does not need our server to be honest.
-- **A way back that needs nobody.** A bitcoin deposit that was never credited returns to you with your own key, using [`take-back.ts`](examples/take-back.ts) and none of our servers.
+- **A way back that needs nobody.** Your own key returns a deposit, without our servers or our guardians: bitcoin after about a month if it was never credited ([`take-back.ts`](examples/take-back.ts)), and ETH, SOL and STRK at any time until the vault takes them ([`take-back-vault.ts`](examples/take-back-vault.ts)).
+- **Straight to an exchange.** ETH, SOL and STRK can go to an account that an exchange shares among its customers. The memo is part of the deposit address and of what the guardians sign.
 - **Trouble is part of the design.** Every state of a transfer says where the money is, what happens next and what you can do. Nothing is called complete before it is.
 
 ## What works today
@@ -138,10 +139,10 @@ The [threat model](THREAT_MODEL.md) goes through the cases one by one, including
 | --- | --- | --- |
 | Contracts | On Stellar testnet, with [addresses and explorer links](deployments/README.md) | A vault on Ethereum Sepolia, Solana devnet and Starknet Sepolia, the rest on Stellar testnet, with [addresses and explorer links](deployments/README.md) |
 | Whole system, both directions | Tested with a Bitcoin chain of our own | Tested with a local node of each and Stellar testnet |
-| With coins of the public test networks | [Into Stellar](deployments/README.md#the-first-transfers). Nobody has taken signet coins back out yet | [There and back](deployments/README.md#the-first-transfers) |
+| With coins of the public test networks | [There and back](deployments/README.md#the-first-transfers) | [There and back](deployments/README.md#the-first-transfers) |
 | Website, API and SDK | Deposit and withdrawal | Deposit and withdrawal |
 
-There is no public server yet, so you run your own, which takes one command. There are no webhooks and no tokens other than the four native coins. The [roadmap](ROADMAP.md) lists what is missing.
+There is no public server yet, so you run your own, which takes one command. There are no tokens other than the four native coins. The [roadmap](ROADMAP.md) lists what is missing.
 
 ## Try it
 
@@ -193,6 +194,7 @@ const { id, instructions } = await toketoke.createTransfer({
   destination_chain: chains.stellarTestnet,
   amount: parseAmount("0.01", 18),
   recipient: "G...",
+  refund_address: "0x...", // yours on Ethereum, in case something goes wrong
 });
 if (instructions?.type === "send_to_vault") show(instructions.address); // computed here
 const transfer = await toketoke.waitForTransfer(id);
@@ -212,7 +214,7 @@ const transfer = await toketoke.waitForTransfer(id);
 | [`apps/server`](apps/server/README.md) | API, relay and worker in one small program, with PostgreSQL | Rust |
 | [`apps/web`](apps/web/README.md) | The website | Astro, TypeScript |
 | [`packages/sdk`](packages/sdk/README.md), [`examples`](examples) | The client for integrators, and small programs that use it | TypeScript |
-| [`tools`](tools) | Deployment, and the program that draws the diagrams | TypeScript |
+| [`tools`](tools) | Deployment, a daily look at the rules of each network, and the program that draws the diagrams | TypeScript |
 | [`tests`](tests/README.md) | The whole system with real programs, and attacks on it | TypeScript |
 | [`infrastructure`](infrastructure) | The lab on one machine, images and hosting | Docker, shell |
 

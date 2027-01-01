@@ -11,11 +11,11 @@ use ed25519_dalek::{Signature as Ed25519, VerifyingKey};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use stellar_xdr::{Limits, WriteXdr};
-use toketoke_attestation::ed25519_message;
+use toketoke_attestation::{Word, ed25519_message};
 use toketoke_chains::scval;
-use toketoke_chains::vault::{Deposit, Release, Signature, signer};
+use toketoke_chains::vault::{Deposit, Groups, Release, Signature, signer};
 
-use super::{Route, Snapshot, find};
+use super::{Keys, Route, Snapshot, find};
 use crate::App;
 use crate::api::network::{self, Read};
 use crate::api::problem::Problem;
@@ -25,26 +25,104 @@ use crate::work::{ROUTE, queue};
 
 /// Rows offered of one kind and route, those never offered first, then the longest ago.
 const OFFERED: i64 = 100;
+/// A sweep whose signatures end sooner is offered again.
+const SWEEP_RENEW_SECONDS: i64 = 900;
+/// Guardians sign orders to a vault until the third half hour from now, so none ends later than this. With the halves
+/// of an hour it keeps one guardian from storing more than a few signatures of one thing.
+const ORDER_SECONDS: i64 = 1_800;
+const ORDER_MOST_SECONDS: i64 = 3 * ORDER_SECONDS + 600;
 
-/// Deposits to attest and withdrawals to sign, of every route that was read.
-pub async fn work(app: &App) -> Result<(Vec<Value>, Vec<Value>), Problem> {
-    let (mut credits, mut releases) = (Vec::new(), Vec::new());
+/// What of each route waits for guardians: coins to sweep, deposits to attest and withdrawals to sign.
+#[derive(Default)]
+pub struct Work {
+    pub sweeps: Vec<Value>,
+    pub credits: Vec<Value>,
+    pub releases: Vec<Value>,
+}
+
+pub async fn work(app: &App) -> Result<Work, Problem> {
+    let mut work = Work::default();
     for route in app.chains.routes() {
         // A route that was never read has nothing stored either.
         let Ok(read) = network::last::<Snapshot>(app, &format!("route:{}", route.asset())).await
         else {
             continue;
         };
-        credits.extend(credits_of(app, route, read).await?);
-        releases.extend(releases_of(app, route).await?);
+        if let Some(keys) = &read.value.keys {
+            work.sweeps.extend(sweeps_of(app, route, keys).await?);
+            work.releases.extend(releases_of(app, route, keys).await?);
+        }
+        work.credits.extend(credits_of(app, route, read).await?);
     }
-    Ok((credits, releases))
+    Ok(work)
+}
+
+/// A memo is a decimal string, which readers of JSON do not round.
+fn terms(to: &str, salt: i64, memo: Option<String>, refund: &[u8]) -> Value {
+    json!({ "to": to, "salt": salt, "memo": memo, "refund": hex::encode(refund) })
+}
+
+fn list(group: &[[u8; 20]]) -> Vec<Vec<u8>> {
+    group.iter().map(|m| m.to_vec()).collect()
+}
+
+fn groups(keys: &Keys) -> Result<Groups, Problem> {
+    keys.groups()
+        .ok_or_else(|| Problem::internal("the stored groups cannot be read"))
+}
+
+/// Commit, recipient, salt, memo and refund of an address.
+type Unswept = (Vec<u8>, String, i64, Option<String>, Vec<u8>);
+/// Commit, units, transaction, recipient and memo of a deposit.
+type Waiting = (Vec<u8>, i64, String, String, Option<String>);
+
+async fn sweeps_of(app: &App, route: &Route, keys: &Keys) -> Result<Vec<Value>, Problem> {
+    let g = groups(keys)?;
+    let open: Vec<Unswept> = sqlx::query_as(
+        "WITH next AS (SELECT a.commit FROM route_addresses a WHERE a.asset = $1 AND a.refund IS NOT NULL \
+         AND a.waiting >= $2 AND a.held IS NULL AND NOT EXISTS (SELECT 1 FROM route_sweeps s \
+         WHERE s.asset = a.asset AND s.commit = a.commit AND s.guardian_set = $3 AND s.expiry > $4 \
+         GROUP BY s.expiry HAVING count(*) FILTER (WHERE s.guardian = ANY($5)) >= $6 \
+         AND count(*) FILTER (WHERE s.guardian = ANY($7)) >= $8) \
+         ORDER BY a.offered_at NULLS FIRST, a.created_at LIMIT $9) \
+         UPDATE route_addresses r SET offered_at = clock_timestamp() FROM next \
+         WHERE r.asset = $1 AND r.commit = next.commit \
+         RETURNING r.commit, r.recipient, r.salt, r.memo, r.refund",
+    )
+    .bind(route.asset())
+    .bind(i64::try_from(route.deployment.rules.minimum).map_err(Problem::internal)?)
+    .bind(i64::from(keys.set))
+    .bind(now() + SWEEP_RENEW_SECONDS)
+    .bind(list(&g.operators.names))
+    .bind(i64::from(g.operators.quorum))
+    .bind(list(&g.cosigners.names))
+    .bind(i64::from(g.cosigners.quorum))
+    .bind(OFFERED)
+    .fetch_all(&app.db)
+    .await?;
+    Ok(open
+        .into_iter()
+        .map(|(commit, to, salt, memo, refund)| {
+            json!({ "asset": route.asset(), "gateway": route.deployment.contracts.gateway,
+                    "commit": hex::encode(commit), "terms": terms(&to, salt, memo, &refund) })
+        })
+        .collect())
+}
+
+#[derive(sqlx::FromRow)]
+struct Uncredited {
+    id: Vec<u8>,
+    tx: String,
+    recipient: String,
+    salt: i64,
+    memo: Option<String>,
+    refund: Vec<u8>,
 }
 
 async fn credits_of(app: &App, route: &Route, read: Read<Snapshot>) -> Result<Vec<Value>, Problem> {
     let s = read.value;
-    let open: Vec<(Vec<u8>, String, String, i64)> = sqlx::query_as(
-        "WITH next AS (SELECT d.id, d.tx, a.recipient, a.salt FROM route_deposits d \
+    let open: Vec<Uncredited> = sqlx::query_as(
+        "WITH next AS (SELECT d.id, d.tx, a.recipient, a.salt, a.memo, a.refund FROM route_deposits d \
          JOIN route_addresses a ON a.asset = d.asset AND a.commit = d.commit \
          JOIN transfers t ON t.id = d.transfer_id \
          WHERE d.asset = $1 AND d.state = 'open' AND t.status = 'authorizing' AND NOT ( \
@@ -54,7 +132,8 @@ async fn credits_of(app: &App, route: &Route, read: Read<Snapshot>) -> Result<Ve
          AND s.guardian_set = $4 AND s.expiry > $6 GROUP BY s.expiry HAVING count(*) >= $5)) \
          ORDER BY d.offered_at NULLS FIRST, d.first_seen LIMIT $7) \
          UPDATE route_deposits r SET offered_at = clock_timestamp() FROM next \
-         WHERE r.asset = $1 AND r.id = next.id RETURNING next.id, next.tx, next.recipient, next.salt",
+         WHERE r.asset = $1 AND r.id = next.id \
+         RETURNING next.id, next.tx, next.recipient, next.salt, next.memo, next.refund",
     )
     .bind(route.asset())
     .bind(i64::from(s.operators.set))
@@ -67,31 +146,34 @@ async fn credits_of(app: &App, route: &Route, read: Read<Snapshot>) -> Result<Ve
     .await?;
     Ok(open
         .into_iter()
-        .map(|(id, tx, to, salt)| {
+        .map(|d| {
             json!({ "asset": route.asset(), "gateway": route.deployment.contracts.gateway,
-                    "id": hex::encode(id), "tx": tx, "to": to, "salt": salt })
+                    "id": hex::encode(d.id), "tx": d.tx,
+                    "terms": terms(&d.recipient, d.salt, d.memo, &d.refund) })
         })
         .collect())
 }
 
-async fn releases_of(app: &App, route: &Route) -> Result<Vec<Value>, Problem> {
-    let g = &route.guardians;
-    let list = |group: &[[u8; 20]]| group.iter().map(|m| m.to_vec()).collect::<Vec<_>>();
-    let quorum = |n: usize| i64::try_from(n).map_err(Problem::internal);
+/// A release that was signed for an earlier set is offered again.
+async fn releases_of(app: &App, route: &Route, keys: &Keys) -> Result<Vec<Value>, Problem> {
+    let g = groups(keys)?;
     let open: Vec<Vec<u8>> = sqlx::query_scalar(
         "WITH next AS (SELECT w.id FROM route_withdrawals w WHERE w.asset = $1 AND w.state = 'open' AND NOT ( \
-         (SELECT count(*) FROM route_signatures s WHERE s.asset = w.asset AND s.id = w.id AND s.guardian = ANY($2)) >= $3 \
-         AND (SELECT count(*) FROM route_signatures s WHERE s.asset = w.asset AND s.id = w.id AND s.guardian = ANY($4)) >= $5) \
+         (SELECT count(*) FROM route_signatures s WHERE s.asset = w.asset AND s.id = w.id AND s.guardian_set = $7 \
+         AND s.guardian = ANY($2)) >= $3 \
+         AND (SELECT count(*) FROM route_signatures s WHERE s.asset = w.asset AND s.id = w.id AND s.guardian_set = $7 \
+         AND s.guardian = ANY($4)) >= $5) \
          ORDER BY w.offered_at NULLS FIRST, w.first_seen LIMIT $6) \
          UPDATE route_withdrawals r SET offered_at = clock_timestamp() FROM next \
          WHERE r.asset = $1 AND r.id = next.id RETURNING next.id",
     )
     .bind(route.asset())
-    .bind(list(&g.operators))
-    .bind(quorum(g.operator_quorum)?)
-    .bind(list(&g.cosigners))
-    .bind(quorum(g.cosigner_quorum)?)
+    .bind(list(&g.operators.names))
+    .bind(i64::from(g.operators.quorum))
+    .bind(list(&g.cosigners.names))
+    .bind(i64::from(g.cosigners.quorum))
     .bind(OFFERED)
+    .bind(i64::from(keys.set))
     .fetch_all(&app.db)
     .await?;
     Ok(open
@@ -101,6 +183,203 @@ async fn releases_of(app: &App, route: &Route) -> Result<Vec<Value>, Problem> {
                     "id": hex::encode(id) })
         })
         .collect())
+}
+
+/// The keys of the vault as last read. A signature is only kept for the set that the vault has.
+async fn vault_keys(app: &App, route: &Route, set: u32) -> Result<(Keys, Groups), Problem> {
+    let read = network::last::<Snapshot>(app, &format!("route:{}", route.asset())).await?;
+    let keys = read.value.keys.ok_or_else(Problem::unknown_chain_state)?;
+    if keys.set != set {
+        return Err(refused("The vault has another set of guardians."));
+    }
+    let groups = groups(&keys)?;
+    Ok((keys, groups))
+}
+
+/// Which group's guardian `guardian` is, if `signature` is theirs over `digest`.
+fn vouches(
+    groups: &Groups,
+    digest: &Word,
+    guardian: &[u8],
+    signature: &Signature,
+) -> Result<bool, Problem> {
+    let member = |group: &[[u8; 20]]| group.iter().any(|m| m.as_slice() == guardian);
+    let cosigner = member(&groups.cosigners.names);
+    if !(cosigner || member(&groups.operators.names))
+        || signer(digest, signature).is_none_or(|who| who.as_slice() != guardian)
+    {
+        return Err(wrong_signature(
+            "Not the signature of a vault's guardian over this.",
+        ));
+    }
+    Ok(cosigner)
+}
+
+/// When an order to a vault ends, if it may end then.
+fn order_expiry(seconds: u64) -> Result<i64, Problem> {
+    let expiry = i64::try_from(seconds).map_err(|_| refused("The expiry is too far."))?;
+    if expiry <= now() || expiry > now() + ORDER_MOST_SECONDS {
+        return Err(refused("The expiry is past or too far away."));
+    }
+    if expiry % ORDER_SECONDS != 0 {
+        return Err(refused("The expiry is no full half hour."));
+    }
+    Ok(expiry)
+}
+
+fn signature_of(text: &str) -> Result<Signature, Problem> {
+    Signature::try_from(bytes(text)?.as_slice())
+        .map_err(|_| Problem::invalid("A signature is 65 bytes."))
+}
+
+#[derive(Deserialize)]
+pub struct SweepSignature {
+    asset: String,
+    commit: String,
+    guardian_set: u32,
+    expiry: u64,
+    guardian: String,
+    signature: String,
+}
+
+pub async fn sweep(
+    State(app): State<App>,
+    body: Result<Json<SweepSignature>, JsonRejection>,
+) -> Result<StatusCode, Problem> {
+    let Json(s) = body.map_err(|e| Problem::invalid(e.body_text()))?;
+    let route = route(&app, &s.asset)?;
+    let commit = id(&s.commit)?;
+    let guardian = bytes(&s.guardian)?;
+    let signature = signature_of(&s.signature)?;
+    let expiry = order_expiry(s.expiry)?;
+    // Only for coins that are really there, so that nobody fills the table for addresses that were never paid.
+    let waits: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM route_addresses WHERE asset = $1 AND commit = $2 AND waiting >= $3)",
+    )
+    .bind(route.asset())
+    .bind(commit.as_slice())
+    .bind(i64::try_from(route.deployment.rules.minimum).map_err(Problem::internal)?)
+    .fetch_one(&app.db)
+    .await?;
+    if !waits {
+        return Err(refused("No coins wait at this address."));
+    }
+    let (keys, groups) = vault_keys(&app, route, s.guardian_set).await?;
+    let digest = route
+        .courier
+        .route()
+        .sweep(commit, keys.set, s.expiry)
+        .digest();
+    let cosigner = vouches(&groups, &digest, &guardian, &signature)?;
+    let stored = sqlx::query(
+        "INSERT INTO route_sweeps (asset, commit, guardian_set, expiry, guardian, signature) \
+         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
+    )
+    .bind(route.asset())
+    .bind(commit.as_slice())
+    .bind(i64::from(keys.set))
+    .bind(expiry)
+    .bind(&guardian)
+    .bind(signature.as_slice())
+    .execute(&app.db)
+    .await?;
+    if stored.rows_affected() == 1 {
+        let signed: (i64, i64) = sqlx::query_as(
+            "SELECT count(*) FILTER (WHERE guardian = ANY($5)), count(*) FILTER (WHERE guardian = ANY($6)) \
+             FROM route_sweeps WHERE asset = $1 AND commit = $2 AND guardian_set = $3 AND expiry = $4",
+        )
+        .bind(route.asset())
+        .bind(commit.as_slice())
+        .bind(i64::from(keys.set))
+        .bind(expiry)
+        .bind(list(&groups.operators.names))
+        .bind(list(&groups.cosigners.names))
+        .fetch_one(&app.db)
+        .await?;
+        wake_order(&app, route, &groups, cosigner, signed).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct Life {
+    gateway: String,
+    guardian_set: u32,
+    expiry: u64,
+    guardian: String,
+    signature: String,
+}
+
+/// A signature of the proposal that names the vault's current groups again.
+pub async fn life(
+    State(app): State<App>,
+    body: Result<Json<Life>, JsonRejection>,
+) -> Result<StatusCode, Problem> {
+    let Json(l) = body.map_err(|e| Problem::invalid(e.body_text()))?;
+    let route = app
+        .chains
+        .routes()
+        .iter()
+        .find(|r| r.deployment.contracts.gateway == l.gateway)
+        .ok_or_else(|| refused("No such route."))?;
+    let guardian = bytes(&l.guardian)?;
+    let signature = signature_of(&l.signature)?;
+    let expiry = order_expiry(l.expiry)?;
+    let (keys, groups) = vault_keys(&app, route, l.guardian_set).await?;
+    let hash = groups
+        .hash()
+        .ok_or_else(|| Problem::internal("groups that no vault takes"))?;
+    let digest = route
+        .courier
+        .route()
+        .propose(hash, keys.set, l.expiry)
+        .digest();
+    let cosigner = vouches(&groups, &digest, &guardian, &signature)?;
+    let stored = sqlx::query(
+        "INSERT INTO route_lives (asset, guardian_set, expiry, guardian, signature) VALUES ($1, $2, $3, $4, $5) \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(route.asset())
+    .bind(i64::from(keys.set))
+    .bind(expiry)
+    .bind(&guardian)
+    .bind(signature.as_slice())
+    .execute(&app.db)
+    .await?;
+    if stored.rows_affected() == 1 {
+        let signed: (i64, i64) = sqlx::query_as(
+            "SELECT count(*) FILTER (WHERE guardian = ANY($4)), count(*) FILTER (WHERE guardian = ANY($5)) \
+             FROM route_lives WHERE asset = $1 AND guardian_set = $2 AND expiry = $3",
+        )
+        .bind(route.asset())
+        .bind(i64::from(keys.set))
+        .bind(expiry)
+        .bind(list(&groups.operators.names))
+        .bind(list(&groups.cosigners.names))
+        .fetch_one(&app.db)
+        .await?;
+        wake_order(&app, route, &groups, cosigner, signed).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `signed` counts the operators and co-signers who signed the same.
+async fn wake_order(
+    app: &App,
+    route: &Route,
+    groups: &Groups,
+    cosigner: bool,
+    signed: (i64, i64),
+) -> Result<(), Problem> {
+    let (own, other) = match cosigner {
+        true => (signed.1, signed.0),
+        false => signed,
+    };
+    let quorums = (
+        groups.operators.quorum.into(),
+        groups.cosigners.quorum.into(),
+    );
+    wake(app, route, quorums, cosigner, own, other).await
 }
 
 fn route<'a>(app: &'a App, asset: &str) -> Result<&'a Arc<Route>, Problem> {
@@ -132,8 +411,8 @@ pub async fn attestation(
     let id = id(&a.id)?;
     let (key, signature) = (bytes(&a.key)?, bytes(&a.signature)?);
     let expiry = expiry(a.expiry)?;
-    let open: Option<(Vec<u8>, i64, String, String)> = sqlx::query_as(
-        "SELECT d.commit, d.units, d.tx, a.recipient FROM route_deposits d \
+    let open: Option<Waiting> = sqlx::query_as(
+        "SELECT d.commit, d.units, d.tx, a.recipient, a.memo FROM route_deposits d \
          JOIN route_addresses a ON a.asset = d.asset AND a.commit = d.commit \
          WHERE d.asset = $1 AND d.id = $2 AND d.state = 'open'",
     )
@@ -141,7 +420,12 @@ pub async fn attestation(
     .bind(id.as_slice())
     .fetch_optional(&app.db)
     .await?;
-    let (commit, units, tx, to) = open.ok_or_else(|| refused("No deposit is waiting for this."))?;
+    let (commit, units, tx, to, memo) =
+        open.ok_or_else(|| refused("No deposit is waiting for this."))?;
+    let memo = memo
+        .map(|m| m.parse::<u64>())
+        .transpose()
+        .map_err(Problem::internal)?;
     let deposit = Deposit {
         id,
         commit: bytes32(&commit),
@@ -152,7 +436,8 @@ pub async fn attestation(
         .map_err(Problem::internal)?
         .to_xdr(Limits::none())
         .map_err(Problem::internal)?;
-    let cosigner = whose(&app, route, &deposit, recipient, &a, &key, &signature).await?;
+    let attested = (recipient, memo);
+    let cosigner = whose(&app, route, &deposit, attested, &a, &key, &signature).await?;
     let cosigner =
         cosigner.ok_or_else(|| wrong_signature("Not a guardian's attestation of this deposit."))?;
     let stored = sqlx::query(
@@ -183,7 +468,13 @@ pub async fn attestation(
         .bind(expiry)
         .fetch_one(&app.db)
         .await?;
-        wake(&app, route, cosigner, own, other).await?;
+        // Attestations are counted for the registries on Stellar, not for the vault's groups.
+        let read = network::last::<Snapshot>(&app, &format!("route:{}", route.asset())).await?;
+        let quorums = (
+            read.value.operators.threshold.into(),
+            read.value.cosigners.threshold.into(),
+        );
+        wake(&app, route, quorums, cosigner, own, other).await?;
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -194,13 +485,11 @@ pub async fn attestation(
 async fn wake(
     app: &App,
     route: &Route,
+    (operators, cosigners): (i64, i64),
     cosigner: bool,
     own: i64,
     other: i64,
 ) -> Result<(), Problem> {
-    let g = &route.guardians;
-    let quorum = |n: usize| i64::try_from(n).map_err(Problem::internal);
-    let (operators, cosigners) = (quorum(g.operator_quorum)?, quorum(g.cosigner_quorum)?);
     let enough = match cosigner {
         true => own >= cosigners && other >= operators,
         false => own >= operators && other >= cosigners,
@@ -217,7 +506,7 @@ async fn whose(
     app: &App,
     route: &Route,
     deposit: &Deposit,
-    recipient: Vec<u8>,
+    (recipient, memo): (Vec<u8>, Option<u64>),
     a: &Attestation,
     key: &[u8],
     signature: &[u8],
@@ -236,7 +525,14 @@ async fn whose(
         let digest = route
             .courier
             .route()
-            .credit(deposit, recipient, registry.0, a.guardian_set, a.expiry)
+            .credit(
+                deposit,
+                recipient,
+                memo,
+                registry.0,
+                a.guardian_set,
+                a.expiry,
+            )
             .digest();
         let signed = VerifyingKey::from_bytes(member).is_ok_and(|key| {
             Ed25519::from_slice(signature)
@@ -251,6 +547,7 @@ async fn whose(
 pub struct Signed {
     asset: String,
     id: String,
+    guardian_set: u32,
     guardian: String,
     signature: String,
 }
@@ -263,8 +560,7 @@ pub async fn signature(
     let route = route(&app, &s.asset)?;
     let id = id(&s.id)?;
     let guardian = bytes(&s.guardian)?;
-    let signature = Signature::try_from(bytes(&s.signature)?.as_slice())
-        .map_err(|_| Problem::invalid("A signature is 65 bytes."))?;
+    let signature = signature_of(&s.signature)?;
     let open: Option<(Vec<u8>, i64)> = sqlx::query_as(
         "SELECT recipient, units FROM route_withdrawals WHERE asset = $1 AND id = $2 AND state = 'open'",
     )
@@ -278,43 +574,33 @@ pub async fn signature(
         recipient: bytes32(&recipient),
         units: u64::try_from(units).map_err(Problem::internal)?,
     };
-    let digest = route.courier.route().release(&release).digest();
-    let g = &route.guardians;
-    let member = |group: &[[u8; 20]]| group.iter().any(|m| m.as_slice() == guardian);
-    let cosigner = member(&g.cosigners);
-    if !(cosigner || member(&g.operators))
-        || signer(&digest, &signature).is_none_or(|who| who.as_slice() != guardian)
-    {
-        return Err(wrong_signature(
-            "Not the signature of a vault's guardian over this release.",
-        ));
-    }
+    let (keys, groups) = vault_keys(&app, route, s.guardian_set).await?;
+    let digest = route.courier.route().release(&release, keys.set).digest();
+    let cosigner = vouches(&groups, &digest, &guardian, &signature)?;
     let stored = sqlx::query(
-        "INSERT INTO route_signatures (asset, id, guardian, signature) VALUES ($1, $2, $3, $4) \
+        "INSERT INTO route_signatures (asset, id, guardian, signature, guardian_set) VALUES ($1, $2, $3, $4, $5) \
          ON CONFLICT DO NOTHING",
     )
     .bind(route.asset())
     .bind(id.as_slice())
     .bind(&guardian)
     .bind(signature.as_slice())
+    .bind(i64::from(keys.set))
     .execute(&app.db)
     .await?;
     if stored.rows_affected() == 1 {
         let signed: (i64, i64) = sqlx::query_as(
             "SELECT count(*) FILTER (WHERE guardian = ANY($3)), count(*) FILTER (WHERE guardian = ANY($4)) \
-             FROM route_signatures WHERE asset = $1 AND id = $2",
+             FROM route_signatures WHERE asset = $1 AND id = $2 AND guardian_set = $5",
         )
         .bind(route.asset())
         .bind(id.as_slice())
-        .bind(g.operators.iter().map(|m| m.to_vec()).collect::<Vec<_>>())
-        .bind(g.cosigners.iter().map(|m| m.to_vec()).collect::<Vec<_>>())
+        .bind(list(&groups.operators.names))
+        .bind(list(&groups.cosigners.names))
+        .bind(i64::from(keys.set))
         .fetch_one(&app.db)
         .await?;
-        let (own, other) = match cosigner {
-            true => (signed.1, signed.0),
-            false => signed,
-        };
-        wake(&app, route, cosigner, own, other).await?;
+        wake_order(&app, route, &groups, cosigner, signed).await?;
     }
     Ok(StatusCode::NO_CONTENT)
 }

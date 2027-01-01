@@ -2,8 +2,8 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { base58 } from "@scure/base";
 
-import { concat, fromHex, utf8 } from "../bytes.ts";
-import type { PinnedRoute } from "../vaults.ts";
+import { concat, fromHex, toBase64, utf8 } from "../bytes.ts";
+import type { PinnedRoute, RefundCall } from "../vaults.ts";
 
 export function parse(text: string): Uint8Array | null {
   // 32 bytes take at most 44 letters, and decoding a long text is slow.
@@ -47,4 +47,30 @@ export function depositAddress(
     if (!onCurve(hash)) return hash;
   }
   throw new RangeError("no bump gives an address");
+}
+
+const SYSTEM = "11111111111111111111111111111111";
+
+/** Instruction 3: the caller, which is the refund address, takes all at the deposit address. */
+export function refund(
+  route: PinnedRoute,
+  inner: Uint8Array,
+  to: Uint8Array,
+  commit: Uint8Array,
+): RefundCall {
+  const key = (pubkey: string, isSigner: boolean, isWritable: boolean) => ({
+    pubkey,
+    isSigner,
+    isWritable,
+  });
+  return {
+    programId: route.derivation["program"]!,
+    keys: [
+      key(show(to), true, true),
+      key(show(fromHex(route.vault)), false, false),
+      key(show(depositAddress(route, commit)), false, true),
+      key(SYSTEM, false, false),
+    ],
+    data: toBase64(concat(Uint8Array.of(3), inner)),
+  };
 }

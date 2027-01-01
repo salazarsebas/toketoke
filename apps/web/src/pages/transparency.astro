@@ -89,7 +89,8 @@ const contract = (id: string) => `https://stellar.expert/explorer/testnet/contra
             </div>
             <div class="card">
               <h2>The guardians' keys</h2>
-              <p class="prose mt-s">The names by which the vault on {n.chainName} knows them, fixed when it was made.</p>
+              <p class="prose mt-s">The names by which the vault on {n.chainName} knew them when it was made. They can hand over to new keys by signing for them. If they stay silent for about six months, three recovery holders can name others, who wait two weeks more. Nobody can change the contract itself.</p>
+              <div data-keys={n.id}></div>
               <table class="table stacks mt" role="table" aria-label={`Keys of the ${n.symbol} vault`}>
                 <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Signer</th><th role="columnheader" scope="col">Key</th></tr></thead>
                 <tbody role="rowgroup">{[...n.route.guardians.operators.map((k, j) => [`Operator ${j + 1}`, k]), ...n.route.guardians.cosigners.map((k, j) => [`Co-signer ${j + 1}`, k])].map(([who, key]) => (

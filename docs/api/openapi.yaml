@@ -10,7 +10,9 @@ info:
 
     A server may also serve routes to the test networks of Ethereum (`eth`), Solana (`sol`)
     and Starknet (`strk`). On Bitcoin a light client on Stellar checks the chain itself. For
-    these three, Stellar believes a quorum of operators and one of co-signers.
+    these three, Stellar believes a quorum of operators and one of co-signers. Their deposit
+    addresses have a way back: until the guardians of both groups sign for the vault to take the
+    coins, the depositor's own key can take them.
 
     **Creating a transfer moves no money.** It returns instructions. Funds move only when the
     user sends to a deposit address or signs a call to the bridge contract.
@@ -113,7 +115,10 @@ paths:
       operationId: createQuote
       tags: [Transfers]
       summary: What arrives for an amount sent
-      description: Reserves nothing. The fee is set in the bridge or gateway contract and cannot change.
+      description: |
+        Reserves nothing. The fee of Bitcoin is set in the bridge contract and cannot change. The
+        smallest fee of a route can: it is lowered at once and raised only after an announcement.
+        A quote names the higher one if a rise comes within a day.
       requestBody:
         required: true
         content:
@@ -140,9 +145,12 @@ paths:
         `owner` is `sender`, `salt` is the SHA-256 of the transfer id as UTF-8, `units` is
         `amount.units` as i128 and `script` is the output script of `recipient`.
 
-        For a withdrawal of a route it is `gateway.withdraw(owner, salt, units, recipient)`:
-        `units` as i128 includes the fee and `recipient` is the address as 32 bytes, with
-        zeros in front if it is shorter.
+        For a withdrawal of a route it is `gateway.withdraw(owner, salt, units, recipient, max_fee)`:
+        `units` as i128 includes the fee, `recipient` is the address as 32 bytes, with
+        zeros in front if it is shorter, and `max_fee` as i128 is the most the gateway may keep.
+
+        A deposit of a route needs `refund_address`, and takes a `memo` or an `M...` recipient for
+        an account that many share.
 
         While either chain cannot be read there are no instructions, and the answer is 503.
 
@@ -327,14 +335,14 @@ components:
         | `on_hold` | no | stopped or waiting for the operators, see `reason` | the same |
         | `refunding` | no | going back to the depositor | not used |
         | `completed` | yes | tkBTC delivered | payout has 3 confirmations |
-        | `refunded` | yes | returned on Bitcoin | cancelled, tokens returned |
+        | `refunded` | yes | returned on Bitcoin, or taken back from a route's deposit address | cancelled, tokens returned |
         | `expired` | yes | nothing arrived in time | the call was never made |
 
         `step` says more precisely where a transfer is. An `expired` transfer goes on if its
         funds arrive after all.
 
-        On a route a deposit is `confirming` while the coins are at the address or swept and
-        not final, `authorizing` while guardians attest, `settling` once `credit` is sent. A
+        On a route a deposit is `confirming` while the coins are at the address, waiting for the
+        guardians to sign their sweep, or swept and not final, `authorizing` while guardians attest, `settling` once `credit` is sent. A
         withdrawal is `settling` once the release is sent and `completed` when it cannot be
         undone. Coins that arrive at an address again make a transfer of their own.
 
@@ -379,8 +387,17 @@ components:
       description: The fee is `basis_points` of the amount, but at least `minimum`.
       required: [basis_points, minimum]
       properties:
-        basis_points: { type: integer, minimum: 0, maximum: 10000 }
+        basis_points: { type: number, minimum: 0, maximum: 10000, description: Whole on Bitcoin. A route can have decimals. }
         minimum: { $ref: '#/components/schemas/Amount' }
+        next:
+          description: 'Routes only. An announced change of the smallest fee of this direction, else null.'
+          oneOf:
+            - type: object
+              required: [minimum, from]
+              properties:
+                minimum: { $ref: '#/components/schemas/Amount' }
+                from: { type: string, format: date-time }
+            - { type: 'null' }
 
     Asset:
       type: object
@@ -421,6 +438,9 @@ components:
         send: { $ref: '#/components/schemas/Amount' }
         fee: { $ref: '#/components/schemas/Amount', description: In destination units. }
         receive: { $ref: '#/components/schemas/Amount', description: In destination units. }
+        max_fee:
+          $ref: '#/components/schemas/Amount'
+          description: 'Withdrawal of a route only. In units of the token (7 decimals): the argument `max_fee` of the call.'
         estimated_seconds: { type: integer, minimum: 0 }
 
     TransferRequest:
@@ -438,11 +458,23 @@ components:
         sender: { type: string, description: 'Required for a withdrawal: the Stellar account that signs.' }
         refund_address:
           type: string
-          pattern: '^tb1q[02-9ac-hj-np-z]{38}$'
+          maxLength: 128
           description: |
-            Required for a deposit of bitcoin, and not allowed on a route: any ordinary `tb1q` address of the depositor (P2WPKH). It is
-            part of the deposit address. The key behind it can take the deposit back alone after
-            4,320 blocks.
+            Required for a deposit. A withdrawal has none.
+
+            Bitcoin: any ordinary `tb1q` address of the depositor (P2WPKH). It is part of the deposit
+            address. The key behind it can take the deposit back alone after 4,320 blocks.
+
+            A route: an address of the source chain that the depositor can sign with, written as
+            that chain writes it. It is part of the deposit address. Whoever holds its key can take
+            back what is there at any time before the vault takes it, see `Transfer.refund`.
+        memo:
+          type: string
+          pattern: '^(0|[1-9][0-9]{0,19})$'
+          description: |
+            Deposit of a route to a classic account that many share: a number of 64 bits that says
+            whose the coins are. The tokens go to the muxed account of the recipient with this id.
+            A recipient `M...` means its account with its memo, and takes no `memo` beside it.
         webhook_url:
           type: string
           maxLength: 2048
@@ -459,14 +491,15 @@ components:
         request and the keys from the bridge contract through your own RPC. The contract
         rebuilds the same address before it credits a deposit.
 
-        On a route, `commit` follows from the Stellar network, the gateway, your recipient and
-        `salt`, and the address from the vault and `commit`, as the deployment file describes.
-        Guardians check that the commit stands for the recipient before they attest.
+        On a route, `inner` follows from the Stellar network, the gateway, your recipient (its
+        account), `salt` and `memo`. `commit` is Keccak-256 of `inner` and then `refund`, and the
+        address follows from the vault and `commit`, as the deployment file describes. Guardians
+        check that the commit stands for the recipient before they sign.
       required: [address, recipient, refund_address, minimum, derivation]
       properties:
         address: { type: string }
         recipient: { type: string }
-        refund_address: { type: ['string', 'null'], description: Null on a route. }
+        refund_address: { type: ['string', 'null'], description: As given in the request. }
         minimum: { $ref: '#/components/schemas/Amount' }
         derivation:
           type: object
@@ -475,6 +508,9 @@ components:
             type: { type: string, description: '`bitcoin_p2wsh` or `vault`. Show no address of a type you do not know.' }
             version: { type: integer, minimum: 0, description: '`bitcoin_p2wsh` only. Version of the vault keys in the bridge contract.' }
             salt: { type: integer, minimum: 0, maximum: 4294967295 }
+            memo: { type: ['string', 'null'], description: '`vault` only. Decimal.' }
+            refund: { type: string, pattern: '^[0-9a-f]{64}$', description: '`vault` only. The refund address as 32 bytes.' }
+            inner: { type: string, pattern: '^[0-9a-f]{64}$', description: '`vault` only. The commit before the refund address.' }
             commit: { type: string, pattern: '^[0-9a-f]{64}$', description: '`vault` only. What the address stands for.' }
 
     NextAction:
@@ -556,7 +592,7 @@ components:
 
     Transfer:
       type: object
-      required: [id, version, direction, asset, source_chain, destination_chain, status, step, final, reason, amounts, sender, recipient, refund_address, next_action, source_transaction, destination_transaction, refund_transaction, message_id, estimated_completion_at, expires_at, created_at, updated_at]
+      required: [id, version, direction, asset, source_chain, destination_chain, status, step, final, reason, amounts, sender, recipient, refund_address, refund, next_action, source_transaction, destination_transaction, refund_transaction, message_id, estimated_completion_at, expires_at, created_at, updated_at]
       properties:
         id: { $ref: '#/components/schemas/TransferId' }
         version: { type: integer, minimum: 1, description: Goes up by one on every change. }
@@ -578,11 +614,23 @@ components:
             `recipient_not_authorized`, `below_minimum`, `limit_reached`, `too_old`, `stopped`,
             `guardians_unavailable`, `cancelled_by_sender`, `fee_wallet_empty` (nothing is lost: a
             withdrawal not yet signed should not be signed now, an approved payout waits),
-            `vault_refused` (a route's vault does not pay yet, for example above its daily limit).
+            `vault_refused` (a route's vault does not pay yet, for example above its daily limit),
+            `deployment_retired` (it belongs to an earlier deployment of a route).
+            A route's deposit with `trustline_missing`, `account_missing`, `stopped`,
+            `limit_reached` or `below_minimum` before it was swept has its coins still at the deposit
+            address, where `refund` takes them back. It is `refunded` once they left it that way,
+            without a `refund_transaction`.
         amounts: { $ref: '#/components/schemas/TransferAmounts' }
         sender: { type: ['string', 'null'] }
         recipient: { type: string }
         refund_address: { type: ['string', 'null'] }
+        refund:
+          description: |
+            A deposit of a route: the transaction with which the refund address takes back what
+            waits at the deposit address, in the form wallets of that chain take. It needs no
+            guardian. Present from creation until the vault shows the sweep, then null. Null for
+            every other transfer. Check it before you sign it.
+          type: ['object', 'array', 'null']
         next_action:
           oneOf: [{ $ref: '#/components/schemas/NextAction' }, { type: 'null' }]
         source_transaction:
@@ -690,7 +738,7 @@ components:
 
     NetworkStatus:
       type: object
-      required: [status, checked_at, contracts, directions, chains, guardians]
+      required: [status, checked_at, contracts, directions, chains, guardians, vaults]
       properties:
         status: { type: string, enum: [operational, degraded, down] }
         checked_at: { type: string, format: date-time }
@@ -704,6 +752,9 @@ components:
             guardian_registry: { type: string }
             issuer: { type: string }
             token: { type: string }
+        vaults:
+          type: array
+          items: { $ref: '#/components/schemas/VaultKeys' }
         directions:
           type: array
           description: One entry for deposits and one for withdrawals of each asset.
@@ -732,6 +783,23 @@ components:
             members:
               type: array
               items: { $ref: '#/components/schemas/Guardian' }
+
+    VaultKeys:
+      type: object
+      description: Who signs for the vault of a route.
+      required: [asset, set, pending]
+      properties:
+        asset: { type: string }
+        set: { type: integer, minimum: 1, description: Goes up by one with every change of guardians. }
+        pending:
+          description: A change of the keys that was named and has not taken over.
+          oneOf:
+            - type: object
+              required: [kind, ready_at]
+              properties:
+                kind: { type: string, enum: [guardians, recovery] }
+                ready_at: { type: ['string', 'null'], format: date-time, description: From when it can take over. }
+            - { type: 'null' }
 
     DirectionState:
       type: object

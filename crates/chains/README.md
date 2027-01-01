@@ -12,7 +12,7 @@ How the server and the guardian read and write Stellar, Bitcoin, Ethereum, Solan
 | `stellar` | Speaks to an RPC server, sends a contract call so that it takes effect once, reads ledger entries and events |
 | `bridge`, `gateway` | What our contracts store, as Rust types |
 | `btc` | Reads Bitcoin from an Esplora server or a node, builds proofs, puts signatures into a payout and adds the child that pays for it |
-| `vault` | What the vaults on other networks have in common. `Vault` reads. `Courier` also sends, from an account whose key it is given. The server gives one, a guardian none |
+| `vault` | What the vaults on other networks have in common. `Vault` reads. `Courier` also sends, from an account whose key it is given. The server gives one, a guardian only to bring a change of keys to a vault by hand. `refund` gives a wallet the call that takes back coins that were not swept |
 | `ethereum`, `solana`, `starknet` | Those two interfaces over plain JSON-RPC, without the SDK of any network |
 | `scval` | Arguments and results of contract calls |
 

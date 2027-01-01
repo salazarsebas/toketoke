@@ -6,21 +6,18 @@ import {
   createPublicClient,
   createTestClient,
   createWalletClient,
-  encodeAbiParameters,
   encodeDeployData,
   getAddress,
   getContractAddress,
   type Hex,
   http,
-  keccak256,
   pad,
-  parseAbiParameters,
   stringToHex,
   toHex,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
-import type { VaultRules, VaultTool } from "./types.ts";
+import { encodeGroups, type VaultRules, type VaultTool } from "./types.ts";
 
 /**
  * What we pay the block's builder for each unit of gas, in wei, the same as the server. What
@@ -43,35 +40,16 @@ const signer = (key: string) =>
   privateKeyToAccount(`0x${key.replace(/^0x/, "")}`);
 
 function settings(rules: VaultRules) {
-  const names = (list: Buffer[]) => list.map((name) => getAddress(toHex(name)));
   return {
     stellar: toHex(rules.stellar),
     gateway: toHex(rules.gateway),
-    operators: names(rules.operators),
-    operatorQuorum: BigInt(rules.operatorQuorum),
-    cosigners: names(rules.cosigners),
-    cosignerQuorum: BigInt(rules.cosignerQuorum),
+    groups: toHex(encodeGroups(rules)),
     minimum: rules.minimum,
     maximum: rules.maximum,
     burst: rules.burst,
     perDay: rules.perDay,
-  };
-}
-
-/** What the vault's views have to say after it was made with these settings. */
-function expected(s: ReturnType<typeof settings>) {
-  const lists = encodeAbiParameters(
-    parseAbiParameters("address[], uint256, address[], uint256"),
-    [s.operators, s.operatorQuorum, s.cosigners, s.cosignerQuorum],
-  );
-  return {
-    stellar: s.stellar,
-    gateway: s.gateway,
-    guardiansHash: keccak256(lists),
-    minimum: s.minimum,
-    maximum: s.maximum,
-    burst: s.burst,
-    perDay: s.perDay,
+    quiet: rules.quiet,
+    delay: rules.delay,
   };
 }
 
@@ -160,7 +138,12 @@ export const ethereum: VaultTool = {
 
     const view = (functionName: string) =>
       chain.readContract({ address, abi: artifact.abi, functionName });
-    for (const [name, value] of Object.entries(expected(wanted))) {
+    // The groups can have been replaced since, by the vault's own calls.
+    const { groups, ...fixed } = wanted;
+    const set = await view("guardianSet");
+    for (const [name, value] of Object.entries(
+      set === 1 ? { ...fixed, groups } : fixed,
+    )) {
       const found = await view(name);
       if (found !== value) {
         throw new Error(

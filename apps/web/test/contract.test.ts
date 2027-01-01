@@ -74,7 +74,7 @@ test("what the mock says about every network fits the contract", async () => {
         destination_chain: routes(noFaults()).find(
           (r) => r.asset === asset && r.direction === "withdrawal",
         )!.destination_chain,
-        amount: { units: "10000000", decimals: 7 },
+        amount: { units: "1000000000", decimals: 7 },
       }),
     );
 });

@@ -236,3 +236,27 @@ fn bytes_cannot_move_between_fields() {
         rotation(vec![[4; 32], [3; 32]], 2).digest()
     );
 }
+
+/// A signature for one action is worth nothing for another, and the numbers are in contracts that cannot change.
+#[test]
+fn every_action_is_another_message() {
+    let base = transfer(&vectors()["transfers"][0]["input"]);
+    let actions = [
+        Action::Mint,
+        Action::Release,
+        Action::Sweep,
+        Action::Propose,
+        Action::Accept,
+        Action::Recover,
+    ];
+    assert_eq!(actions.map(|a| a as u8), [1, 2, 3, 4, 5, 6]);
+    let digests = actions.map(|action| {
+        Transfer {
+            action,
+            ..base.clone()
+        }
+        .digest()
+    });
+    let different: std::collections::BTreeSet<_> = digests.iter().collect();
+    assert_eq!(different.len(), actions.len());
+}

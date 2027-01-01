@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use crate::routes::{Current, Route};
+use crate::routes::{Current, FeePlan, Route};
 
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
@@ -315,6 +315,8 @@ pub enum Call {
         gateway: String,
         id: [u8; 32],
         to: String,
+        /// Whose the coins are, if `to` is shared.
+        memo: Option<u64>,
         units: u64,
         operators: Attestation,
         cosigners: Attestation,
@@ -341,8 +343,16 @@ pub struct GuardianSet {
 /// Something a gateway did, read from its events, with the Stellar transaction it happened in.
 #[derive(Debug, Clone)]
 pub enum GatewayEvent {
-    Credited { id: [u8; 32], tx: [u8; 32] },
-    Withdrawn { id: [u8; 32], tx: [u8; 32] },
+    Credited {
+        id: [u8; 32],
+        /// What the gateway kept, in units.
+        fee: u64,
+        tx: [u8; 32],
+    },
+    Withdrawn {
+        id: [u8; 32],
+        tx: [u8; 32],
+    },
 }
 
 /// Tokens a gateway burned. Amounts are units.
@@ -388,6 +398,8 @@ pub trait Gateways: Send + Sync {
     async fn gateway_credited(&self, gateway: &str, id: &[u8; 32]) -> Result<bool>;
     async fn gateway_withdrawal(&self, gateway: &str, id: &[u8; 32]) -> Result<Option<Burned>>;
     async fn gateway_stops(&self, gateway: &str) -> Result<Stops>;
+    /// The smallest fees now, and what was announced.
+    async fn gateway_fees(&self, gateway: &str) -> Result<FeePlan>;
     /// A rotation shows up within a minute.
     async fn current_set(&self, registry: &str) -> Result<Current>;
     /// Refused if the registry has no such version.

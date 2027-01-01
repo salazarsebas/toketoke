@@ -16,7 +16,7 @@ export interface Deployment {
     kind: string;
     vault_address: string;
     start: number;
-    rules: { withdrawal_minimum: string; fee_min: string };
+    rules: { withdrawal_minimum: string; fee_min_out: string };
     derivation: Record<string, string>;
   }[];
 }
@@ -122,7 +122,7 @@ export async function readNetwork(
         program: derivation.program!,
         // The rules count units of the token, which are 100 lamports each.
         lamports:
-          (BigInt(rules.withdrawal_minimum) - BigInt(rules.fee_min)) * 100n,
+          (BigInt(rules.withdrawal_minimum) - BigInt(rules.fee_min_out)) * 100n,
       });
       break;
     }

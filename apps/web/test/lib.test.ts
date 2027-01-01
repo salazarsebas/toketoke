@@ -204,7 +204,7 @@ describe("states", () => {
       true,
     );
   });
-  test("a vault offers no way back", () => {
+  test("a vault offers a way back to a deposit, and none to a withdrawal", () => {
     for (const direction of ["deposit", "withdrawal"] as const)
       for (const status of statuses) {
         const w = words({
@@ -214,11 +214,25 @@ describe("states", () => {
           reason: null,
           asset: "sol",
         });
+        const said = Object.values(w).join(" ");
         expect(w.title.startsWith("Done")).toBe(status === "completed");
-        expect(Object.values(w).join(" ")).not.toMatch(
-          /bitcoin|take .* back|refund/i,
-        );
+        expect(said).not.toMatch(/bitcoin/i);
+        if (direction === "withdrawal" && !/^refund/.test(status))
+          expect(said).not.toMatch(/take .* back|refund/i);
       }
+    // Where the coins can still be at the deposit address.
+    for (const status of ["confirming", "on_hold", "expired"] as const)
+      expect(
+        Object.values(
+          words({
+            direction: "deposit",
+            status,
+            step: null,
+            reason: null,
+            asset: "sol",
+          }),
+        ).join(" "),
+      ).toContain("refund address");
     expect(
       words({
         direction: "deposit",

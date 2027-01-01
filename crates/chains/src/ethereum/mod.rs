@@ -6,19 +6,18 @@
 mod codec;
 mod rpc;
 
-use std::sync::{Mutex, PoisonError};
-
 use async_trait::async_trait;
 use bitcoin::secp256k1::SecretKey;
 use serde_json::{Value, json};
 use toketoke_attestation::Word;
 
 use self::{
-    codec::{Transaction, keccak},
+    codec::{Abi, Transaction, keccak},
     rpc::{Rpc, hex_of, odd, quantity, small},
 };
 use crate::vault::{
-    Call, Courier, Deposit, Error, Fate, Guardians, Prepared, Result, Route, Vault, guardian, word,
+    Call, Courier, Deposit, Error, Fate, Groups, Guardians, Keys, Pending, Prepared, Result, Route,
+    Vault, guardian, word,
 };
 
 const WEI_PER_UNIT: u128 = 100_000_000_000;
@@ -38,6 +37,8 @@ const MAX_FEE: u128 = 20_000_000_000;
 /// On Sepolia, where new state costs more since EIP-8037, a release takes 211,000 gas, and 399,000 to an address that
 /// nobody has used. Before that upgrade it is 120,000 and 146,000.
 const SWEEP_GAS: u64 = 5_000_000;
+/// For naming or accepting guardians. Twelve names take 786,000 there, mostly to store them.
+const KEYS_GAS: u64 = 5_000_000;
 const RELEASE_GAS: u64 = 600_000;
 /// The vault passes on all the gas it has. Of `RELEASE_GAS`, less the margin of `prepare` and the work of the release
 /// itself, at least this much is left for the recipient.
@@ -46,15 +47,14 @@ const RECIPIENT_GAS: u64 = 200_000;
 const FUNDS: u64 = 30_000;
 
 const DEPOSIT: &str = "Deposit(uint256,bytes32,uint256)";
-const GUARDIANS: &str = "Guardians(address[],uint256,address[],uint256)";
+/// A group of guardians in a call.
+const SIGNERS: &str = "(uint256,bytes)";
 
 pub struct Ethereum {
     rpc: Rpc,
     route: Route,
     start: u64,
     key: Option<SecretKey>,
-    /// The last answer of a node about them.
-    guardians: Mutex<Option<Guardians>>,
 }
 
 impl Ethereum {
@@ -68,17 +68,11 @@ impl Ethereum {
             route,
             start,
             key,
-            guardians: Mutex::new(None),
         })
     }
 
     fn vault(&self) -> String {
         hex_of(&self.route.vault[12..])
-    }
-
-    fn kept(&self) -> Option<Guardians> {
-        let kept = self.guardians.lock();
-        kept.unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// Number and time of the block that `tag` names.
@@ -101,6 +95,18 @@ impl Ethereum {
     async fn view(&self, data: Vec<u8>, tag: &str) -> Result<Word> {
         let call = json!({ "to": self.vault(), "data": hex_of(&data) });
         rpc::word(&self.rpc.call("eth_call", json!([call, tag])).await?)
+    }
+
+    /// What these views answer in the newest block, all in the same one.
+    async fn views<const N: usize>(&self, views: [&str; N]) -> Result<[Vec<u8>; N]> {
+        let block = self.block("latest").await?["number"].take();
+        let params = views.map(|view| {
+            let data = hex_of(&codec::call(view, &[]));
+            json!([{ "to": self.vault(), "data": data }, block])
+        });
+        let answers = self.rpc.batch("eth_call", params.into()).await?;
+        let answers = answers.iter().map(rpc::bytes).collect::<Result<Vec<_>>>()?;
+        answers.try_into().map_err(|_| odd("eth_call"))
     }
 
     async fn logs(&self, from: u64, to: u64, event: &str) -> Result<Vec<Value>> {
@@ -183,34 +189,135 @@ impl Ethereum {
     }
 
     async fn calldata(&self, call: &Call) -> Result<Vec<u8>> {
-        match call {
-            Call::Sweep { commit, .. } => Ok(codec::call("sweep(bytes32)", commit)),
+        let now = self.guardians().await?;
+        let (route, set, current) = (&self.route, now.set, &now.groups);
+        let hash = |groups: &Groups| {
+            let hash = groups.hash();
+            hash.ok_or_else(|| Error::Refused("groups that no vault takes".into()))
+        };
+        let both = |groups: &Groups, digest: &Word, signatures: &[_]| {
+            Ok::<_, Error>([
+                Abi::signers(&groups.operators, digest, signatures)?,
+                Abi::signers(&groups.cosigners, digest, signatures)?,
+            ])
+        };
+        let (function, args) = match call {
+            Call::Sweep {
+                commit,
+                expiry,
+                signatures,
+                ..
+            } => {
+                let digest = route.sweep(*commit, set, *expiry).digest();
+                let [operators, cosigners] = both(current, &digest, signatures)?;
+                let args = vec![
+                    Abi::Word(*commit),
+                    Abi::Word(word(*expiry)),
+                    operators,
+                    cosigners,
+                ];
+                (format!("sweep(bytes32,uint64,{SIGNERS},{SIGNERS})"), args)
+            }
             Call::Release {
                 release,
                 signatures,
             } => {
-                let digest = self.route.release(release).digest();
-                let args = codec::release_args(
-                    &match self.kept() {
-                        // Nodes forget old logs, so it is not asked again.
-                        Some(guardians) => guardians,
-                        None => self.guardians().await?,
-                    },
-                    &release.id,
-                    &release.recipient,
-                    release.units,
-                    &digest,
-                    signatures,
-                )
-                .ok_or_else(|| {
-                    Error::Refused("too few signatures of the vault's guardians".into())
-                })?;
-                let group = "(address[],uint256,uint256,bytes)";
-                let function = format!("release(bytes32,bytes32,uint256,{group},{group})");
-                Ok(codec::call(&function, &args))
+                let digest = route.release(release, set).digest();
+                let [operators, cosigners] = both(current, &digest, signatures)?;
+                let args = vec![
+                    Abi::Word(release.id),
+                    Abi::Word(release.recipient),
+                    Abi::Word(word(release.units)),
+                    operators,
+                    cosigners,
+                ];
+                let function = format!("release(bytes32,bytes32,uint256,{SIGNERS},{SIGNERS})");
+                (function, args)
             }
-        }
+            Call::Propose {
+                groups,
+                expiry,
+                signatures,
+            } => {
+                let digest = route.propose(hash(groups)?, set, *expiry).digest();
+                let [operators, cosigners] = both(current, &digest, signatures)?;
+                let args = vec![
+                    encoded(groups),
+                    Abi::Word(word(*expiry)),
+                    operators,
+                    cosigners,
+                ];
+                (format!("propose(bytes,uint64,{SIGNERS},{SIGNERS})"), args)
+            }
+            Call::Accept { expiry, signatures } => {
+                let pending = self.keys().await?.pending;
+                let next = pending.ok_or_else(|| Error::Refused("no groups are pending".into()))?;
+                let next = next.groups;
+                let digest = route.accept(hash(&next)?, set, *expiry).digest();
+                let [operators, cosigners] = both(&next, &digest, signatures)?;
+                let args = vec![Abi::Word(word(*expiry)), operators, cosigners];
+                (format!("accept(uint64,{SIGNERS},{SIGNERS})"), args)
+            }
+            Call::Recover {
+                groups,
+                expiry,
+                signatures,
+            } => {
+                let digest = route.recover(hash(groups)?, set, *expiry).digest();
+                let holders = Abi::signers(&current.recovery, &digest, signatures)?;
+                let args = vec![encoded(groups), Abi::Word(word(*expiry)), holders];
+                (format!("recover(bytes,uint64,{SIGNERS})"), args)
+            }
+        };
+        Ok(codec::call(&function, &codec::encode(&args)))
     }
+}
+
+fn encoded(groups: &Groups) -> Abi {
+    Abi::bytes(&groups.encode().unwrap_or_default())
+}
+
+/// An answer that is one number.
+fn single(answer: &[u8]) -> Result<u64> {
+    let word: Word = answer.try_into().map_err(|_| odd("number"))?;
+    number_of(&word)
+}
+
+fn number_of(word: &Word) -> Result<u64> {
+    let (high, low) = word.split_at(24);
+    match low.try_into() {
+        Ok(low) if high.iter().all(|b| *b == 0) => Ok(u64::from_be_bytes(low)),
+        _ => Err(odd("number")),
+    }
+}
+
+/// Groups in an answer, whose place is the word at `at`.
+fn groups_of(answer: &[u8], at: usize) -> Result<Groups> {
+    Groups::decode(codec::read_bytes(answer, at)?).ok_or_else(|| odd("groups"))
+}
+
+fn guardians_of(groups: &[u8], set: &[u8]) -> Result<Guardians> {
+    Ok(Guardians {
+        groups: groups_of(groups, 0)?,
+        set: u32::try_from(single(set)?).map_err(|_| odd("set number"))?,
+    })
+}
+
+/// The answer of `pending`: where the groups are, since when, and whether they are a recovery.
+fn pending_of(answer: &[u8]) -> Result<Option<Pending>> {
+    let (head, _) = answer.as_chunks::<32>();
+    let [_, since, recovery, ..] = head else {
+        return Err(odd("pending"));
+    };
+    let (since, recovery) = (number_of(since)?, number_of(recovery)? != 0);
+    if since == 0 {
+        return Ok(None);
+    }
+    Ok(Some(Pending {
+        groups: groups_of(answer, 0)?,
+        since,
+        recovery,
+    }))
 }
 
 /// Whether a node says that the code stopped without a revert, which fails the call just as well. Nodes word it
@@ -228,15 +335,10 @@ fn units(wei: u128) -> Result<u64> {
 
 /// A log of `Deposit`, with the number and the commit as topics.
 fn read_deposit(log: &Value) -> Result<Deposit> {
-    let data = rpc::word(&log["data"])?;
-    let (high, low) = data.split_at(24);
-    if high.iter().any(|b| *b != 0) {
-        return Err(odd("units"));
-    }
     Ok(Deposit {
         id: rpc::word(&log["topics"][1])?,
         commit: rpc::word(&log["topics"][2])?,
-        units: u64::from_be_bytes(low.try_into().map_err(|_| odd("units"))?),
+        units: number_of(&rpc::word(&log["data"])?)?,
         tx: log["transactionHash"]
             .as_str()
             .ok_or_else(|| odd("log"))?
@@ -290,16 +392,34 @@ impl Vault for Ethereum {
         }
     }
 
+    fn refund(&self, inner: &Word, refund: &Word) -> Value {
+        let data = codec::call("refund(bytes32,bytes32)", &[*inner, *refund].concat());
+        json!({ "to": self.show_address(&self.route.vault), "data": hex_of(&data) })
+    }
+
     async fn guardians(&self) -> Result<Guardians> {
-        let made_at = self.view(codec::call("madeAt()", &[]), "latest").await?;
-        let (_, low) = made_at.split_at(24);
-        let made_at = u64::from_be_bytes(low.try_into().map_err(|_| odd("madeAt"))?);
-        let logs = self.logs(made_at, made_at, GUARDIANS).await?;
-        let data = rpc::bytes(&logs.first().ok_or_else(|| odd("guardians"))?["data"])?;
-        let guardians = codec::decode_guardians(&data).ok_or_else(|| odd("guardians"))?;
-        let kept = self.guardians.lock();
-        *kept.unwrap_or_else(PoisonError::into_inner) = Some(guardians.clone());
-        Ok(guardians)
+        let [groups, set] = self.views(["groups()", "guardianSet()"]).await?;
+        guardians_of(&groups, &set)
+    }
+
+    async fn keys(&self) -> Result<Keys> {
+        let [groups, set, pending, active, quiet, delay] = self
+            .views([
+                "groups()",
+                "guardianSet()",
+                "pending()",
+                "active()",
+                "quiet()",
+                "delay()",
+            ])
+            .await?;
+        Ok(Keys {
+            guardians: guardians_of(&groups, &set)?,
+            pending: pending_of(&pending)?,
+            active: single(&active)?,
+            quiet: single(&quiet)?,
+            delay: single(&delay)?,
+        })
     }
 
     async fn deposit(&self, id: &Word, tx: &str) -> Result<Option<Deposit>> {
@@ -417,6 +537,7 @@ impl Courier for Ethereum {
         let most = match call {
             Call::Sweep { .. } => SWEEP_GAS,
             Call::Release { .. } => RELEASE_GAS,
+            Call::Propose { .. } | Call::Accept { .. } | Call::Recover { .. } => KEYS_GAS,
         };
         if gas > most {
             return Err(Error::Refused(format!("the call takes {gas} gas")));

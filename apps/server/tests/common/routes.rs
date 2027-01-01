@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 use stellar_xdr::{Limits, WriteXdr};
 use toketoke_attestation::ed25519_message;
 use toketoke_chains::scval;
-use toketoke_chains::vault::{self, Deposit, Guardians, Release, Vault, guardian, sign};
+use toketoke_chains::vault::{
+    self, Deposit, Group, Groups, Release, Vault, guardian, refundable, sign,
+};
 use toketoke_server::chain::GuardianSet;
 use toketoke_server::chain::fake::Fake;
 use toketoke_server::router;
@@ -18,8 +20,11 @@ use toketoke_server::routes::{Deployment, Route, vault_route};
 use crate::common::{ACCOUNT, Test, start};
 
 /// The same guardians serve every route.
-const OPERATORS: [u8; 3] = [1, 2, 3];
-const COSIGNERS: [u8; 2] = [11, 12];
+pub const OPERATORS: [u8; 3] = [1, 2, 3];
+pub const COSIGNERS: [u8; 2] = [11, 12];
+pub const RECOVERY: [u8; 3] = [21, 22, 23];
+/// What the depositor of the tests gets coins back to.
+pub const REFUND: [u8; 32] = [6; 32];
 pub const MINIMUM: u64 = 10_000;
 pub const MAXIMUM: u64 = 10_000_000;
 
@@ -60,12 +65,34 @@ pub fn deployment(asset: &str, n: u8) -> Deployment {
                        "operators": contract(n + 3), "cosigners": contract(n + 4) },
         "token_asset": format!("tk{}:{ACCOUNT}", asset.to_uppercase()),
         "guardians": { "operators": names(&OPERATORS), "operator_quorum": 2,
-                       "cosigners": names(&COSIGNERS), "cosigner_quorum": 2 },
+                       "cosigners": names(&COSIGNERS), "cosigner_quorum": 2,
+                       "recovery": names(&RECOVERY), "recovery_quorum": 2 },
         "rules": { "minimum": MINIMUM.to_string(), "maximum": MAXIMUM.to_string(), "burst": MAXIMUM.to_string(),
-                   "per_day": "100000000", "fee_min": "1000", "fee_ppm": "1000", "withdrawal_minimum": "10000" },
+                   "per_day": "100000000", "fee_min_in": "1000", "fee_min_out": "1000",
+                   "fee_ceiling": "5000", "fee_delay": "86400", "fee_ppm": "1000", "withdrawal_minimum": "10000",
+                   "quiet": "15724800", "delay": "1209600" },
         "derivation": {}
     }))
     .expect("an entry")
+}
+
+pub fn groups(operators: &[u8], cosigners: &[u8]) -> Groups {
+    let group = |keys: &[u8]| {
+        let mut names: Vec<_> = keys.iter().map(|n| guardian(&secret(*n))).collect();
+        names.sort();
+        Group { names, quorum: 2 }
+    };
+    Groups {
+        operators: group(operators),
+        cosigners: group(cosigners),
+        recovery: group(&RECOVERY),
+    }
+}
+
+/// When an order that guardians sign now ends.
+pub fn order_expiry() -> u64 {
+    let now = u64::try_from(time::OffsetDateTime::now_utc().unix_timestamp()).expect("a time");
+    (now / 1_800 + 3) * 1_800
 }
 
 pub struct Network {
@@ -76,18 +103,7 @@ pub struct Network {
 fn network(asset: &str, n: u8) -> Network {
     let deployment = deployment(asset, n);
     let route = vault_route(&deployment, [9; 32]).expect("a route");
-    let list = |keys: &[String]| {
-        keys.iter()
-            .map(|k| hex::decode(k).expect("hex").try_into().expect("20"))
-            .collect()
-    };
-    let guardians = Guardians {
-        operators: list(&deployment.guardians.operators),
-        operator_quorum: 2,
-        cosigners: list(&deployment.guardians.cosigners),
-        cosigner_quorum: 2,
-    };
-    let vault = FakeVault::new(route, guardians, MAXIMUM);
+    let vault = FakeVault::new(route, groups(&OPERATORS, &COSIGNERS), MAXIMUM);
     let route = Route::new(deployment, Box::new(vault.clone())).expect("a route");
     Network {
         route: Arc::new(route),
@@ -156,6 +172,7 @@ impl Network {
         let body = json!({
             "asset": self.asset(), "source_chain": self.route.deployment.chain,
             "destination_chain": "stellar:testnet", "amount": self.external(units), "recipient": to,
+            "refund_address": format!("0x{}", hex::encode(REFUND)),
         });
         let (status, transfer) = t
             .request("POST", "/v1/transfers", Some(body), Some(key))
@@ -194,14 +211,14 @@ impl Network {
         let c = &self.route.deployment.contracts;
         let registry = [&c.operators, &c.cosigners][group];
         let registry = stellar_strkey::Contract::from_string(registry).expect("an address");
-        let to = work["to"].as_str().expect("a recipient");
-        let salt = u32::try_from(work["salt"].as_u64().expect("a salt")).expect("u32");
-        let party = toketoke_server::routes::party(to).expect("an address");
+        let terms = &work["terms"];
         assert_eq!(
-            self.vault.route().commit(salt, &party),
+            self.commit(terms),
             deposit.commit,
-            "the address stands for the recipient"
+            "the address stands for the recipient and the refund"
         );
+        let to = terms["to"].as_str().expect("a recipient");
+        let memo = terms["memo"].as_str().map(|m| m.parse().expect("a memo"));
         let recipient = scval::parse_address(to)
             .expect("an address")
             .to_xdr(Limits::none())
@@ -210,12 +227,52 @@ impl Network {
         let digest = self
             .vault
             .route()
-            .credit(&deposit, recipient, registry.0, 1, expiry)
+            .credit(&deposit, recipient, memo, registry.0, 1, expiry)
             .digest();
         let signature = ed25519(n).sign(&ed25519_message(&digest));
         json!({ "asset": self.asset(), "id": work["id"], "guardian_set": 1, "expiry": expiry,
                 "key": hex::encode(ed25519(n).verifying_key().to_bytes()),
                 "signature": hex::encode(signature.to_bytes()) })
+    }
+
+    /// What the terms of a sweep or a credit stand for, as a guardian computes it.
+    pub fn commit(&self, terms: &Value) -> [u8; 32] {
+        let to = terms["to"].as_str().expect("a recipient");
+        let salt = u32::try_from(terms["salt"].as_u64().expect("a salt")).expect("u32");
+        let memo = terms["memo"].as_str().map(|m| m.parse().expect("a memo"));
+        let refund: [u8; 32] = hex::decode(terms["refund"].as_str().expect("a refund"))
+            .expect("hex")
+            .try_into()
+            .expect("32");
+        let party = toketoke_server::routes::party(to).expect("an address");
+        refundable(&self.vault.route().inner(salt, &party, memo), &refund)
+    }
+
+    /// One guardian's signature of the sweep that a `sweeps` entry asks for.
+    pub fn sweep(&self, work: &Value, n: u8, expiry: u64) -> Value {
+        let commit: [u8; 32] = hex::decode(work["commit"].as_str().expect("a commit"))
+            .expect("hex")
+            .try_into()
+            .expect("32");
+        assert_eq!(self.commit(&work["terms"]), commit);
+        let set = self.vault.net().set;
+        let digest = self.vault.route().sweep(commit, set, expiry).digest();
+        json!({ "asset": self.asset(), "commit": work["commit"], "guardian_set": set, "expiry": expiry,
+                "guardian": hex::encode(vault::guardian(&secret(n))),
+                "signature": hex::encode(sign(&secret(n), &digest)) })
+    }
+
+    /// One guardian's sign of life.
+    pub fn life(&self, n: u8, expiry: u64) -> Value {
+        let (set, groups) = {
+            let net = self.vault.net();
+            (net.set, net.groups.clone())
+        };
+        let hash = groups.hash().expect("groups");
+        let digest = self.vault.route().propose(hash, set, expiry).digest();
+        json!({ "gateway": self.route.deployment.contracts.gateway, "guardian_set": set, "expiry": expiry,
+                "guardian": hex::encode(vault::guardian(&secret(n))),
+                "signature": hex::encode(sign(&secret(n), &digest)) })
     }
 
     /// One guardian's signature of the release of a withdrawal.
@@ -228,8 +285,10 @@ impl Network {
             recipient: burned.recipient,
             units: burned.units,
         };
-        let digest = self.vault.route().release(&release).digest();
-        json!({ "asset": self.asset(), "id": id, "guardian": hex::encode(vault::guardian(&secret(n))),
+        let set = self.vault.net().set;
+        let digest = self.vault.route().release(&release, set).digest();
+        json!({ "asset": self.asset(), "id": id, "guardian_set": set,
+                "guardian": hex::encode(vault::guardian(&secret(n))),
                 "signature": hex::encode(sign(&secret(n), &digest)) })
     }
 }
@@ -239,8 +298,40 @@ async fn post(t: &Test, path: &str, body: Value) -> u16 {
     status.as_u16()
 }
 
+/// Guardians sign the sweeps that they are asked to.
+pub async fn sweeps(t: &Test, networks: &[Network], groups: &[usize]) {
+    let (status, work) = t.get("/relay/v1/work").await;
+    assert_eq!(status, 200, "{work}");
+    let keys = [&OPERATORS[..2], &COSIGNERS[..]];
+    for network in networks {
+        let asked = work["sweeps"].as_array().cloned().unwrap_or_default();
+        for sweep in asked.iter().filter(|w| w["asset"] == network.asset()) {
+            for group in groups {
+                for n in keys[*group] {
+                    let body = network.sweep(sweep, *n, order_expiry());
+                    assert_eq!(post(t, "/relay/v1/route-sweeps", body).await, 204);
+                }
+            }
+        }
+    }
+}
+
+/// What waits at the addresses goes into the vaults, and the server sees it there.
+pub async fn take_in(t: &Test, networks: &[Network]) {
+    for network in networks {
+        t.run(&network.kind()).await;
+    }
+    sweeps(t, networks, &[0, 1]).await;
+    for network in networks {
+        t.run(&network.kind()).await;
+        network.vault.finalize();
+        t.run(&network.kind()).await;
+    }
+}
+
 /// Guardians sign all that they are asked to. `groups` says which of the two take part.
 pub async fn guardians(t: &Test, networks: &[Network], groups: &[usize]) {
+    sweeps(t, networks, groups).await;
     let (status, work) = t.get("/relay/v1/work").await;
     assert_eq!(status, 200, "{work}");
     let keys = [&OPERATORS[..2], &COSIGNERS[..]];
@@ -305,7 +396,7 @@ pub async fn burn(t: &Test, network: &Network, transfer: &Value, units: u64) {
             .fetch_one(&t.app.db)
             .await
             .expect("a withdrawal");
-    let fee = network.route.deployment.rules.fee(units);
+    let fee = network.route.deployment.rules.fee(units, 1_000);
     t.chains.burn(
         &network.route.deployment.contracts.gateway,
         id.try_into().expect("32 bytes"),

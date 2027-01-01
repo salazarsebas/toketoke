@@ -36,6 +36,8 @@ const server = new rpc.Server(
 );
 const toketoke = new Toketoke({
   baseUrl: env("API_URL", "http://localhost:8080"),
+  // For a vault, the fee that the call may cost is read from the gateway here.
+  rpc: env("RPC_URL", "https://soroban-testnet.stellar.org"),
   // From the documentation, never from the API.
   ...(route ? { routes: deployment!.routes } : { bridge: env("BRIDGE_ID") }),
 });

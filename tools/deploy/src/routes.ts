@@ -16,6 +16,7 @@ import {
   BRIDGE_RULES,
   checkRules,
   type Environment,
+  FEE_DELAY,
   GROUPS,
   type Kind,
   NETWORKS,
@@ -36,6 +37,7 @@ import {
   guardianName,
   type Identity,
   type Keys,
+  writePrivate,
 } from "./keys.ts";
 import { ethereum } from "./vaults/ethereum.ts";
 import { solana } from "./vaults/solana.ts";
@@ -46,6 +48,12 @@ const TOOLS: Record<Kind, VaultTool> = { ethereum, solana, starknet };
 
 /** A hundred coins pay for the vault on a node of our own many times. */
 const LAB_FUNDS = 1_000_000_000n;
+
+/**
+ * Of the contracts of a route. A change of what a gateway or a vault is needs new ones, at
+ * new addresses, and with them a new token; the Bitcoin contracts stay where they are.
+ */
+const GENERATION = 2;
 
 /** The type of `asset_id` in the attestation. */
 const ASSET_TYPE = keccak_256(
@@ -77,6 +85,8 @@ export interface RouteRecord {
     operator_quorum: number;
     cosigners: string[];
     cosigner_quorum: number;
+    recovery: string[];
+    recovery_quorum: number;
   };
   rules: Record<string, string>;
   derivation: Record<string, string>;
@@ -155,7 +165,7 @@ async function deployRoute(
   checkRules(rules, route.lastAddress);
 
   // A locked account can issue nothing and hand over nothing: one per deployment.
-  const issuing = d.keys.stellar(`issuing-${name}-${d.nonce}`);
+  const issuing = d.keys.stellar(`issuing-${name}-v${GENERATION}-${d.nonce}`);
   await chain.fund(issuing.publicKey());
   const asset = new Asset(`tk${route.symbol}`, issuing.publicKey());
   const token = asset.contractId(chain.network.passphrase);
@@ -174,9 +184,9 @@ async function deployRoute(
 
   // The vault is made for this gateway, and the gateway for this vault: its
   // address is known first.
-  const gateway = contractId(d, `gateway-${name}`);
-  const issuer = contractId(d, `issuer-${name}`);
-  const guardians = vaultGuardians(d);
+  const gateway = contractId(d, `gateway-${name}-v${GENERATION}`);
+  const issuer = contractId(d, `issuer-${name}-v${GENERATION}`);
+  const guardians = vaultGuardians(d, name);
   const vault = await deployVault(d, route, {
     ...guardians,
     stellar: Buffer.from(hash(Buffer.from(chain.network.passphrase))),
@@ -185,6 +195,7 @@ async function deployRoute(
     maximum: rules.maximum,
     burst: rules.burst,
     perDay: rules.per_day,
+    ...route.times,
   });
 
   const issuerArgs = d.wasm.issuer.constructorArgs({
@@ -197,7 +208,7 @@ async function deployRoute(
     },
   });
   await create(chain, step, deployer, `${name} issuer`, d.wasm.issuer, issuer, {
-    salt: salt(d, `issuer-${name}`),
+    salt: salt(d, `issuer-${name}-v${GENERATION}`),
     args: issuerArgs,
   });
   const gatewayArgs = d.wasm.gateway.constructorArgs({
@@ -220,11 +231,13 @@ async function deployRoute(
       ),
       minimum: rules.minimum,
       maximum: rules.maximum,
-      fee_min: rules.fee_min,
       fee_ppm: rules.fee_ppm,
+      fee_ceiling: rules.fee_ceiling,
+      fee_delay: FEE_DELAY,
       stop_length: BRIDGE_RULES.stop_length,
       stop_pause: BRIDGE_RULES.stop_pause,
     },
+    fees: { min_in: rules.fee_min_in, min_out: rules.fee_min_out },
   });
   await create(
     chain,
@@ -233,7 +246,7 @@ async function deployRoute(
     `${name} gateway`,
     d.wasm.gateway,
     gateway,
-    { salt: salt(d, `gateway-${name}`), args: gatewayArgs },
+    { salt: salt(d, `gateway-${name}-v${GENERATION}`), args: gatewayArgs },
   );
   await handOver(d, step, { asset, issuing, issuer, label: `${name}: ` });
 
@@ -274,27 +287,53 @@ async function deployRoute(
       operator_quorum: guardians.operatorQuorum,
       cosigners: guardians.cosigners.map(hex),
       cosigner_quorum: guardians.cosignerQuorum,
+      recovery: guardians.recovery.map(hex),
+      recovery_quorum: guardians.recoveryQuorum,
     },
     rules: Object.fromEntries(
-      Object.entries({ ...rules, withdrawal_minimum: rules.minimum }).map(
-        ([rule, value]) => [rule, String(value)],
-      ),
+      Object.entries({
+        ...rules,
+        fee_delay: FEE_DELAY,
+        ...route.times,
+        withdrawal_minimum: rules.minimum,
+      }).map(([rule, value]) => [rule, String(value)]),
     ),
     derivation: vault.derivation,
   };
 }
 
-function vaultGuardians(d: Deployment) {
+/**
+ * The first guardians of one vault. The recovery holders are its own: three test keys for
+ * each network, beside the others in the key directory. The guardians' programs get the
+ * same groups from a file there, so that they know what they may give a sign of life for.
+ */
+function vaultGuardians(d: Deployment, asset: string) {
+  const sorted = (names: Buffer[]) =>
+    names.sort((a, b) => Buffer.compare(a, b));
   const names = (members: Member[]) =>
-    members
-      .map((m) => guardianName(m.message_key!))
-      .sort((a, b) => Buffer.compare(a, b));
-  return {
+    sorted(members.map((m) => guardianName(m.message_key!)));
+  const guardians = {
     operators: names(d.operators),
     operatorQuorum: GROUPS.operators.threshold,
     cosigners: names(d.cosigners),
     cosignerQuorum: GROUPS.cosigners.threshold,
+    recovery: sorted(
+      Array.from({ length: GROUPS.recovery.size }, (_, i) =>
+        guardianName(d.keys.recoveryHolder(`${asset}-vault-recovery-${i + 1}`)),
+      ),
+    ),
+    recoveryQuorum: GROUPS.recovery.threshold,
   };
+  const group = (list: Buffer[], quorum: number) => ({
+    quorum,
+    names: list.map((name) => name.toString("hex")),
+  });
+  writePrivate(d.keys.path(`${asset}-groups`), {
+    operators: group(guardians.operators, guardians.operatorQuorum),
+    cosigners: group(guardians.cosigners, guardians.cosignerQuorum),
+    recovery: group(guardians.recovery, guardians.recoveryQuorum),
+  });
+  return guardians;
 }
 
 /** Our account on that network pays, the same one the server sweeps and releases with. */

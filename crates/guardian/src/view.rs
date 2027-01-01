@@ -119,6 +119,13 @@ pub trait Gate: Send + Sync {
         id: &[u8; 32],
     ) -> impl Future<Output = Answer<Option<gateway::Withdrawal>>> + Send;
     fn credited(&self, id: &[u8; 32]) -> impl Future<Output = Answer<bool>> + Send;
+    /// Whether `to` can take in so much of the token `token` now.
+    fn receives(
+        &self,
+        token: &str,
+        to: &str,
+        units: i128,
+    ) -> impl Future<Output = Answer<bool>> + Send;
     fn issuer(&self, issuer: &str) -> impl Future<Output = Answer<IssuerState>> + Send;
     fn current_set(&self, registry: &str) -> impl Future<Output = Answer<u32>> + Send;
     fn guardian_set(
@@ -159,6 +166,9 @@ impl Gate for LiveGate {
     }
     async fn credited(&self, id: &[u8; 32]) -> Answer<bool> {
         said(self.gateway().credited(id).await)
+    }
+    async fn receives(&self, token: &str, to: &str, units: i128) -> Answer<bool> {
+        said(self.gateway().receives(token, to, units).await)
     }
     async fn issuer(&self, issuer: &str) -> Answer<IssuerState> {
         self.0.issuer(issuer).await

@@ -6,7 +6,12 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { base58 } from "@scure/base";
 
-import type { DeployedVault, VaultRules, VaultTool } from "./types.ts";
+import {
+  type DeployedVault,
+  encodeGroups,
+  type VaultRules,
+  type VaultTool,
+} from "./types.ts";
 
 const PROGRAM_ID = join(
   import.meta.dir,
@@ -19,25 +24,29 @@ const AIRDROP = 100_000_000_000n;
 const LOADER = "BPFLoader2111111111111111111111111111111111";
 const UPGRADEABLE = "BPFLoaderUpgradeab1e11111111111111111111111";
 
-/** The settings as the program takes, hashes and stores them. */
+/** Bytes of the settings that stay. The groups come after them. */
+const FIXED = 3 * 32 + 6 * 8;
+/** Of the vault's account: where the settings are, and where the groups, which have room for 18 names. */
+const SETTINGS_AT = 38;
+const GROUPS_AT = SETTINGS_AT + FIXED;
+
+/** The settings and the first groups as the program takes and hashes them. */
 export function settings(network: Buffer, rules: VaultRules): Buffer {
-  const numbers = Buffer.alloc(32);
-  [rules.minimum, rules.maximum, rules.burst, rules.perDay].forEach((n, i) =>
-    numbers.writeBigUInt64LE(n, i * 8),
-  );
+  const numbers = Buffer.alloc(48);
+  [
+    rules.minimum,
+    rules.maximum,
+    rules.burst,
+    rules.perDay,
+    rules.quiet,
+    rules.delay,
+  ].forEach((n, i) => numbers.writeBigUInt64LE(n, i * 8));
   return Buffer.concat([
     network,
     rules.stellar,
     rules.gateway,
     numbers,
-    Buffer.from([
-      rules.operatorQuorum,
-      rules.cosignerQuorum,
-      rules.operators.length,
-      rules.cosigners.length,
-    ]),
-    ...rules.operators,
-    ...rules.cosigners,
+    encodeGroups(rules),
   ]);
 }
 
@@ -220,9 +229,16 @@ async function deploy(options: {
     await reached(rpc, signature, "finalized");
   }
   const made = await account(rpc, address);
-  // After a byte of tag, the bucket and its time.
-  const read = Buffer.from(made?.data[0] ?? "", "base64").subarray(17);
-  if (made?.owner !== id || !read.equals(stored)) {
+  const read = Buffer.from(made?.data[0] ?? "", "base64");
+  // Number of the guardians' set, which grows when they are replaced.
+  const first = read.length > GROUPS_AT && read.readUInt32LE(25) === 1;
+  const groups = stored.subarray(FIXED);
+  if (
+    made?.owner !== id ||
+    !read.subarray(SETTINGS_AT, GROUPS_AT).equals(stored.subarray(0, FIXED)) ||
+    (first &&
+      !read.subarray(GROUPS_AT, GROUPS_AT + groups.length).equals(groups))
+  ) {
     throw new Error(`the vault ${address} does not have these rules`);
   }
   return {

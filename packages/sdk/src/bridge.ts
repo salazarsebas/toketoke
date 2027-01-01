@@ -145,27 +145,59 @@ export async function readVault(
   };
 }
 
-/** What the gateway contract of a vault was made with. */
+/** The smallest fee for what arrives on Stellar and for what leaves it, in token units. */
+export interface Fees {
+  minIn: bigint;
+  minOut: bigint;
+}
+
+/** The gateway contract of a vault: what it was made with, and its smallest fees. */
 export interface Gateway {
   /** Id of the vault's network, the vault, and the asset they hold, 32 bytes each as hex. */
   network: string;
   vault: string;
   asset: string;
   token: string;
+  /** In units of the token: smallest and largest payout of the vault. */
+  minimum: bigint;
+  maximum: bigint;
+  /** Fee in either direction: this many millionths of the amount, but at least a smallest one. */
+  feePpm: bigint;
+  /** No smallest fee can ever be above this. */
+  feeCeiling: bigint;
+  /** Seconds between announcing a higher smallest fee and charging it. */
+  feeDelay: number;
+  /**
+   * The smallest fees as stored. From the time `from` (unix seconds) on `next` counts, and
+   * until somebody changes the fees again the contract keeps both: use `gatewayFee`.
+   */
+  fees: { current: Fees; next: Fees; from: number };
 }
 
 export async function readGateway(
   gateway: string,
   options: RpcOptions,
 ): Promise<Gateway> {
-  const config = (await instance(gateway, options, "gateway")).get(
-    '["Config"]',
-  );
+  const storage = await instance(gateway, options, "gateway");
+  const config = storage.get('["Config"]');
+  const plan = storage.get('["Fees"]');
   const word = (name: string): string => {
     const value = field(config, name);
     if (!(value instanceof Uint8Array) || value.length !== 32)
       throw unreadable();
     return toHex(value);
+  };
+  const number = (from: Value | undefined, name: string): bigint => {
+    const value = field(from, name);
+    if (typeof value !== "bigint") throw unreadable();
+    return value;
+  };
+  const fees = (name: string): Fees => {
+    const value = field(plan, name);
+    return {
+      minIn: number(value, "min_in"),
+      minOut: number(value, "min_out"),
+    };
   };
   const token = field(config, "token");
   if (typeof token !== "string") throw unreadable();
@@ -174,5 +206,36 @@ export async function readGateway(
     vault: word("vault"),
     asset: word("asset"),
     token,
+    minimum: number(config, "minimum"),
+    maximum: number(config, "maximum"),
+    feePpm: number(config, "fee_ppm"),
+    feeCeiling: number(config, "fee_ceiling"),
+    feeDelay: Number(number(config, "fee_delay")),
+    fees: {
+      current: fees("current"),
+      next: fees("next"),
+      from: Number(number(plan, "from")),
+    },
+  };
+}
+
+/**
+ * The fee of the gateway for `units` at the time `now` (unix seconds, default: now), and the
+ * highest one that can come without another announcement.
+ */
+export function gatewayFee(
+  gateway: Gateway,
+  direction: "deposit" | "withdrawal",
+  units: bigint,
+  now = Date.now() / 1000,
+): { now: bigint; highest: bigint } {
+  const of = direction === "deposit" ? "minIn" : "minOut";
+  const { current, next, from } = gateway.fees;
+  const part = (units * gateway.feePpm) / 1_000_000n;
+  const fee = (least: bigint) => (least > part ? least : part);
+  const least = now >= from ? next[of] : current[of];
+  return {
+    now: fee(least),
+    highest: fee(least > next[of] ? least : next[of]),
   };
 }

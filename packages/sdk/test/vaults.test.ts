@@ -1,13 +1,20 @@
 import { describe, expect, test } from "bun:test";
 
 import { base58 } from "@scure/base";
-import { Address, nativeToScVal, StrKey, xdr } from "@stellar/stellar-sdk";
+import {
+  Account,
+  Address,
+  MuxedAccount,
+  nativeToScVal,
+  StrKey,
+  xdr,
+} from "@stellar/stellar-sdk";
 import { getChecksumAddress } from "starknet";
 
 import {
   chains,
-  commit,
   gatewayWithdrawal,
+  type Instructions,
   parseAddress,
   parseAmount,
   type PinnedRoute,
@@ -16,6 +23,7 @@ import {
   type TransferRequest,
   transferSalt,
   vaultAddress,
+  vaultCommit,
   VerificationError,
 } from "../src/index.ts";
 import { BRIDGE as GATEWAY, USER } from "./fixtures.ts";
@@ -157,12 +165,10 @@ test("amounts are whole units", () => {
   expect(() => stellarUnits(parseAmount("0.00000001", 9))).toThrow(RangeError);
 });
 
-/** The gateway's instance storage, encoded by the Stellar SDK. */
-function gatewayEntry(fields: Record<string, xdr.ScVal>) {
-  const contract = new Address(GATEWAY).toScAddress();
-  const key = xdr.ScVal.scvLedgerKeyContractInstance();
-  const durability = xdr.ContractDataDurability.persistent;
-  const config = xdr.ScVal.scvMap(
+const i128 = (n: bigint) => nativeToScVal(n, { type: "i128" });
+const u64 = (n: bigint) => nativeToScVal(n, { type: "u64" });
+const map = (fields: Record<string, xdr.ScVal>) =>
+  xdr.ScVal.scvMap(
     Object.keys(fields)
       .sort()
       .map(
@@ -173,13 +179,34 @@ function gatewayEntry(fields: Record<string, xdr.ScVal>) {
           }),
       ),
   );
+const smallest = (minIn: bigint, minOut: bigint) =>
+  map({ min_in: i128(minIn), min_out: i128(minOut) });
+/** 1,000 for a withdrawal now, and nothing announced. */
+const FEES = {
+  current: smallest(1_000n, 1_000n),
+  next: smallest(1_000n, 1_000n),
+  from: u64(0n),
+};
+
+/** The gateway's instance storage, encoded by the Stellar SDK. */
+function gatewayEntry(
+  fields: Record<string, xdr.ScVal>,
+  fees: Record<string, xdr.ScVal> = FEES,
+) {
+  const contract = new Address(GATEWAY).toScAddress();
+  const key = xdr.ScVal.scvLedgerKeyContractInstance();
+  const durability = xdr.ContractDataDurability.persistent;
   const val = xdr.ScVal.scvContractInstance(
     new xdr.ScContractInstance({
       executable: xdr.ContractExecutable.contractExecutableStellarAsset(),
       storage: [
         new xdr.ScMapEntry({
           key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Config")]),
-          val: config,
+          val: map(fields),
+        }),
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Fees")]),
+          val: map(fees),
         }),
       ],
     }),
@@ -205,13 +232,20 @@ const CONFIG = {
   vault: bytes(ethereum.vault),
   asset: bytes(ETH_ASSET),
   token: new Address(TOKEN).toScVal(),
+  minimum: i128(10_000n),
+  maximum: i128(2_500_000n),
+  fee_ppm: i128(1_000n),
+  fee_ceiling: i128(5_000n),
+  fee_delay: u64(86_400n),
 };
+const REFUND = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 const DEPOSIT: TransferRequest = {
   asset: "eth",
   source_chain: ethereum.chain,
   destination_chain: chains.stellarTestnet,
   amount: parseAmount("0.01", 18),
   recipient: USER,
+  refund_address: REFUND,
 };
 const WITHDRAWAL: TransferRequest = {
   asset: "eth",
@@ -227,6 +261,8 @@ function client(
   next: unknown,
   config: Record<string, xdr.ScVal> = CONFIG,
   route: PinnedRoute = ethereum,
+  fees = FEES,
+  extra?: unknown,
 ) {
   let sent = 0;
   const answer = (body: unknown) => Promise.resolve(Response.json(body));
@@ -237,23 +273,39 @@ function client(
     fetch: (url) => {
       if (String(url).startsWith("http://rpc.test"))
         return answer({
-          result: { entries: [{ xdr: gatewayEntry(config) }] },
+          result: { entries: [{ xdr: gatewayEntry(config, fees) }] },
         });
       sent++;
-      return answer({ id: "tr_1", next_action: next });
+      return answer({
+        id: "tr_1",
+        next_action: next,
+        ...(extra ? { refund: extra } : {}),
+      });
     },
   });
   return { toketoke, sent: () => sent };
 }
 
-async function toDeposit(change: Record<string, unknown> = {}) {
-  const own = await commit({ gateway: GATEWAY, recipient: USER, salt: 7 });
+/** What an honest server answers for `request`. */
+async function toDeposit(
+  change: Record<string, unknown> = {},
+  request: TransferRequest = DEPOSIT,
+) {
+  const own = await vaultCommit({
+    gateway: GATEWAY,
+    recipient: request.recipient,
+    ...(request.memo !== undefined && { memo: request.memo }),
+    salt: 7,
+    chain: ethereum.chain,
+    refundAddress: request.refund_address!,
+  });
   return {
     type: "send_to_address",
     amount: { units: "10000000000000000", decimals: 18 },
     deposit_address: {
-      address: await vaultAddress(ethereum, own),
-      derivation: { type: "vault", salt: 7, commit: own },
+      address: await vaultAddress(ethereum, own.commit),
+      refund_address: request.refund_address,
+      derivation: { type: "vault", salt: 7, ...own },
     },
     ...change,
   };
@@ -266,6 +318,56 @@ const refused = async (run: Promise<unknown>, reason: string) =>
       (error: unknown) => (error as VerificationError).reason,
     ),
   ).toBe(reason);
+
+test("a memo and an M address name the same deposit", async () => {
+  const muxed = new MuxedAccount(new Account(USER, "0"), "9876543210123456789");
+  const create = async (request: TransferRequest) =>
+    (
+      await client(await toDeposit({}, request)).toketoke.createTransfer(
+        request,
+      )
+    ).instructions;
+  const plain = await create(DEPOSIT);
+  const byMemo = await create({ ...DEPOSIT, memo: "9876543210123456789" });
+  const byAddress = await create({ ...DEPOSIT, recipient: muxed.accountId() });
+  expect(byAddress).toEqual(byMemo);
+  expect(byMemo).toMatchObject({ memo: "9876543210123456789" });
+  expect(byMemo).not.toMatchObject({
+    address: (plain as { address: string }).address,
+  });
+  // A server that drops the memo would credit the exchange and not the customer.
+  await refused(
+    client(await toDeposit()).toketoke.createTransfer({
+      ...DEPOSIT,
+      memo: "1",
+    }),
+    "wrong_memo",
+  );
+});
+
+test("a refund call of the server has to be ours", async () => {
+  const next = await toDeposit();
+  const { instructions } = await client(next).toketoke.createTransfer(DEPOSIT);
+  const { refund } = instructions as Extract<
+    Instructions,
+    { type: "send_to_vault" }
+  >;
+  const call = refund.call as { to: string; data: string };
+  const answer = (theirs: unknown) =>
+    client(next, CONFIG, ethereum, FEES, theirs).toketoke.createTransfer(
+      DEPOSIT,
+    );
+  const same = await answer({ ...call, to: call.to.toLowerCase() });
+  // Theirs is not handed on, only that there is something to take back.
+  expect(same).not.toHaveProperty("refund");
+  expect(same.refundable).toBe(true);
+  for (const theirs of [
+    { ...call, to: WITHDRAWAL.recipient },
+    { ...call, data: `${call.data.slice(0, -2)}00` },
+    { ...call, value: "0x1" },
+  ])
+    await refused(answer(theirs), "wrong_call");
+});
 
 test("a deposit gets the address computed here", async () => {
   const next = await toDeposit();
@@ -302,6 +404,34 @@ test("a deposit that does not add up gets no address", async () => {
     create(right, { ...CONFIG, token: new Address(GATEWAY).toScVal() }),
     "wrong_route",
   );
+  // The server's own refund address, memo, or commit of them.
+  const theirs = await toDeposit(
+    {},
+    { ...DEPOSIT, refund_address: WITHDRAWAL.recipient.replace("7", "8") },
+  ).catch(() => null);
+  expect(theirs).toBeNull();
+  const attacker = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
+  const redirected = await toDeposit(
+    {},
+    { ...DEPOSIT, refund_address: attacker },
+  );
+  await refused(create(redirected), "wrong_refund");
+  const { derivation } = right.deposit_address;
+  const tampered = (change: Record<string, unknown>) =>
+    create({
+      ...right,
+      deposit_address: {
+        ...right.deposit_address,
+        derivation: { ...derivation, ...change },
+      },
+    });
+  await refused(
+    tampered({ refund: redirected.deposit_address.derivation.refund }),
+    "wrong_refund",
+  );
+  await refused(tampered({ memo: "5" }), "wrong_memo");
+  for (const name of ["inner", "commit"])
+    await refused(tampered({ [name]: "01".repeat(32) }), "wrong_address");
   const strict = { ...ethereum, rules: { minimum: "1000000" } };
   await refused(
     client(right, CONFIG, strict).toketoke.createTransfer(DEPOSIT),
@@ -317,6 +447,7 @@ test("a withdrawal is the call to gateway.withdraw and nothing else", async () =
     chain: ethereum.chain,
     recipient: WITHDRAWAL.recipient,
     salt: await transferSalt("tr_1"),
+    maxFee: 1_000n,
   });
   const next = { type: "invoke_stellar_contract", ...call };
   expect(call.arguments.map((a) => a.value)).toEqual(
@@ -325,6 +456,7 @@ test("a withdrawal is the call to gateway.withdraw and nothing else", async () =
       bytes(await transferSalt("tr_1")),
       nativeToScVal(100_000n, { type: "i128" }),
       bytes(word("70997970c51812dc3a010c7d01b50e0d17dc79c8")),
+      i128(1_000n),
     ].map((v) => v.toXDR("base64")),
   );
   const create = (answer: unknown) =>
@@ -341,6 +473,42 @@ test("a withdrawal is the call to gateway.withdraw and nothing else", async () =
     { arguments: other },
   ])
     await refused(create({ ...next, ...change }), "wrong_call");
+
+  // No more than the gateway charges or has announced, or than the integrator allows.
+  const asking = async (maxFee: bigint) => ({
+    type: "invoke_stellar_contract",
+    ...(await gatewayWithdrawal({
+      gateway: GATEWAY,
+      owner: USER,
+      units: 100_000n,
+      chain: ethereum.chain,
+      recipient: WITHDRAWAL.recipient,
+      salt: await transferSalt("tr_1"),
+      maxFee,
+    })),
+  });
+  await refused(create(await asking(1_001n)), "fee_too_high");
+  const rising = {
+    ...FEES,
+    next: smallest(1_000n, 3_000n),
+    from: u64(2n ** 40n),
+  };
+  const announced = await client(
+    await asking(3_000n),
+    CONFIG,
+    ethereum,
+    rising,
+  ).toketoke.createTransfer(WITHDRAWAL);
+  expect(announced.instructions).toMatchObject({ function: "withdraw" });
+  await refused(
+    client(
+      await asking(3_000n),
+      CONFIG,
+      ethereum,
+      rising,
+    ).toketoke.createTransfer(WITHDRAWAL, { maxFee: 2_999n }),
+    "fee_too_high",
+  );
 });
 
 test("what cannot be right is never sent", async () => {
@@ -350,6 +518,10 @@ test("what cannot be right is never sent", async () => {
     { ...DEPOSIT, source_chain: chains.solanaDevnet },
     { ...DEPOSIT, amount: parseAmount("1", 7) },
     { ...DEPOSIT, amount: { units: 1n, decimals: 18 } },
+    { ...DEPOSIT, refund_address: USER },
+    { ...DEPOSIT, memo: "007" },
+    { ...DEPOSIT, memo: String(2n ** 64n) },
+    { ...DEPOSIT, memo: "1", recipient: GATEWAY },
     { ...WITHDRAWAL, recipient: "0x70997970" },
   ])
     expect(await thrown(toketoke.createTransfer(request))).toBeInstanceOf(

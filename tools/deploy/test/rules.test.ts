@@ -16,7 +16,9 @@ describe("rules of a route", () => {
 
   const { rules, lastAddress } = NETWORKS[0];
   const bad: [string, Partial<RouteRules>][] = [
-    ["a fee that eats the smallest deposit", { fee_min: rules.minimum }],
+    ["a fee that eats the smallest deposit", { fee_ceiling: rules.minimum }],
+    ["a fee above the ceiling", { fee_min_in: rules.fee_ceiling + 1n }],
+    ["no fee for a withdrawal", { fee_min_out: 0n }],
     ["parts below the minimum", { maximum: 2n * rules.minimum - 1n }],
     ["a transfer the bucket never holds", { burst: rules.maximum - 1n }],
     ["more than a counter holds", { burst: 2n ** 63n }],

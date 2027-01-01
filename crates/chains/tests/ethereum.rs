@@ -8,16 +8,16 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bitcoin::secp256k1::SecretKey;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use toketoke_chains::{
     ethereum::Ethereum,
-    vault::{
-        Call, Courier, Error, Fate, Guardians, Prepared, Release, Route, Vault, guardian, sign,
-        word,
-    },
+    vault::{Call, Courier, Error, Fate, Groups, Prepared, Release, Route, Vault, word},
 };
+
+#[allow(dead_code)]
+mod common;
+
+use common::{DELAY, Holders, QUIET, Words, hand_on, refundable_by, refused, sweep};
 
 const ARTIFACT: &str = include_str!("../../../vaults/ethereum/artifact.json");
 /// The first key of anvil, which everybody knows. Our account.
@@ -110,45 +110,27 @@ async fn until<T>(mut ask: impl AsyncFnMut() -> Option<T>) -> T {
     }
 }
 
-/// The keys of the test vaults, as in `vectors/vault.json`.
-fn keys(group: &str, size: usize) -> Vec<SecretKey> {
-    let mut keys: Vec<_> = (1..=size)
-        .map(|n| {
-            let secret = Sha256::digest(format!("toketoke test {group} {n}"));
-            SecretKey::from_slice(&secret).unwrap()
-        })
-        .collect();
-    keys.sort_by_key(guardian);
-    keys
-}
-
-/// The constructor's one argument, a struct with two lists.
-fn settings(route: &Route, guardians: &Guardians) -> Vec<u8> {
+/// The constructor's one argument, a struct with the encoded groups.
+fn settings(route: &Route, groups: &Groups) -> Vec<u8> {
     let count = |n: usize| word(n.try_into().unwrap());
-    let list = |names: &[[u8; 20]]| {
-        let mut out = count(names.len()).to_vec();
-        for name in names {
-            out.extend([0; 12]);
-            out.extend(name);
-        }
-        out
-    };
-    let operators = list(&guardians.operators);
-    let first = 10 * 32;
+    let encoded = groups.encode().unwrap();
     let head = [
         count(32),
         route.stellar,
         route.gateway,
-        count(first),
-        count(guardians.operator_quorum),
-        count(first + operators.len()),
-        count(guardians.cosigner_quorum),
+        // Nine words, and then the groups.
+        count(9 * 32),
         word(10_000),
         word(10_000_000),
         word(20_000_000),
         word(100_000_000),
+        word(QUIET),
+        word(DELAY),
+        count(encoded.len()),
     ];
-    [head.concat(), operators, list(&guardians.cosigners)].concat()
+    let mut out = [head.concat(), encoded].concat();
+    out.resize(out.len().next_multiple_of(32), 0);
+    out
 }
 
 async fn applied(vault: &Ethereum, tx: &Prepared) {
@@ -168,13 +150,7 @@ fn gas(receipt: &Value) -> u64 {
 #[ignore = "needs anvil"]
 async fn coins_go_in_and_out() {
     let node = Node::start().await;
-    let (operators, cosigners) = (keys("operator", 7), keys("cosigner", 3));
-    let guardians = Guardians {
-        operators: operators.iter().map(guardian).collect(),
-        operator_quorum: 5,
-        cosigners: cosigners.iter().map(guardian).collect(),
-        cosigner_quorum: 2,
-    };
+    let [guardians, _] = Holders::both();
     let mut route = Route {
         stellar: [1; 32],
         gateway: [2; 32],
@@ -184,7 +160,10 @@ async fn coins_go_in_and_out() {
     };
     let artifact: Value = serde_json::from_str(ARTIFACT).unwrap();
     let code = artifact["bytecode"].as_str().unwrap();
-    let data = format!("{code}{}", hex::encode(settings(&route, &guardians)));
+    let data = format!(
+        "{code}{}",
+        hex::encode(settings(&route, &guardians.groups()))
+    );
     let made = node.send(json!({ "data": data })).await;
     let address = made["contractAddress"].as_str().unwrap().to_owned();
     route.vault[12..].copy_from_slice(&hex::decode(&address[2..]).unwrap());
@@ -193,7 +172,8 @@ async fn coins_go_in_and_out() {
     let key = hex::decode(KEY).unwrap().try_into().unwrap();
     let vault = Ethereum::new(&node.url, route.clone(), start, Some(key)).unwrap();
     assert_eq!(vault.network().await.unwrap(), route.network);
-    assert_eq!(vault.guardians().await.unwrap(), guardians);
+    let read = vault.guardians().await.unwrap();
+    assert_eq!((read.set, read.groups), (1, guardians.groups()));
     assert!(vault.funds().await.unwrap().0 > 0);
 
     let commit = route.commit(7, &toketoke_bitcoin::script::Party::Contract([3; 32]));
@@ -223,11 +203,8 @@ async fn coins_go_in_and_out() {
         node.pay(&deposit_address, units).await;
         let waiting = vault.waiting(&[commit, [9; 32]]).await.unwrap();
         assert_eq!(waiting, [u64::try_from(units).unwrap(), 0]);
-        let sweep = Call::Sweep {
-            commit,
-            known: number,
-        };
-        let tx = vault.prepare(&sweep).await.unwrap();
+        let call = sweep(&vault, &guardians, commit, number).await;
+        let tx = vault.prepare(&call).await.unwrap();
         assert_eq!(vault.send(&tx).await.unwrap(), Fate::Open);
         applied(&vault, &tx).await;
         let receipt = node.call("eth_getTransactionReceipt", json!([tx.tx])).await;
@@ -259,21 +236,12 @@ async fn coins_go_in_and_out() {
         recipient: vault.parse_address(recipient).unwrap(),
         units: 5_000_000,
     };
-    let digest = route.release(&release).digest();
-    let signatures: Vec<_> = operators
-        .iter()
-        .chain(&cosigners)
-        .rev()
-        .map(|k| sign(k, &digest))
-        .collect();
+    let signatures = guardians.sign(&route.release(&release, 1));
     let too_few = Call::Release {
         release: release.clone(),
         signatures: signatures[..4].to_vec(),
     };
-    assert!(matches!(
-        vault.prepare(&too_few).await,
-        Err(Error::Refused(_))
-    ));
+    refused(vault.prepare(&too_few).await, "signatures of a group");
     let call = Call::Release {
         release: release.clone(),
         signatures,
@@ -293,7 +261,7 @@ async fn coins_go_in_and_out() {
 
     // A fee limit that blocks have outgrown: the nonce is spent on nothing, and the transaction is dead.
     node.pay(&deposit_address, 20_000).await;
-    let sweep = Call::Sweep { commit, known: 2 };
+    let sweep = sweep(&vault, &guardians, commit, 2).await;
     let stuck = vault.prepare(&sweep).await.unwrap();
     node.call("anvil_setNextBlockBaseFeePerGas", json!(["0xba43b7400"]))
         .await;
@@ -305,6 +273,40 @@ async fn coins_go_in_and_out() {
     assert_eq!(fate, Fate::Dead);
     let again = vault.prepare(&sweep).await.unwrap();
     applied(&vault, &again).await;
+
+    // Coins that were never swept go back to the address that their commit names, and to no other.
+    let refund = vault.parse_address(USER).unwrap();
+    let (inner, commit) = refundable_by(&vault, &refund);
+    let at = vault.show_address(&vault.deposit_address(&commit));
+    node.pay(&at, 5_000).await;
+    let back = vault.refund(&inner, &refund);
+    let mut stolen = back.clone();
+    stolen["from"] = json!(vault.account());
+    let request =
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "eth_call", "params": [stolen, "latest"] });
+    let answer = node.http.post(&node.url).json(&request).send().await;
+    let answer: Value = answer.unwrap().json().await.unwrap();
+    assert!(
+        answer["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("revert")
+    );
+    let held = node.balance(&address).await;
+    node.send(back).await;
+    assert_eq!(vault.waiting(&[commit]).await.unwrap(), [0]);
+    assert_eq!(node.balance(&at).await, 0);
+    assert_eq!(node.balance(&address).await, held);
+
+    let settle = async |call| applied(&vault, &vault.prepare(&call).await.unwrap()).await;
+    let words = Words {
+        expired: "BadExpiry",
+        not_quiet: "NotQuiet",
+        too_early: "TooEarly",
+        again: "AlreadyPending",
+    };
+    let to = vault.parse_address(recipient).unwrap();
+    hand_on(&vault, settle, async || {}, to, 20_000, words).await;
 }
 
 #[tokio::test]

@@ -30,6 +30,10 @@ const rules: VaultRules = {
   operatorQuorum: 2,
   cosigners: [name(4)],
   cosignerQuorum: 1,
+  recovery: [name(5), name(6), name(7)],
+  recoveryQuorum: 2,
+  quiet: 15_724_800n,
+  delay: 1_209_600n,
   minimum: 10_000n,
   maximum: 10_000_000n,
   burst: 10_000_000n,
@@ -99,11 +103,14 @@ describe.skipIf(!Bun.which("anvil"))("on a node of our own", () => {
     test("takes its place", async () => {
       const account = privateKeyToAccount(`0x${KEY}`);
       const wallet = createWalletClient({ account, transport: http(rpc) });
+      const { baseFeePerGas } = await chain.getBlock();
       // Sepolia's nodes suggested 2 wei for the builder, and no builder came.
       await wallet.sendTransaction({
         chain: null,
         to: account.address,
         maxPriorityFeePerGas: 2n,
+        // Named here, or the node chooses one, sometimes too high for our first offer.
+        maxFeePerGas: ((baseFeePerGas ?? 0n) * 6n) / 5n,
       });
       const made = deploy(30_000n);
       await waits(100_000_000n);

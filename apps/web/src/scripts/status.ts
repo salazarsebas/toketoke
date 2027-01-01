@@ -48,6 +48,7 @@ import { canCancel, describe, reasonText, steps } from "../lib/states.ts";
 import { keep, load, pending, save } from "../lib/store.ts";
 import { disagreesText, pinned } from "../lib/token.ts";
 import { connectWallet } from "../lib/wallet.ts";
+import { saveWayButton, takeBack } from "../lib/way-back.ts";
 
 const id = new URLSearchParams(location.search).get("id") ?? "";
 // The card of the form becomes the transfer.
@@ -120,6 +121,17 @@ async function instructions(transfer: TransferDetail): Promise<void> {
         cosigners,
       };
       keptNothing = !save(id, { ...saved, recovery: mine });
+    } else if (checked?.type === "send_to_vault") {
+      const { refund, address } = checked;
+      save(id, {
+        ...saved,
+        way: {
+          address: saved.request.refund_address!,
+          inner: refund.inner,
+          deposit: address,
+          call: refund.call,
+        },
+      });
     }
   } catch (error) {
     const { problemText } = await import("../lib/problem.ts");
@@ -264,9 +276,10 @@ function payment(
   );
 }
 
-/** A vault: no key leads back, so this says so before anything is sent. */
+/** A vault: says what this address does, and how coins come back, before anything is sent. */
 function vaultPanel(recipient: string): Child {
   if (checked?.type !== "send_to_vault") return null;
+  const way = load(id)?.way;
   const { symbol, token, chainName: network } = asset;
   const value = inFull(checked.amount);
   return h(
@@ -295,7 +308,7 @@ function vaultPanel(recipient: string): Child {
         "p",
         {},
         h("strong", {}, "This address belongs to this transfer. "),
-        `What arrives there becomes ${token} for ${short(recipient)} and can go nowhere else.`,
+        `What arrives there becomes ${token} for ${short(recipient)}${checked.memo === null ? "" : `, memo ${checked.memo}`}.`,
       ),
       h(
         "p",
@@ -305,10 +318,22 @@ function vaultPanel(recipient: string): Child {
       h(
         "p",
         {},
-        h("strong", {}, "There is no automatic way back. "),
-        `Send only ${symbol}, and only on ${network}. These coins have no value.`,
+        h("strong", {}, `Send only ${symbol}, and only on ${network}. `),
+        "These coins have no value.",
       ),
     ),
+    way
+      ? h(
+          "div",
+          { class: "mt-s" },
+          h(
+            "p",
+            { class: "small" },
+            `Until the coins are moved into the vault, your refund address ${short(way.address)} can take them back. This browser keeps what that needs. Save the file too, in case it forgets.`,
+          ),
+          saveWayButton(asset.id, way),
+        )
+      : null,
   );
 }
 
@@ -679,8 +704,31 @@ function actions(transfer: TransferDetail): Child {
       );
     parts.push(wayBack(transfer));
   }
-  parts.push(cancelPanel(transfer));
+  parts.push(vaultWayBack(transfer), cancelPanel(transfer));
   return parts;
+}
+
+/** For as long as a deposit to a vault may still be at its address. */
+function vaultWayBack(transfer: TransferDetail): Child {
+  if (!asset.route || transfer.direction !== "deposit") return null;
+  const { status, refundable } = transfer;
+  if (status === "completed" || status === "refunded") return null;
+  const way = load(id)?.way;
+  // An address that was paid late or twice is still the refund address's to empty.
+  const open =
+    refundable || status === "expired" || status === "awaiting_funds";
+  if (!open) return null;
+  if (!way)
+    return h(
+      "p",
+      { class: "small soft mt-s" },
+      "The way back of this deposit is in the browser that created it, and in the file saved there.",
+    );
+  return takeBack(asset, way, {
+    expanded: ["on_hold", "action_required", "expired"].includes(status),
+    withSave: !(status === "awaiting_funds" && checked),
+    whileBusy,
+  });
 }
 
 function confirmations(tx: ChainTransaction | null): Child {
@@ -786,12 +834,15 @@ const names = () => ({
   network: asset.chainName,
 });
 
-/** Bitcoin has an address for the way back. A vault has none, only who sent a withdrawal. */
+/** Bitcoin and a deposit to a vault have an address for the way back; a withdrawal, who sent it. */
 function wayOrSender(
   transfer: TransferDetail,
   asked: string | undefined,
 ): [Child, Child][] {
-  if (!asset.route && transfer.refund_address)
+  if (
+    transfer.refund_address &&
+    (!asset.route || transfer.direction === "deposit")
+  )
     return [
       [
         transfer.direction === "deposit"
@@ -986,6 +1037,9 @@ function render(transfer: TransferDetail): void {
           ["Recipient", address(request?.recipient ?? transfer.recipient)],
           ["Fee", `${inFull(transfer.amounts.fee)} ${toUnit}`],
           ...wayOrSender(transfer, request?.refund_address),
+          ...(request?.memo
+            ? [["Memo", request.memo] satisfies [Child, Child]]
+            : []),
           [
             "Estimated finish",
             transfer.estimated_completion_at && !transfer.final

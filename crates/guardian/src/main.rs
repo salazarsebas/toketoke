@@ -1,11 +1,15 @@
 //! `toketoke-guardian --config guardian.json --identity operator-1.json [--identity ...]`
+//!
+//! `toketoke-guardian keys propose|accept|recover ...` changes the keys of a vault by hand, see [`hand`].
+
+mod hand;
 
 use std::{
     collections::BTreeSet,
     fmt::Display,
     path::{Path, PathBuf},
     sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
@@ -21,9 +25,12 @@ use toketoke_chains::{
 use toketoke_guardian::{
     Identity, Item, Journal, Live, LiveGate, Outcome, Pace, Policy, Refusal, Role,
     deposit::{self, Home},
-    payout,
-    relay::{self, Attestation, RouteAttestation, RouteSignature, Server, Signatures, Work},
-    route::{self, Limits, Overrides, Served, Wanted},
+    keys, payout,
+    relay::{
+        self, Attestation, LifeSignature, RouteAttestation, RouteSignature, RouteTerms, Server,
+        Signatures, SweepSignature, Work,
+    },
+    route::{self, Limits, Overrides, Served, Terms, Wanted},
     turns,
 };
 use tokio::{
@@ -33,6 +40,10 @@ use tokio::{
 
 /// Pause before a server that did not answer at the start is asked again.
 const AGAIN: Duration = Duration::from_secs(2);
+/// The longest pause before the keys of a vault are looked at again.
+const WATCH: Duration = Duration::from_secs(600);
+/// What the operator has to know about them is said again after this time.
+const REMIND: Duration = Duration::from_secs(3_600);
 const OTHER_FORM: &str = "refused: the server wrote it in another form";
 const TESTNET: &str = "Test SDF Network ; September 2015";
 const SIGNET_GENESIS: &str = "00000008819873e925422c1ff0f99f7cc9bbb232af63a077a480a3633bee1ef6";
@@ -82,6 +93,11 @@ struct RouteConfig {
     rpc: [String; 2],
     #[serde(default)]
     policy: Overrides,
+    /// Hash, in hex, of the groups of guardians that the operator has compared.
+    groups: Option<String>,
+    /// Hashes of groups that the recovery holders are expected to name.
+    #[serde(default)]
+    expected_recovery: Vec<String>,
 }
 
 /// One vault with both sources of its two chains.
@@ -105,6 +121,10 @@ impl Way {
             vault: word(&config.vault)?,
             coin: hex::decode(&config.coin).map_err(|_| "coin is not hex")?,
         };
+        let hash = |text: &String| relay::word(text).ok_or("a hash of groups is 32 bytes in hex");
+        let groups = config.groups.as_ref().map(hash).transpose()?;
+        let recovery = config.expected_recovery.iter().map(hash);
+        let recovery = recovery.collect::<Result<_, _>>()?;
         if config.rpc[0] == config.rpc[1] {
             return Err("the two sources of a chain have to be two".into());
         }
@@ -120,6 +140,8 @@ impl Way {
                 limits: Limits::new(config.kind, config.policy),
                 gateway: config.gateway,
                 route,
+                groups,
+                recovery,
             },
         })
     }
@@ -191,6 +213,53 @@ impl Guardian {
         }
     }
 
+    /// Looks at the keys of a vault again and again. It gives a sign of life when it is time for one, and repeats every
+    /// hour what the operator has to know. Guardians sign together only if all of them look within one `ORDER_PERIOD`.
+    async fn watch(self: Arc<Self>, way: Arc<Way>) {
+        let (mut said, mut at) = (String::new(), Instant::now());
+        loop {
+            let says = self.look_at_keys(&way).await;
+            if says != said || at.elapsed() >= REMIND {
+                (said, at) = (says, Instant::now());
+                for line in said.lines() {
+                    println!("keys of {}: {line}", way.served.gateway);
+                }
+            }
+            tokio::time::sleep((self.longest * 30).min(WATCH)).await;
+        }
+    }
+
+    /// One line for everything that there is to say.
+    async fn look_at_keys(&self, way: &Way) -> String {
+        let read = keys::read(&way.gates, way.vaults(), &way.served).await;
+        let (found, now) = match read.and_then(on_time) {
+            Ok(read) => read,
+            Err(refusal) => return refused(refusal),
+        };
+        let mut lines = match keys::warnings(&way.served, &found) {
+            Ok(lines) => lines,
+            Err(refusal) => return refused(refusal),
+        };
+        let mut signed = Vec::new();
+        for (identity, _) in self.keys.lock().await.iter() {
+            let s = keys::sign_life(identity, &way.served, &found, now).transpose();
+            signed.extend(s.map(|s| {
+                s.map(|s| LifeSignature {
+                    gateway: &way.served.gateway,
+                    guardian_set: s.set,
+                    expiry: s.expiry,
+                    guardian: hex::encode(s.guardian),
+                    signature: hex::encode(s.signature),
+                })
+            }));
+        }
+        if !signed.is_empty() {
+            let outcome = self.hand_in("route-lives", "signed", signed).await;
+            lines.push(format!("sign of life: {}", outcome.unwrap_or_else(|e| e)));
+        }
+        lines.join("\n")
+    }
+
     async fn bitcoin(&self, work: &Work, pace: &mut Pace) {
         let deposits = work.deposits.iter().filter(|_| self.has_operator);
         let deposits = deposits.map(|wanted| {
@@ -216,15 +285,23 @@ impl Guardian {
             let name = format!("{} withdrawal {}", wanted.asset, wanted.id);
             Item::new(&name, wanted, || self.release(way, wanted))
         });
-        pace.round(turns(credits, releases).collect()).await;
+        let sweeps = work.sweeps.iter().filter(|w| w.gateway == *gateway);
+        let sweeps = sweeps.map(|wanted| {
+            let name = format!("{} sweep {}", wanted.asset, wanted.commit);
+            Item::new(&name, wanted, || self.sweep(way, wanted))
+        });
+        pace.round(turns(turns(sweeps, credits), releases).collect())
+            .await;
     }
 
     /// Names the vaults that the server has and the settings do not.
     async fn strangers(&self, work: &Work, pace: &mut Pace) {
         let credits = work.credits.iter().map(|w| &w.gateway);
         let releases = work.releases.iter().map(|w| &w.gateway);
+        let sweeps = work.sweeps.iter().map(|w| &w.gateway);
         let unknown = |gateway: &&String| self.ways.iter().all(|w| w.served.gateway != **gateway);
-        let named = credits.chain(releases).filter(unknown).map(|gateway| {
+        let named = credits.chain(releases).chain(sweeps).filter(unknown);
+        let named = named.map(|gateway| {
             let refusal = || async { Err("refused: it is not in the settings".into()) };
             Item::new(&format!("gateway {gateway}"), gateway, refusal)
         });
@@ -294,12 +371,31 @@ impl Guardian {
         self.hand_in("signatures", "signed", signed).await
     }
 
+    async fn sweep(&self, way: &Way, wanted: &relay::Sweep) -> Outcome {
+        let commit = relay::word(&wanted.commit).ok_or(OTHER_FORM)?;
+        let terms = terms(&wanted.terms)?;
+        let facts = route::sweep(&way.gates, way.vaults(), &way.served, commit, terms).await;
+        let (facts, now) = facts.and_then(on_time).map_err(refused)?;
+        let mut signed = Vec::new();
+        for (identity, _) in self.keys.lock().await.iter() {
+            let s = route::sign_sweep(identity, &way.served, &facts, now);
+            signed.push(s.map(|s| SweepSignature {
+                asset: &wanted.asset,
+                commit: &wanted.commit,
+                guardian_set: s.set,
+                expiry: s.expiry,
+                guardian: hex::encode(s.guardian),
+                signature: hex::encode(s.signature),
+            }));
+        }
+        self.hand_in("route-sweeps", "signed", signed).await
+    }
+
     async fn credit(&self, way: &Way, wanted: &relay::Credit) -> Outcome {
         let asked = Wanted {
             id: relay::word(&wanted.id).ok_or(OTHER_FORM)?,
             tx: &wanted.tx,
-            to: &wanted.to,
-            salt: wanted.salt,
+            terms: terms(&wanted.terms)?,
         };
         let facts = route::credit(&way.gates, way.vaults(), &way.served, &self.policy, asked).await;
         let (facts, now) = facts.and_then(on_time).map_err(refused)?;
@@ -325,11 +421,12 @@ impl Guardian {
         let mut signed = Vec::new();
         for (identity, journal) in self.keys.lock().await.iter_mut() {
             let s = route::sign(identity, journal, &way.served, &release, now);
-            signed.push(s.map(|(guardian, signature)| RouteSignature {
+            signed.push(s.map(|s| RouteSignature {
                 asset: &wanted.asset,
                 id: &wanted.id,
-                guardian: hex::encode(guardian),
-                signature: hex::encode(signature),
+                guardian_set: s.set,
+                guardian: hex::encode(s.guardian),
+                signature: hex::encode(s.signature),
             }));
         }
         self.hand_in("route-signatures", "signed", signed).await
@@ -359,6 +456,10 @@ impl Guardian {
     }
 }
 
+fn terms(wanted: &RouteTerms) -> Result<Terms<'_>, String> {
+    wanted.parse().ok_or_else(|| OTHER_FORM.into())
+}
+
 fn refused(refusal: Refusal) -> String {
     format!("refused: {refusal}")
 }
@@ -382,6 +483,15 @@ async fn answer<T, E: Display>(ask: impl AsyncFn() -> Result<T, E>) -> T {
     }
 }
 
+fn read_config(path: &str) -> Result<Config, String> {
+    let text = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let config: Config = serde_json::from_slice(&text).map_err(|e| format!("{path}: {e}"))?;
+    if config.stellar_rpc[0] == config.stellar_rpc[1] || config.bitcoin[0] == config.bitcoin[1] {
+        return Err("the two sources of a chain have to be two".into());
+    }
+    Ok(config)
+}
+
 async fn start() -> Result<Guardian, String> {
     let usage = "usage: toketoke-guardian --config <file> --identity <file> [--identity <file>]...";
     let mut args = std::env::args().skip(1);
@@ -395,11 +505,7 @@ async fn start() -> Result<Guardian, String> {
         }
     }
     let path = config.filter(|_| !identities.is_empty()).ok_or(usage)?;
-    let text = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
-    let config: Config = serde_json::from_slice(&text).map_err(|e| format!("{path}: {e}"))?;
-    if config.stellar_rpc[0] == config.stellar_rpc[1] || config.bitcoin[0] == config.bitcoin[1] {
-        return Err("the two sources of a chain have to be two".into());
-    }
+    let config = read_config(&path)?;
 
     let vaults = config
         .vaults
@@ -480,6 +586,18 @@ async fn start() -> Result<Guardian, String> {
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("keys") {
+        return match hand::run(std::env::args().skip(2)).await {
+            Ok(said) => {
+                println!("{said}");
+                std::process::ExitCode::SUCCESS
+            }
+            Err(why) => {
+                eprintln!("{why}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
     let guardian = match start().await {
         Ok(started) => Arc::new(started),
         Err(why) => {
@@ -491,6 +609,9 @@ async fn main() -> std::process::ExitCode {
     println!("guarding {} with {keys} keys", guardian.home.bridge);
     let (tell, told) = watch::channel(Arc::default());
     let mut loops = JoinSet::new();
+    for way in guardian.ways.iter().cloned() {
+        loops.spawn(Arc::clone(&guardian).watch(way));
+    }
     for way in guardian.ways.iter().cloned().map(Some).chain([None]) {
         loops.spawn(Arc::clone(&guardian).follow(way, told.clone()));
     }

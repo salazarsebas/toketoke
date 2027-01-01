@@ -51,6 +51,23 @@ for (const scheme of ["light", "dark"] as const) {
     });
     await page.reload();
     await shot("transfer-confirming");
+    await page.goto(`${base}/transfer/?asset=eth`);
+    await page.getByLabel("You send").fill("0.05");
+    await page.getByLabel("Recipient on Stellar").fill(USER);
+    await page
+      .getByLabel(/^Your (Ethereum|Solana|Starknet) address/)
+      .fill("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed");
+    await page.getByRole("button", { name: /asks for a memo/ }).click();
+    await page.getByLabel("Memo").fill("1234567");
+    await shot("deposit-eth");
+    await page.getByRole("button", { name: "Get a deposit address" }).click();
+    await page.locator("#address").waitFor();
+    await page.locator("details.take-back summary").click();
+    await shot("transfer-eth");
+    await post("faults", { fee_rise: true, keys_pending: "recovery" });
+    await page.goto(`${base}/`);
+    await shot("home-pending");
+    await post("faults", { fee_rise: false, keys_pending: "" });
     for (const [name, path] of [
       ["withdraw", "/withdraw/"],
       ["home", "/"],

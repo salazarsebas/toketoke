@@ -20,7 +20,7 @@ import type {
   TransferPage as WirePage,
   TransferRequest,
 } from "./types.ts";
-import type { PinnedRoute } from "./vaults.ts";
+import type { PinnedRoute, RefundCall } from "./vaults.ts";
 import {
   type ContractCall,
   transferSalt,
@@ -67,8 +67,13 @@ export type PendingAction =
   | Extract<NextAction, { type: "add_trustline" | "claim_refund" }>
   | { type: "send_to_address" | "invoke_stellar_contract" };
 
-type Safe<T extends WireTransfer> = Omit<T, "next_action"> & {
+type Safe<T extends WireTransfer> = Omit<T, "next_action" | "refund"> & {
   next_action: PendingAction | null;
+  /**
+   * Deposit of a route: the server says that nothing was swept yet, so the refund address
+   * can take the coins back with `refundCall`.
+   */
+  refundable: boolean;
 };
 export type Transfer = Safe<WireTransfer>;
 export type TransferDetail = Safe<WireDetail>;
@@ -97,9 +102,16 @@ export type Instructions =
       address: string;
       /** Hex. What the address stands for. */
       commit: string;
+      /** In decimals, when the recipient is a customer of a shared account. */
+      memo: string | null;
       amount: Amount;
       /** The smallest deposit the vault takes. */
       minimum: Amount;
+      /**
+       * The way back for as long as nothing was swept: `call` is for the wallet at
+       * `address`, and needs no server. Keep it with the deposit address.
+       */
+      refund: { address: string; inner: string; call: RefundCall };
     }
   | ({ type: "invoke_stellar_contract" } & ContractCall);
 
@@ -146,7 +158,10 @@ function safe<T extends WireTransfer>(transfer: T): Safe<T> {
     !action ||
     action.type === "add_trustline" ||
     action.type === "claim_refund";
-  return { ...transfer, next_action: keep ? action : { type: action.type } };
+  // A call that nobody checked must not reach a wallet.
+  const { refund, ...rest } = transfer;
+  const next_action = keep ? action : { type: action.type };
+  return { ...rest, next_action, refundable: !!refund } as Safe<T>;
 }
 
 export class Toketoke {
@@ -205,6 +220,11 @@ export class Toketoke {
       idempotencyKey?: string;
       /** The id this key returned before. Another one is refused. */
       expectedId?: string;
+      /**
+       * Withdrawal of a route: the most the gateway may keep, in token units. Without it
+       * the fee and an announced rise are read from the gateway through `rpc`.
+       */
+      maxFee?: bigint;
     } = {},
   ): Promise<CreatedTransfer> {
     const check =
@@ -329,7 +349,10 @@ export class Toketoke {
   }
 
   /** The same for an asset of a network with accounts, which is loaded only now. */
-  async #account(request: TransferRequest, options: CallOptions) {
+  async #account(
+    request: TransferRequest,
+    options: CallOptions & { maxFee?: bigint },
+  ) {
     const { routes = [], rpc, passphrase } = this.#options;
     const { checkTransfer } = await import("./vaults/transfer.ts");
     return checkTransfer(request, {
@@ -338,6 +361,7 @@ export class Toketoke {
       ...(passphrase && { passphrase }),
       fetch: this.#fetch,
       ...(options.signal && { signal: options.signal }),
+      ...(options.maxFee !== undefined && { maxFee: options.maxFee }),
     });
   }
 

@@ -1,6 +1,6 @@
 [package]
 name = "toketoke-attestation"
-version = "0.1.0"
+version = "0.2.0"
 description = "The typed messages that the guardians of a bridge sign, hashed as EIP-712 so that any chain can check them"
 keywords = ["bridge", "cross-chain", "eip712", "stellar", "attestation"]
 categories = ["cryptography::cryptocurrencies", "encoding"]

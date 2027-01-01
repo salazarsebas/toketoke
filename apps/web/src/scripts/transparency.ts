@@ -10,7 +10,7 @@ import { LAB, NETWORK } from "../lib/network.ts";
 import { coins, type Net, NETWORKS } from "../lib/networks.ts";
 import { reserveView, verdict } from "../lib/reserve.ts";
 import { disagreesText } from "../lib/token.ts";
-import { explorer, table } from "../lib/views.ts";
+import { explorer, pendingKeys, table } from "../lib/views.ts";
 
 const { bridge, rpc, contracts, vault, recoveryKeys } = settings();
 const contract = contracts.token;
@@ -158,6 +158,22 @@ live(
     return { ...status, onChain };
   },
   (reading) => {
+    for (const n of NETWORKS) {
+      const slot = document.querySelector(`[data-keys="${n.id}"]`);
+      if (!slot) continue;
+      const vault = reading.value?.vaults?.find((v) => v.asset === n.id);
+      fill(
+        slot,
+        pendingKeys(reading.value?.vaults, n),
+        vault && vault.set > 1
+          ? h(
+              "p",
+              { class: "small mt-s" },
+              `These are the first keys of this vault. It has changed them ${vault.set === 2 ? "once" : `${vault.set - 1} times`} since, so the ones that decide now are others.`,
+            )
+          : null,
+      );
+    }
     fill(
       byId("keys"),
       unavailable(reading, "The keys are"),

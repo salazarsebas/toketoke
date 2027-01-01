@@ -36,10 +36,31 @@ pub struct Identity {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
-    role: Role,
-    bitcoin_key: String,
+    role: Option<Role>,
+    bitcoin_key: Option<String>,
     attestation_key: Option<String>,
     message_key: Option<String>,
+}
+
+impl File {
+    fn read(path: &Path) -> Result<Self, String> {
+        let bytes = read_private(path)?;
+        // The parse error would quote the file, which holds keys.
+        serde_json::from_slice(&bytes)
+            .map_err(|_| format!("{}: not an identity file", path.display()))
+    }
+}
+
+/// Reads a file with a key in it, unless others on the machine can read it too.
+pub fn read_private(path: &Path) -> Result<Vec<u8>, String> {
+    let with_path = |e: std::io::Error| format!("{}: {e}", path.display());
+    if fs::metadata(path).map_err(with_path)?.permissions().mode() & 0o077 != 0 {
+        return Err(format!(
+            "{}: others can read it, run chmod 600",
+            path.display()
+        ));
+    }
+    fs::read(path).map_err(with_path)
 }
 
 fn key(hex_text: &str) -> Result<[u8; 32], String> {
@@ -75,22 +96,26 @@ impl Identity {
 
     /// Refuses a file that others on the machine can read.
     pub fn load(path: &Path) -> Result<Self, String> {
-        let with_path = |e: std::io::Error| format!("{}: {e}", path.display());
-        if fs::metadata(path).map_err(with_path)?.permissions().mode() & 0o077 != 0 {
+        let file = File::read(path)?;
+        let (Some(role), Some(bitcoin)) = (file.role, file.bitcoin_key) else {
             return Err(format!(
-                "{}: others can read it, run chmod 600",
+                "{}: a guardian needs a role and a bitcoin_key",
                 path.display()
             ));
-        }
-        // The parse error would quote the file, which holds keys.
-        let file: File = serde_json::from_slice(&fs::read(path).map_err(with_path)?)
-            .map_err(|_| format!("{}: not an identity file", path.display()))?;
+        };
         let attestation = file.attestation_key.as_deref().map(key).transpose()?;
-        let identity = Identity::new(file.role, key(&file.bitcoin_key)?, attestation)?;
+        let identity = Identity::new(role, key(&bitcoin)?, attestation)?;
         match file.message_key {
             Some(message) => identity.with_message_key(key(&message)?),
             None => Ok(identity),
         }
+    }
+
+    /// Only the key for vaults of other networks. A recovery holder's file has no other.
+    pub fn load_message_key(path: &Path) -> Result<SecretKey, String> {
+        let text = File::read(path)?.message_key;
+        let text = text.ok_or_else(|| format!("{}: it has no message_key", path.display()))?;
+        SecretKey::from_slice(&key(&text)?).map_err(|e| e.to_string())
     }
 
     /// The public key in the vault script.

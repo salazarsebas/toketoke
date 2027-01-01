@@ -15,6 +15,7 @@ import {
   chainLabel,
   coin,
   explorer,
+  pendingKeys,
   table,
   way,
 } from "../lib/views.ts";
@@ -82,6 +83,7 @@ function network(
   n: Net,
   directions: Direction[],
   guardians: NetworkStatus["guardians"],
+  vaults: NetworkStatus["vaults"],
 ): Child {
   const one = (name: "deposit" | "withdrawal") => {
     const d = directions.find(
@@ -125,6 +127,7 @@ function network(
     { class: "card", "data-asset": n.id },
     h("h3", {}, coin(n)),
     rows([...one("deposit"), ...one("withdrawal")]),
+    pendingKeys(vaults, n),
   );
 }
 
@@ -172,7 +175,9 @@ live(
       h(
         "div",
         { class: "cards mt-s" },
-        NETWORKS.map((n) => network(n, directions, value.guardians)),
+        NETWORKS.map((n) =>
+          network(n, directions, value.guardians, value.vaults),
+        ),
       ),
       h(
         "details",

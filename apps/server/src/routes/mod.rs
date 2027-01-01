@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use toketoke_attestation::Word;
 use toketoke_bitcoin::script::Party;
-use toketoke_chains::vault::{self, Courier, Guardian, Guardians, Kind};
+use toketoke_chains::vault::{self, Courier, Group, Groups, Guardian, Kind};
 use tokio::sync::OnceCell;
 
 use crate::model::STELLAR_DECIMALS;
@@ -58,8 +58,13 @@ pub struct Names {
     pub operator_quorum: usize,
     pub cosigners: Vec<String>,
     pub cosigner_quorum: usize,
+    /// Who may name new guardians when these are gone.
+    pub recovery: Vec<String>,
+    pub recovery_quorum: usize,
 }
 
+/// What the vault and the gateway were made with. The smallest fees and the vault's times can be read from them, and
+/// what is read counts.
 #[derive(Debug, Clone, Copy, Deserialize)]
 pub struct Rules {
     #[serde(deserialize_with = "number")]
@@ -69,11 +74,23 @@ pub struct Rules {
     #[serde(deserialize_with = "number")]
     pub burst: u64,
     #[serde(deserialize_with = "number")]
-    pub fee_min: u64,
+    pub per_day: u64,
+    #[serde(deserialize_with = "number")]
+    pub fee_min_in: u64,
+    #[serde(deserialize_with = "number")]
+    pub fee_min_out: u64,
+    #[serde(deserialize_with = "number")]
+    pub fee_ceiling: u64,
+    #[serde(deserialize_with = "number")]
+    pub fee_delay: u64,
     #[serde(deserialize_with = "number")]
     pub fee_ppm: u64,
     #[serde(deserialize_with = "number")]
     pub withdrawal_minimum: u64,
+    #[serde(deserialize_with = "number")]
+    pub quiet: u64,
+    #[serde(deserialize_with = "number")]
+    pub delay: u64,
 }
 
 fn number<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
@@ -83,20 +100,114 @@ fn number<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
 }
 
 impl Rules {
-    /// What the gateway keeps of `units`, in either direction.
-    pub fn fee(&self, units: u64) -> u64 {
+    /// What the gateway keeps of `units`. `least` is the smallest fee of the direction, as the gateway has it.
+    pub fn fee(&self, units: u64, least: u64) -> u64 {
         let rate = u128::from(units) * u128::from(self.fee_ppm) / 1_000_000;
-        self.fee_min.max(u64::try_from(rate).unwrap_or(u64::MAX))
+        least.max(u64::try_from(rate).unwrap_or(u64::MAX))
     }
 
     /// The smallest request whose payout after the fee still reaches the smallest payout.
-    pub fn smallest_withdrawal(&self) -> u64 {
+    pub fn smallest_withdrawal(&self, least: u64) -> u64 {
         let floor = self.withdrawal_minimum;
-        let mut request = floor.saturating_add(self.fee(floor));
-        while request - self.fee(request).min(request) < floor && request < u64::MAX {
+        let mut request = floor.saturating_add(self.fee(floor, least));
+        while request - self.fee(request, least).min(request) < floor && request < u64::MAX {
             request += 1;
         }
         request
+    }
+}
+
+/// The smallest fee for what arrives on Stellar and for what leaves it, in units.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Least {
+    pub min_in: u64,
+    pub min_out: u64,
+}
+
+impl Least {
+    pub fn of(self, deposit: bool) -> u64 {
+        match deposit {
+            true => self.min_in,
+            false => self.min_out,
+        }
+    }
+}
+
+/// `next` is charged from `from` on, and is the same as `current` when nothing is announced.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub struct FeePlan {
+    pub current: Least,
+    pub next: Least,
+    pub from: u64,
+}
+
+impl FeePlan {
+    /// What is charged at `time`.
+    pub fn at(&self, time: u64, deposit: bool) -> u64 {
+        if time >= self.from {
+            self.next.of(deposit)
+        } else {
+            self.current.of(deposit)
+        }
+    }
+
+    /// The most that is charged between `now` and `until`, which is what somebody is told before they send.
+    pub fn most(&self, now: u64, until: u64, deposit: bool) -> u64 {
+        self.at(now, deposit).max(self.at(until, deposit))
+    }
+
+    /// An announced change that has not happened yet.
+    pub fn announced(&self, now: u64, deposit: bool) -> Option<(u64, u64)> {
+        (now < self.from && self.next.of(deposit) != self.current.of(deposit))
+            .then(|| (self.next.of(deposit), self.from))
+    }
+}
+
+/// What the vault says about its keys.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Keys {
+    pub set: u32,
+    /// The current groups as the vault encodes them, hex.
+    pub groups: String,
+    pub pending: Option<Pending>,
+    pub active: u64,
+    pub quiet: u64,
+    pub delay: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Pending {
+    pub groups: String,
+    pub since: u64,
+    pub recovery: bool,
+}
+
+impl Keys {
+    pub fn new(keys: &vault::Keys) -> Self {
+        let encode = |g: &Groups| hex::encode(g.encode().unwrap_or_default());
+        Self {
+            set: keys.guardians.set,
+            groups: encode(&keys.guardians.groups),
+            pending: keys.pending.as_ref().map(|p| Pending {
+                groups: encode(&p.groups),
+                since: p.since,
+                recovery: p.recovery,
+            }),
+            active: keys.active,
+            quiet: keys.quiet,
+            delay: keys.delay,
+        }
+    }
+
+    pub fn groups(&self) -> Option<Groups> {
+        Groups::decode(&hex::decode(&self.groups).ok()?)
+    }
+
+    /// A pending change that changes something. Naming the current groups again is only a sign of life.
+    pub fn change(&self) -> Option<&Pending> {
+        self.pending
+            .as_ref()
+            .filter(|p| p.recovery || p.groups != self.groups)
     }
 }
 
@@ -124,6 +235,11 @@ pub struct Snapshot {
     pub funds_needed: u64,
     pub operators: Current,
     pub cosigners: Current,
+    /// None until the vault was read.
+    #[serde(default)]
+    pub keys: Option<Keys>,
+    #[serde(default)]
+    pub fees: Option<FeePlan>,
 }
 
 /// The set a registry uses now.
@@ -136,7 +252,8 @@ pub struct Current {
 pub struct Route {
     pub deployment: Deployment,
     pub courier: Box<dyn Courier>,
-    pub guardians: Guardians,
+    /// The groups that the deployment names for a new vault.
+    named: [Group; 3],
     checked: OnceCell<()>,
 }
 
@@ -185,16 +302,21 @@ impl Route {
             deployment.asset
         );
         let g = &deployment.guardians;
-        let guardians = Guardians {
-            operators: names(&g.operators)?,
-            operator_quorum: g.operator_quorum,
-            cosigners: names(&g.cosigners)?,
-            cosigner_quorum: g.cosigner_quorum,
+        let group = |list: &[String], quorum: usize| -> anyhow::Result<Group> {
+            Ok(Group {
+                names: names(list)?,
+                quorum: u8::try_from(quorum).context("a quorum is too large")?,
+            })
         };
+        let named = [
+            group(&g.operators, g.operator_quorum)?,
+            group(&g.cosigners, g.cosigner_quorum)?,
+            group(&g.recovery, g.recovery_quorum)?,
+        ];
         Ok(Self {
             deployment,
             courier,
-            guardians,
+            named,
             checked: OnceCell::new(),
         })
     }
@@ -224,8 +346,8 @@ impl Route {
         Some(format!("{base}/tx/{tx}{mark}{query}"))
     }
 
-    /// Before anything is done for a route: the server serves the right network, and the vault was made with the
-    /// guardians the deployment file names. Asked until it was true once.
+    /// Before anything is done for a route: the server serves the right network, and a vault whose guardians never
+    /// changed has those the deployment file names. Later ones are what the vault says. Asked until it was true once.
     pub async fn checked(&self) -> anyhow::Result<()> {
         self.checked
             .get_or_try_init(|| async {
@@ -236,8 +358,11 @@ impl Route {
                     self.asset()
                 );
                 let guardians = self.courier.guardians().await?;
+                let groups = &guardians.groups;
                 anyhow::ensure!(
-                    guardians == self.guardians,
+                    guardians.set != 1
+                        || [&groups.operators, &groups.cosigners, &groups.recovery]
+                            == [&self.named[0], &self.named[1], &self.named[2]],
                     "{}: the vault has other guardians than the deployment names",
                     self.asset()
                 );

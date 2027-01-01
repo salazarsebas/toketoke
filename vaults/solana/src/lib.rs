@@ -14,21 +14,22 @@ pinocchio::entrypoint!(process, 8);
 
 mod digest;
 mod settings;
+mod state;
 
-use settings::{GROUPS_MAX, Group, Settings};
+use digest::Action;
+use settings::{Group, Groups, Settings};
+use state::{GROUPS, PENDING, Pending, SETTINGS, SIZE, State, VAULT};
 
 type Word = [u8; 32];
 
 /// One unit of the token on Stellar.
 const LAMPORTS_PER_UNIT: u64 = 100;
 const SECONDS_PER_DAY: u128 = 86_400;
+/// The longest that signatures wait, except those of a release.
+const EXPIRY_MAX: u64 = 7 * 86_400;
 
-/// First byte of an account of the program. A paid mark has no bytes at all.
-const VAULT: u8 = 1;
+/// First byte of a record, where a vault has `VAULT`. A paid mark has no bytes at all.
 const RECORD: u8 = 2;
-
-/// A vault is this header and then its settings as they came.
-const HEADER: usize = 17;
 const RECORD_SIZE: usize = 73;
 
 /// What the program says no with. The client names them.
@@ -43,6 +44,10 @@ enum Refusal {
     TooFast = 7,
     NotHeld = 8,
     Gap = 9,
+    Expired = 10,
+    NothingPending = 11,
+    TooEarly = 12,
+    AlreadyPending = 13,
 }
 
 impl From<Refusal> for ProgramError {
@@ -64,57 +69,78 @@ pub fn process(program: &Address, accounts: &mut [AccountView], data: &[u8]) -> 
         0 => create(program, accounts, data),
         1 => sweep(program, accounts, data),
         2 => release(program, accounts, data),
+        3 => refund(program, accounts, data),
+        4 => propose(program, accounts, data),
+        5 => accept(program, accounts, data),
+        6 => recover(program, accounts, data),
         _ => Err(ProgramError::InvalidInstructionData),
     }
 }
 
-/// Accounts: payer, vault, system program.
+/// The next bytes of the arguments.
+fn next<const N: usize>(data: &mut &[u8]) -> Result<[u8; N], ProgramError> {
+    let (first, rest) = data
+        .split_first_chunk::<N>()
+        .ok_or(ProgramError::InvalidInstructionData)?;
+    *data = rest;
+    Ok(*first)
+}
+
+/// Accounts: payer, vault, system program. Arguments: the settings and the first groups.
 fn create(program: &Address, accounts: &mut [AccountView], data: &[u8]) -> ProgramResult {
     let [payer, vault, system, ..] = accounts else {
         return Err(ProgramError::NotEnoughAccountKeys);
     };
     check_caller(payer, system)?;
-    let settings = Settings::parse(data).ok_or(Refusal::BadSettings)?;
+    let (settings, rest) = Settings::parse(data).ok_or(Refusal::BadSettings)?;
+    let (groups, rest) = Groups::parse(rest).ok_or(Refusal::BadSettings)?;
+    demand(rest.is_empty(), Refusal::BadSettings)?;
     // What a sweep leaves at an address is at least this, and a system account needs its rent.
     demand(
         settings.minimum * LAMPORTS_PER_UNIT >= rent(0)?,
         Refusal::BadSettings,
     )?;
 
+    // Of the first groups too, so that nobody can take the place of a vault with other keys. The address stays when the
+    // groups change.
     let hash = digest::sha256(data);
     let (address, bump) = find(&[b"vault", &hash], program);
     demand(vault.address() == &address, Refusal::BadAccount)?;
     let bump = [bump];
     let seeds = [Seed::from(b"vault"), Seed::from(&hash), Seed::from(&bump)];
-    let space = HEADER + data.len();
-    claim(program, payer, vault, space, &Signer::from(&seeds))?;
+    claim(program, payer, vault, SIZE, &Signer::from(&seeds))?;
 
     let mut bytes = vault.try_borrow_mut()?;
-    bytes[0] = VAULT;
-    bytes[1..9].copy_from_slice(&settings.burst.to_le_bytes());
-    bytes[9..17].copy_from_slice(&now()?.to_le_bytes());
-    bytes[HEADER..].copy_from_slice(data);
+    let now = now()?;
+    State {
+        available: settings.burst,
+        refilled: now,
+        active: now,
+        set: 1,
+        pending: Pending::None,
+        since: 0,
+    }
+    .write(&mut bytes);
+    let fixed = data.len() - groups.bytes.len();
+    bytes[SETTINGS..GROUPS].copy_from_slice(&data[..fixed]);
+    state::put(&mut bytes, GROUPS, groups.bytes);
     Ok(())
 }
 
 /// Accounts: payer, vault, deposit address, record, system program and, after the first deposit of a commit, the record
-/// before this one. Arguments: commit, number.
+/// before this one. Arguments: commit, number, expiry, the two bitmaps and the signatures.
+///
+/// Both groups sign, so that coins only enter when the guardians are there to credit them. Until then they are at an
+/// address that `refund` empties.
 fn sweep(program: &Address, accounts: &mut [AccountView], data: &[u8]) -> ProgramResult {
     let [payer, vault, deposit, record, system, before @ ..] = accounts else {
         return Err(ProgramError::NotEnoughAccountKeys);
     };
     check_caller(payer, system)?;
-    let (commit, number) = data
-        .split_first_chunk::<32>()
-        .ok_or(ProgramError::InvalidInstructionData)?;
-    let number: [u8; 4] = number
-        .try_into()
-        .map_err(|_| ProgramError::InvalidInstructionData)?;
-    let (minimum, maximum) = {
-        let bytes = open(program, vault)?;
-        let settings = Settings::parse(&bytes[HEADER..]).ok_or(Refusal::BadAccount)?;
-        (settings.minimum, settings.maximum)
-    };
+    let mut data = data;
+    let commit = &next::<32>(&mut data)?;
+    let number: [u8; 4] = next(&mut data)?;
+    let expiry = u64::from_le_bytes(next(&mut data)?);
     let id = vault.address().to_bytes();
 
     let (address, deposit_bump) = find(&[b"deposit", &id, commit], program);
@@ -137,8 +163,18 @@ fn sweep(program: &Address, accounts: &mut [AccountView], data: &[u8]) -> Progra
         )?;
     }
 
-    let (units, lamports) = take(deposit.lamports(), minimum, maximum);
-    demand(units >= minimum, Refusal::TooLittle)?;
+    let (units, lamports) = {
+        let mut bytes = open(program, vault)?;
+        let (settings, groups, mut state) = read(&bytes)?;
+        let (units, lamports) = take(deposit.lamports(), settings.minimum, settings.maximum);
+        demand(units >= settings.minimum, Refusal::TooLittle)?;
+        let now = check_expiry(expiry)?;
+        let digest = digest::own(&settings, &id, Action::Sweep, state.set, commit, expiry);
+        check_guardians(&digest, &groups, data)?;
+        state.alive(now);
+        state.write(&mut bytes);
+        (units, lamports)
+    };
 
     let bump = [deposit_bump];
     let seeds = [
@@ -192,13 +228,10 @@ fn release(program: &Address, accounts: &mut [AccountView], data: &[u8]) -> Prog
         return Err(ProgramError::NotEnoughAccountKeys);
     };
     check_caller(payer, system)?;
-    let short = ProgramError::InvalidInstructionData;
-    let (id, data) = data.split_first_chunk::<32>().ok_or(short.clone())?;
-    let (to, data) = data.split_first_chunk::<32>().ok_or(short.clone())?;
-    let (units, data) = data.split_first_chunk::<8>().ok_or(short.clone())?;
-    let (operators, data) = data.split_first_chunk::<2>().ok_or(short.clone())?;
-    let (cosigners, signatures) = data.split_first_chunk::<2>().ok_or(short.clone())?;
-    let units = u64::from_le_bytes(*units);
+    let mut data = data;
+    let id = &next::<32>(&mut data)?;
+    let to = &next::<32>(&mut data)?;
+    let units = u64::from_le_bytes(next(&mut data)?);
     let address = vault.address().to_bytes();
 
     demand(recipient.address().as_array() == to, Refusal::BadAccount)?;
@@ -212,25 +245,15 @@ fn release(program: &Address, accounts: &mut [AccountView], data: &[u8]) -> Prog
     demand(mark.address() == &expected, Refusal::BadAccount)?;
     demand(is_free(mark), Refusal::Used)?;
 
-    let available = {
-        let bytes = open(program, vault)?;
-        let settings = Settings::parse(&bytes[HEADER..]).ok_or(Refusal::BadAccount)?;
-        let digest = digest::release(&settings, &address, id, to, units);
-        check_quorums(
-            &digest,
-            [
-                (settings.operators, u16::from_le_bytes(*operators)),
-                (settings.cosigners, u16::from_le_bytes(*cosigners)),
-            ],
-            signatures,
-        )?;
-        refilled(&bytes, &settings, now()?)?
-    };
-    let left = available.0.checked_sub(units).ok_or(Refusal::TooFast)?;
     {
-        let mut bytes = vault.try_borrow_mut()?;
-        bytes[1..9].copy_from_slice(&left.to_le_bytes());
-        bytes[9..17].copy_from_slice(&available.1.to_le_bytes());
+        let mut bytes = open(program, vault)?;
+        let (settings, groups, mut state) = read(&bytes)?;
+        let digest = digest::release(&settings, &address, state.set, id, to, units);
+        check_guardians(&digest, &groups, data)?;
+        refill(&mut state, &settings, now()?)?;
+        state.available = state.available.checked_sub(units).ok_or(Refusal::TooFast)?;
+        // No sign of life: it never expires, so one that somebody held back says nothing about the guardians of today.
+        state.write(&mut bytes);
     }
 
     let bump = [bump];
@@ -260,21 +283,192 @@ fn release(program: &Address, accounts: &mut [AccountView], data: &[u8]) -> Prog
     Ok(())
 }
 
+/// Accounts: caller, vault, deposit address, system program. Arguments: the inner commit.
+///
+/// Only coins inside the vault are ever credited, so what is still at a deposit address belongs to the one who sent it.
+/// The commit names its refund address, and that one takes all of it, whenever it wants and without anybody else. The
+/// vault is only a name here: this works before anything was swept, and changes nothing in it.
+fn refund(program: &Address, accounts: &mut [AccountView], data: &[u8]) -> ProgramResult {
+    let [caller, vault, deposit, system, ..] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
+    check_caller(caller, system)?;
+    let inner: &[u8; 32] = data
+        .try_into()
+        .map_err(|_| ProgramError::InvalidInstructionData)?;
+    let commit = digest::keccak(&[inner, caller.address().as_array()]);
+    let id = vault.address().to_bytes();
+    let (address, bump) = find(&[b"deposit", &id, &commit], program);
+    demand(
+        deposit.address() == &address && deposit.is_writable() && is_free(deposit),
+        Refusal::BadAccount,
+    )?;
+    let lamports = deposit.lamports();
+    demand(lamports > 0, Refusal::TooLittle)?;
+    let bump = [bump];
+    let seeds = [
+        Seed::from(b"deposit"),
+        Seed::from(&id),
+        Seed::from(&commit),
+        Seed::from(&bump),
+    ];
+    Transfer {
+        from: deposit,
+        to: caller,
+        lamports,
+    }
+    .invoke_signed(&[Signer::from(&seeds)])
+}
+
+/// Accounts: vault. Arguments: expiry, the two bitmaps, the new groups and the signatures of the current ones.
+///
+/// The new groups can take over at once, with `accept`. They replace whatever was pending.
+fn propose(program: &Address, accounts: &mut [AccountView], data: &[u8]) -> ProgramResult {
+    let [vault, ..] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
+    let mut data = data;
+    let expiry = u64::from_le_bytes(next(&mut data)?);
+    let bitmaps = [next(&mut data)?, next(&mut data)?];
+    let (new, signatures) = Groups::parse(data).ok_or(Refusal::BadSettings)?;
+    let id = vault.address().to_bytes();
+
+    let mut bytes = open(program, vault)?;
+    let (settings, groups, mut state) = read(&bytes)?;
+    let now = check_expiry(expiry)?;
+    let hash = new.hash();
+    let digest = digest::own(&settings, &id, Action::Propose, state.set, &hash, expiry);
+    let current = [groups.operators, groups.cosigners];
+    check_quorums(&digest, &current, &bitmaps, signatures)?;
+    state.alive(now);
+    state.pending = Pending::Guardians;
+    state.since = now;
+    state.write(&mut bytes);
+    state::put(&mut bytes, PENDING, new.bytes);
+    Ok(())
+}
+
+/// Accounts: vault. Arguments: expiry, the two bitmaps and the signatures of the pending groups.
+///
+/// The new ones sign, so that nobody gets a vault who cannot sign for it. With the next set number, all that was signed
+/// before is worth nothing.
+fn accept(program: &Address, accounts: &mut [AccountView], data: &[u8]) -> ProgramResult {
+    let [vault, ..] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
+    let mut data = data;
+    let expiry = u64::from_le_bytes(next(&mut data)?);
+    let id = vault.address().to_bytes();
+
+    let mut bytes = open(program, vault)?;
+    let (settings, _, mut state) = read(&bytes)?;
+    demand(state.pending != Pending::None, Refusal::NothingPending)?;
+    let now = check_expiry(expiry)?;
+    demand(
+        state.pending != Pending::Recovery || now >= later(state.since, settings.delay),
+        Refusal::TooEarly,
+    )?;
+    let (new, _) = Groups::parse(&bytes[PENDING..]).ok_or(Refusal::BadAccount)?;
+    let set = state
+        .set
+        .checked_add(1)
+        .ok_or(ProgramError::ArithmeticOverflow)?;
+    let digest = digest::own(&settings, &id, Action::Accept, set, &new.hash(), expiry);
+    check_guardians(&digest, &new, data)?;
+    state.alive(now);
+    state.set = set;
+    state.pending = Pending::None;
+    state.since = 0;
+    state.write(&mut bytes);
+    bytes.copy_within(PENDING..SIZE, GROUPS);
+    state::put(&mut bytes, PENDING, &[]);
+    Ok(())
+}
+
+/// Accounts: vault. Arguments: expiry, the bitmap of the recovery holders, the new groups and the signatures.
+///
+/// For guardians who are gone: only after `quiet` seconds without a sign of them, and a sign during the `delay` seconds
+/// that follow ends it.
+fn recover(program: &Address, accounts: &mut [AccountView], data: &[u8]) -> ProgramResult {
+    let [vault, ..] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
+    let mut data = data;
+    let expiry = u64::from_le_bytes(next(&mut data)?);
+    let bitmap = next(&mut data)?;
+    let (new, signatures) = Groups::parse(data).ok_or(Refusal::BadSettings)?;
+    let id = vault.address().to_bytes();
+
+    let mut bytes = open(program, vault)?;
+    let (settings, groups, mut state) = read(&bytes)?;
+    let now = check_expiry(expiry)?;
+    demand(
+        now >= later(state.active, settings.quiet),
+        Refusal::TooEarly,
+    )?;
+    let hash = new.hash();
+    let digest = digest::own(&settings, &id, Action::Recover, state.set, &hash, expiry);
+    check_quorums(&digest, &[groups.recovery], &[bitmap], signatures)?;
+    // Otherwise anybody could bring the same signatures again and have the delay start anew.
+    demand(
+        state.pending != Pending::Recovery || !bytes[PENDING..].starts_with(new.bytes),
+        Refusal::AlreadyPending,
+    )?;
+    state.pending = Pending::Recovery;
+    state.since = now;
+    state.write(&mut bytes);
+    state::put(&mut bytes, PENDING, new.bytes);
+    Ok(())
+}
+
+/// `seconds` after `time`. More than the clock can show is never.
+fn later(time: i64, seconds: u64) -> i64 {
+    time.saturating_add_unsigned(seconds)
+}
+
+/// The time, if signatures that say `expiry` still count and do not wait for longer than they may.
+fn check_expiry(expiry: u64) -> Result<i64, ProgramError> {
+    let now = now()?;
+    let time = u64::try_from(now).map_err(|_| ProgramError::UnsupportedSysvar)?;
+    demand(
+        time <= expiry && expiry <= time.saturating_add(EXPIRY_MAX),
+        Refusal::Expired,
+    )?;
+    Ok(now)
+}
+
+/// The signatures of the operators and co-signers of `groups`, after their two bitmaps.
+fn check_guardians(digest: &Word, groups: &Groups, data: &[u8]) -> ProgramResult {
+    let mut data = data;
+    let bitmaps = [next(&mut data)?, next(&mut data)?];
+    check_quorums(
+        digest,
+        &[groups.operators, groups.cosigners],
+        &bitmaps,
+        data,
+    )
+}
+
 /// Each group signs with exactly its quorum, and its signatures follow in the order of the bits.
-fn check_quorums(digest: &Word, groups: [(Group, u16); 2], signatures: &[u8]) -> ProgramResult {
+fn check_quorums(
+    digest: &Word,
+    groups: &[Group],
+    bitmaps: &[[u8; 2]],
+    signatures: &[u8],
+) -> ProgramResult {
     let (mut signatures, rest) = signatures.as_chunks::<65>();
-    let wanted: usize = groups.iter().map(|(group, _)| group.quorum).sum();
+    let wanted: usize = groups.iter().map(|group| group.quorum).sum();
     demand(
         rest.is_empty() && signatures.len() == wanted,
         Refusal::Quorum,
     )?;
-    for (group, bitmap) in groups {
-        let bitmap = u32::from(bitmap);
+    for (group, bitmap) in groups.iter().zip(bitmaps) {
+        let bitmap = u32::from(u16::from_le_bytes(*bitmap));
         demand(
             bitmap >> group.names.len() == 0 && bitmap.count_ones() as usize == group.quorum,
             Refusal::Quorum,
         )?;
-        for (i, name) in group.names.iter().enumerate().take(GROUPS_MAX) {
+        for (i, name) in group.names.iter().enumerate() {
             if bitmap & (1 << i) == 0 {
                 continue;
             }
@@ -289,21 +483,15 @@ fn check_quorums(digest: &Word, groups: [(Group, u16); 2], signatures: &[u8]) ->
     Ok(())
 }
 
-/// What the bucket holds at `now`, and the time to store with it.
-fn refilled(vault: &[u8], settings: &Settings, now: i64) -> Result<(u64, i64), ProgramError> {
-    let read = |at: usize| -> Result<[u8; 8], ProgramError> {
-        vault[at..at + 8]
-            .try_into()
-            .map_err(|_| ProgramError::InvalidAccountData)
-    };
-    let available = u64::from_le_bytes(read(1)?);
-    let at = i64::from_le_bytes(read(9)?);
+/// Puts into the bucket what came in until `now`.
+fn refill(state: &mut State, settings: &Settings, now: i64) -> ProgramResult {
     // The clock of the cluster is an estimate and may step back.
-    let seconds = u64::try_from(now.saturating_sub(at)).unwrap_or(0);
+    let seconds = u64::try_from(now.saturating_sub(state.refilled)).unwrap_or(0);
     let added = u128::from(settings.per_day) * u128::from(seconds) / SECONDS_PER_DAY;
-    let full = u128::from(settings.burst).min(u128::from(available) + added);
-    let full = u64::try_from(full).map_err(|_| ProgramError::ArithmeticOverflow)?;
-    Ok((full, now.max(at)))
+    let full = u128::from(settings.burst).min(u128::from(state.available) + added);
+    state.available = u64::try_from(full).map_err(|_| ProgramError::ArithmeticOverflow)?;
+    state.refilled = now.max(state.refilled);
+    Ok(())
 }
 
 fn check_caller(payer: &AccountView, system: &AccountView) -> ProgramResult {
@@ -319,18 +507,25 @@ fn check_caller(payer: &AccountView, system: &AccountView) -> ProgramResult {
 /// The bytes of a vault of this program.
 fn open<'a>(
     program: &Address,
-    vault: &'a AccountView,
-) -> Result<pinocchio::account::Ref<'a, [u8]>, ProgramError> {
+    vault: &'a mut AccountView,
+) -> Result<pinocchio::account::RefMut<'a, [u8]>, ProgramError> {
     demand(
         vault.owned_by(program) && vault.is_writable(),
         Refusal::BadAccount,
     )?;
-    let bytes = vault.try_borrow()?;
+    let bytes = vault.try_borrow_mut()?;
     demand(
-        bytes.len() > HEADER && bytes[0] == VAULT,
+        bytes.len() == SIZE && bytes[0] == VAULT,
         Refusal::BadAccount,
     )?;
     Ok(bytes)
+}
+
+/// What is in the bytes of a vault.
+fn read(bytes: &[u8]) -> Result<(Settings<'_>, Groups<'_>, State), ProgramError> {
+    let (settings, _) = Settings::parse(&bytes[SETTINGS..]).ok_or(Refusal::BadAccount)?;
+    let (groups, _) = Groups::parse(&bytes[GROUPS..]).ok_or(Refusal::BadAccount)?;
+    Ok((settings, groups, State::read(bytes)?))
 }
 
 /// Nothing was made at this address. Somebody may have sent it coins.

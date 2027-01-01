@@ -5,7 +5,7 @@ import type { Diagram } from "../draw.ts";
 export const contractsCalls: Diagram = {
   name: "contracts-calls",
   title: "Which contract calls which",
-  desc: "For Bitcoin, the bridge asks bitcoin-client whether a payment is in the chain and the guardian-registry of the operators whether enough of them signed, and has its issuer create and burn tkBTC. For each other vault, a gateway asks the registries of the operators and of the co-signers, and has an issuer of its own create and burn tkETH, tkSOL or tkSTRK. Watchers can stop bridge and gateways, the council resumes them. Nobody can change the code, the fee or the limits.",
+  desc: "For Bitcoin, the bridge asks bitcoin-client whether a payment is in the chain and the guardian-registry of the operators whether enough of them signed, and has its issuer create and burn tkBTC. For each other vault, a gateway asks the registries of the operators and of the co-signers, and has an issuer of its own create and burn tkETH, tkSOL or tkSTRK. Watchers can stop bridge and gateways, the council resumes them. Nobody can change the code or the limits. The council can change the smallest fee of a gateway, below a ceiling.",
   draw(c) {
     const box = { w: 196, h: 104, tag: "CONTRACT" };
     c.box({
@@ -117,7 +117,7 @@ export const contractsCalls: Diagram = {
     );
     c.sentence(508, [
       "An issuer creates and burns its token on the word of one contract alone.",
-      "Nobody can change the code, the fee or the limits. No contract has an owner.",
+      "Nobody can change code or limits. The council sets the smallest fee, below a fixed ceiling.",
     ]);
     c.legend(562, [
       { swatch: "accent", text: "Holds the rules of a route" },

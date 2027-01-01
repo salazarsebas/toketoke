@@ -5,8 +5,9 @@ import type { Diagram } from "../draw.ts";
 const INPUTS = [
   ["Stellar network", "which network"],
   ["gateway", "which token"],
-  ["Your account", "who gets it"],
+  ["Your account", "and a memo, if any"],
   ["A number", "one per transfer"],
+  ["Refund address", "who may undo it"],
 ] as const;
 
 const NETWORKS = [
@@ -18,7 +19,7 @@ const NETWORKS = [
     only: [
       "only the vault can",
       "make a contract there,",
-      "which pays the vault",
+      "which pays one of two",
     ],
   },
   {
@@ -29,7 +30,7 @@ const NETWORKS = [
     only: [
       "no private key exists,",
       "only the program signs,",
-      "and sweeps to the vault",
+      "and pays one of two",
     ],
   },
   {
@@ -40,7 +41,7 @@ const NETWORKS = [
     only: [
       "only the vault can",
       "deploy there, a class",
-      "that pays the vault",
+      "that pays one of two",
     ],
   },
 ] as const;
@@ -48,17 +49,24 @@ const NETWORKS = [
 export const depositAddress: Diagram = {
   name: "deposit-address",
   title: "How a deposit address of Ethereum, Solana and Starknet comes about",
-  desc: "The Stellar network, the gateway, your account and a number are hashed with SHA-256 into 32 bytes, the commit. From the commit and the vault each network gives one address: CREATE2 on Ethereum, a program address on Solana, a contract address on Starknet. On all three only the vault can take what is paid there, and it moves into the vault.",
+  desc: "The Stellar network, the gateway, your account with a memo if there is one, a number and your refund address are hashed into 32 bytes, the commit. From the commit and the vault each network gives one address: CREATE2 on Ethereum, a program address on Solana, a contract address on Starknet. On all three only the vault can move what is paid there: into the vault when both groups of guardians signed, or to your refund address when you call.",
   draw(c) {
     INPUTS.forEach(([title, line], i) => {
-      const x = 24 + i * 244;
-      c.box({ x, y: 28, w: 220, h: 80, title, mono: [line] });
-      c.arrow([
-        [x + 110, 108],
-        [x + 110, 136],
-        [500, 136],
-        [500, 168],
-      ]);
+      const x = 24 + i * 193;
+      c.box({ x, y: 28, w: 180, h: 80, title, mono: [line] });
+      c.arrow(
+        x + 90 === 500
+          ? [
+              [500, 108],
+              [500, 168],
+            ]
+          : [
+              [x + 90, 108],
+              [x + 90, 136],
+              [500, 136],
+              [500, 168],
+            ],
+      );
     });
     c.box({
       x: 340,
@@ -67,7 +75,7 @@ export const depositAddress: Diagram = {
       h: 80,
       tone: "accent",
       title: "commit",
-      mono: ["SHA-256, 32 bytes"],
+      mono: ["a hash, 32 bytes"],
     });
     NETWORKS.forEach((network, i) => {
       const x = 24 + i * 322;
@@ -105,14 +113,14 @@ export const depositAddress: Diagram = {
         w: 308,
         h: 140,
         tone: "quiet",
-        tag: "WHO CAN TAKE IT",
+        tag: "WHO CAN MOVE IT",
         title: "The vault",
         mono: [...network.only],
       });
     });
     c.sentence(670, [
-      "Change your account and the address changes with it.",
-      "What is paid there can only move into the vault.",
+      "Change your account and the address changes with it. What is paid there goes into the vault",
+      "if both groups of guardians sign, or to your refund address if you ask. Nowhere else.",
     ]);
     c.legend(720, [
       { swatch: "accent", text: "What the address stands for" },

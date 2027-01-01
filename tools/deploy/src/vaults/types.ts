@@ -10,11 +10,17 @@ export interface VaultRules {
   operatorQuorum: number;
   cosigners: Buffer[];
   cosignerQuorum: number;
+  /** Who can name other guardians when the current ones are gone. They never move a coin. */
+  recovery: Buffer[];
+  recoveryQuorum: number;
   /** In units of the token on Stellar, 7 decimals. */
   minimum: bigint;
   maximum: bigint;
   burst: bigint;
   perDay: bigint;
+  /** Seconds, see `VAULT_TIMES`. */
+  quiet: bigint;
+  delay: bigint;
 }
 
 export interface DeployedVault {
@@ -47,4 +53,22 @@ export interface VaultTool {
     key: string;
     rules: VaultRules;
   }): Promise<DeployedVault>;
+}
+
+/**
+ * The three quorums and the three sizes, a byte each, then 20 bytes for each name:
+ * operators, co-signers, recovery holders. The groups of a vault can change later, by the
+ * calls of the vault alone, and this is how all three networks write them.
+ */
+export function encodeGroups(rules: VaultRules): Buffer {
+  const groups = [rules.operators, rules.cosigners, rules.recovery];
+  return Buffer.concat([
+    Buffer.from([
+      rules.operatorQuorum,
+      rules.cosignerQuorum,
+      rules.recoveryQuorum,
+      ...groups.map((g) => g.length),
+    ]),
+    ...groups.flat(),
+  ]);
 }

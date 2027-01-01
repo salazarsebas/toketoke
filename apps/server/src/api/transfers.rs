@@ -43,6 +43,9 @@ pub struct Request {
     pub sender: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refund_address: Option<String>,
+    /// Whose the coins are, if the recipient is an account that many share. A decimal string of 64 bits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memo: Option<String>,
     /// Where to send a signed POST for each change of status.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub webhook_url: Option<String>,
@@ -149,6 +152,9 @@ pub async fn create(
         let create = routes::api::create(&app, route, &request, id, key, hash.clone());
         let created = webhooks::NEW.scope(hook, create).await;
         return answer(&app, id, given.as_deref(), &hash, created, secret).await;
+    }
+    if request.memo.is_some() {
+        return Err(Problem::invalid("Bitcoin has no memo."));
     }
     // No instructions are handed out while the chains cannot be read.
     let bridge: Read<Bridge> = network::last(&app, "bridge").await?.recent()?;
@@ -445,8 +451,8 @@ pub async fn list(
              (SELECT x.id FROM transfers x JOIN deposit_addresses d ON d.id = x.deposit_address_id \
               WHERE (d.address = $3 OR d.refund_address = $3) AND x.source_tx IS NOT NULL AND x.id < $1 \
               ORDER BY x.id DESC LIMIT $2) UNION \
-             (SELECT x.id FROM transfers x JOIN route_addresses d ON d.asset = x.asset AND d.commit = x.route_commit \
-              WHERE d.address = $3 AND x.source_tx IS NOT NULL AND x.id < $1 ORDER BY x.id DESC LIMIT $2))"
+             (SELECT x.id FROM transfers x JOIN route_addresses d ON d.asset IN (x.asset, 'retired:' || x.asset) AND d.commit = x.route_commit \
+              WHERE (d.address = $3 OR d.refund_address = $3) AND x.source_tx IS NOT NULL AND x.id < $1 ORDER BY x.id DESC LIMIT $2))"
         }
         Some(_) => return Err(Problem::invalid("That is not an address.")),
     };

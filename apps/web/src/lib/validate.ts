@@ -4,6 +4,7 @@ import {
   outputScript,
   parseAddress,
   parseAmount,
+  stellarRecipient,
 } from "toketoke";
 
 import { rescale } from "./format.ts";
@@ -80,7 +81,18 @@ function strkey(address: string): boolean {
   );
 }
 
-export function stellarProblem(v: string): string {
+/** `muxed` takes an `M...` address too, which is an account with its memo. */
+export function stellarProblem(v: string, muxed = false): string {
+  if (v.startsWith("M") && muxed) {
+    try {
+      stellarRecipient(v);
+      return "";
+    } catch {
+      return "This M address has a typing mistake: its check does not add up.";
+    }
+  }
+  if (v.startsWith("M") && /^M[A-Z2-7]{68}$/.test(v))
+    return "This direction does not take M addresses. Use the G address of the account.";
   if (/^(tb1|bcrt1|bc1|[13mn2][a-km-zA-HJ-NP-Z1-9]{25,})/.test(v))
     return "This is a Bitcoin address. The recipient has to be on Stellar.";
   if (!/^[GC][A-Z2-7]*$/.test(v))
@@ -159,3 +171,9 @@ export async function vaultProblem(
     ? "This is the vault itself. Enter your own address."
     : "";
 }
+
+/** A memo as exchanges give it: a whole number of at most 64 bits. */
+export const memoProblem = (v: string): string =>
+  /^(0|[1-9]\d{0,19})$/.test(v) && BigInt(v) < 2n ** 64n
+    ? ""
+    : "A memo is a number, digits only, as the exchange shows it.";

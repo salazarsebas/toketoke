@@ -136,6 +136,12 @@ export class Keys {
     }).key;
   }
 
+  /** The hex secp256k1 key with which a recovery holder of a vault on another network signs. */
+  recoveryHolder(name: string): string {
+    return this.kept(name, () => ({ message_key: bitcoinSecret() }))
+      .message_key;
+  }
+
   /** The hex secp256k1 key of a Bitcoin wallet that is not part of the vault. */
   wallet(name: string): string {
     return this.kept(name, () => ({ bitcoin_key: bitcoinSecret() }))

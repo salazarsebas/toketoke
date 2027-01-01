@@ -23,6 +23,7 @@ case "${1:-}" in
   forge fmt --check
   ./test.sh --check
   forge test
+  ./gas.sh
   cargo test -p toketoke-chains --test ethereum -- --ignored
   ;;
 *)

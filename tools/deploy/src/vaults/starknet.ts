@@ -75,8 +75,11 @@ export function constructorCalldata(
     rules.maximum,
     rules.burst,
     rules.perDay,
+    rules.quiet,
+    rules.delay,
     ...group(rules.operators, rules.operatorQuorum),
     ...group(rules.cosigners, rules.cosignerQuorum),
+    ...group(rules.recovery, rules.recoveryQuorum),
   ].map((value) => `0x${value.toString(16)}`);
 }
 
@@ -163,8 +166,14 @@ async function deploy(options: {
       entrypoint,
       calldata: CallData.compile([]),
     });
-  const made = [...(await view("settings")), ...(await view("guardians"))];
-  if (made.map(BigInt).join() !== calldata.map(BigInt).join()) {
+  // The guardians can have been replaced since, by the vault's own calls.
+  const settings = await view("settings");
+  const first = BigInt((await view("guardian_set"))[0]!) === 1n;
+  const made = [...settings, ...(first ? await view("guardians") : [])];
+  if (
+    made.map(BigInt).join() !==
+    calldata.slice(0, made.length).map(BigInt).join()
+  ) {
     throw new Error(`the vault at ${address} has other settings`);
   }
 

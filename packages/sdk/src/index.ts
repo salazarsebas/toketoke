@@ -4,8 +4,10 @@ export {
   readGateway,
   readVault,
   type BridgeVault,
+  type Fees,
   type Fetch,
   type Gateway,
+  gatewayFee,
   type RpcOptions,
 } from "./bridge.ts";
 export { type BitcoinNetwork, chains, NETWORK_PASSPHRASE } from "./chains.ts";
@@ -52,5 +54,15 @@ export {
   type GatewayWithdrawalTerms,
   type WithdrawalTerms,
 } from "./withdrawal.ts";
-export { parseAddress, type PinnedRoute, vaultAddress } from "./vaults.ts";
+export {
+  parseAddress,
+  type PinnedRoute,
+  type RefundCall,
+  refundCall,
+  stellarRecipient,
+  vaultAddress,
+  vaultCommit,
+  type VaultCommit,
+  type VaultCommitTerms,
+} from "./vaults.ts";
 export { verifyWebhook, type WebhookRequest } from "./webhooks.ts";

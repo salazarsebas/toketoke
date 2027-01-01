@@ -12,13 +12,16 @@ crate-type = ["cdylib", "lib"]
 doctest = false
 
 [dependencies]
-soroban-sdk = { workspace = true }
+shared = { path = "../shared" }
+soroban-sdk = { workspace = true, features = ["hazmat-address"] }
 
 [dev-dependencies]
 ed25519-dalek = "2.2"
 guardian-registry = { path = "../guardian-registry" }
+hex = "0.4.3"
 issuer = { path = "../issuer" }
 proptest = "1.7"
+serde_json = "1"
 sha2 = "0.10.9"
 soroban-sdk = { workspace = true, features = ["testutils"] }
 

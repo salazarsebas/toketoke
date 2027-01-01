@@ -4,7 +4,7 @@ use bitcoin::secp256k1::SecretKey;
 use sha3::{Digest, Keccak256};
 use toketoke_attestation::Word;
 
-use crate::vault::{Guardians, Signature, sign, word};
+use crate::vault::{Error, Group, Result, Signature, sign, word};
 
 pub fn keccak(bytes: &[u8]) -> Word {
     Keccak256::digest(bytes).into()
@@ -57,64 +57,61 @@ pub fn deposit_address(vault: &Word, commit: &Word) -> Word {
     widen(&narrow(&hash))
 }
 
-/// The arguments of `release`, with the signatures that the vault wants out of `signatures`. `None` if a group has
-/// too few.
-pub fn release_args(
-    guardians: &Guardians,
-    id: &Word,
-    recipient: &Word,
-    units: u64,
-    digest: &Word,
-    signatures: &[Signature],
-) -> Option<Vec<u8>> {
-    let group = |keys: &[[u8; 20]], quorum: usize| {
-        let mut found = std::collections::BTreeMap::new();
-        for signature in signatures {
-            let signer = crate::vault::signer(digest, signature);
-            if let Some(i) = signer.and_then(|s| keys.iter().position(|k| *k == s)) {
-                found.insert(i, signature);
-            }
-        }
-        if found.len() < quorum {
-            return None;
-        }
+/// One argument of a call, or one value of an answer.
+pub enum Abi {
+    Word(Word),
+    /// What is encoded behind all words, with its place in front.
+    Tail(Vec<u8>),
+}
+
+impl Abi {
+    pub fn bytes(bytes: &[u8]) -> Abi {
+        let mut out = length(bytes.len()).to_vec();
+        out.extend(bytes);
+        out.resize(out.len().next_multiple_of(32), 0);
+        Abi::Tail(out)
+    }
+
+    /// What one group brings: a bitmap of who signed, and the signatures in that order.
+    pub fn signers(group: &Group, digest: &Word, signatures: &[Signature]) -> Result<Abi> {
         let mut bitmap = [0; 32];
         let mut list = Vec::new();
-        for (i, signature) in found.into_iter().take(quorum) {
-            // The vault allows 256 guardians, so the byte exists.
+        for (i, signature) in group.pick(digest, signatures)? {
+            // A group has at most 255 names, so the byte exists.
             bitmap[31 - i / 8] |= 1 << (i % 8);
-            list.extend_from_slice(signature);
+            list.extend(signature);
         }
-        Some(encode_group(keys, quorum, &bitmap, &list))
+        Ok(Abi::Tail(encode(&[Abi::Word(bitmap), Abi::bytes(&list)])))
+    }
+}
+
+pub fn encode(values: &[Abi]) -> Vec<u8> {
+    let (mut head, mut tail) = (Vec::new(), Vec::new());
+    for value in values {
+        match value {
+            Abi::Word(word) => head.extend(word),
+            Abi::Tail(bytes) => {
+                head.extend(length(32 * values.len() + tail.len()));
+                tail.extend(bytes);
+            }
+        }
+    }
+    [head, tail].concat()
+}
+
+/// The `bytes` whose place is the word at `at`.
+pub fn read_bytes(data: &[u8], at: usize) -> Result<&[u8]> {
+    let read = || {
+        let start = number(data, at)?;
+        let size = number(data, start)?;
+        data.get(start.checked_add(32)?..)?.get(..size)
     };
-    let operators = group(&guardians.operators, guardians.operator_quorum)?;
-    let cosigners = group(&guardians.cosigners, guardians.cosigner_quorum)?;
-    let first = 5 * 32;
-    let second = first + operators.len();
-    let head = [*id, *recipient, word(units), length(first), length(second)];
-    Some([head.concat(), operators, cosigners].concat())
+    read().ok_or_else(|| Error::Unreachable("an answer that makes no sense".into()))
 }
 
 pub fn length(n: usize) -> Word {
     // A length in memory always fits.
     word(u64::try_from(n).unwrap_or(u64::MAX))
-}
-
-fn encode_group(keys: &[[u8; 20]], quorum: usize, bitmap: &Word, signatures: &[u8]) -> Vec<u8> {
-    let head = 4 * 32;
-    let mut out = [
-        length(head),
-        length(quorum),
-        *bitmap,
-        length(head + 32 * (1 + keys.len())),
-    ]
-    .concat();
-    out.extend(length(keys.len()));
-    out.extend(keys.iter().flat_map(widen));
-    out.extend(length(signatures.len()));
-    out.extend(signatures);
-    out.resize(out.len().next_multiple_of(32), 0);
-    out
 }
 
 /// The word at `at`, as a number that can index.
@@ -126,29 +123,6 @@ fn number(data: &[u8], at: usize) -> Option<usize> {
         .iter()
         .all(|b| *b == 0)
         .then(|| usize::try_from(low).ok())?
-}
-
-/// The data of the event that the vault emits when it is made.
-pub fn decode_guardians(data: &[u8]) -> Option<Guardians> {
-    let list = |at: usize| {
-        let start = number(data, at)?;
-        let count = number(data, start)?;
-        let items = data.get(start.checked_add(32)?..)?;
-        let items = items.get(..count.checked_mul(32)?)?;
-        let item = |w: &Word| w[12..].try_into().ok();
-        items
-            .as_chunks()
-            .0
-            .iter()
-            .map(item)
-            .collect::<Option<Vec<_>>>()
-    };
-    Some(Guardians {
-        operators: list(0)?,
-        operator_quorum: number(data, 32)?,
-        cosigners: list(64)?,
-        cosigner_quorum: number(data, 96)?,
-    })
 }
 
 pub enum Rlp {

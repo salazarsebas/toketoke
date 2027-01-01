@@ -1,5 +1,6 @@
 //! What the gateway stores, refuses and announces.
 
+pub use shared::{Attestation, FeePlan, Fees, Quorum, SourceEvent, Transfer};
 use soroban_sdk::{
     Address, BytesN, Env, Vec, contractclient, contracterror, contractevent, contracttype,
 };
@@ -22,6 +23,12 @@ pub enum Error {
     NotAWatcher = 407,
     /// The same watcher stopped withdrawals less than `stop_pause` ago.
     StoppedRecently = 408,
+    /// The fee is more than the owner allowed.
+    FeeTooHigh = 409,
+    /// A smallest fee of zero, or above the ceiling.
+    BadFees = 410,
+    /// Only an account can be shared by customers who are told apart by a memo.
+    MemoNotAllowed = 411,
 }
 
 /// Fixed for good, except the watchers. Amounts are units of the token, times are seconds of the ledger.
@@ -50,9 +57,12 @@ pub struct Config {
     /// Smallest and largest payout of the vault.
     pub minimum: i128,
     pub maximum: i128,
-    /// Fee in either direction: this many millionths of the amount, but at least `fee_min`.
-    pub fee_min: i128,
+    /// Fee in either direction: this many millionths of the amount, but at least what `fees` says.
     pub fee_ppm: i128,
+    /// No smallest fee can ever be above this. Every deposit is worth more, so that a fee can never eat one.
+    pub fee_ceiling: i128,
+    /// Time between announcing a higher smallest fee and charging it.
+    pub fee_delay: u64,
 
     /// How long a watcher stops withdrawals, and how long the same one has to wait before doing it again, counted from
     /// the last time.
@@ -66,51 +76,6 @@ pub trait IssuerInterface {
     fn mint(env: Env, key: BytesN<32>, payments: Vec<(Address, i128)>);
     fn burn(env: Env, amount: i128);
     fn used(env: Env, key: BytesN<32>) -> bool;
-}
-
-/// The guardian registry's interface, see `guardian-registry`.
-#[contractclient(name = "RegistryClient")]
-pub trait RegistryInterface {
-    fn check(env: Env, transfer: Transfer, quorum: Quorum);
-}
-
-/// Where the money came from: a deposit of a vault.
-#[contracttype]
-#[derive(Clone)]
-pub struct SourceEvent {
-    pub network: BytesN<32>,
-    pub emitter: BytesN<32>,
-    pub id: BytesN<32>,
-    pub index: u32,
-}
-
-/// What the guardians sign for a deposit, next to the network and the address of the registry.
-#[contracttype]
-#[derive(Clone)]
-pub struct Transfer {
-    pub source: SourceEvent,
-    pub asset: BytesN<32>,
-    pub amount: u128,
-    pub recipient: Address,
-    pub guardian_set: u32,
-    pub expiry: u64,
-}
-
-/// Bit i of `signers` names key i of the set. Signatures follow in that order.
-#[contracttype]
-#[derive(Clone)]
-pub struct Quorum {
-    pub signers: u32,
-    pub signatures: Vec<BytesN<64>>,
-}
-
-/// The part of an attestation that the gateway cannot know by itself.
-#[contracttype]
-#[derive(Clone)]
-pub struct Attestation {
-    pub guardian_set: u32,
-    pub expiry: u64,
-    pub quorum: Quorum,
 }
 
 /// Somebody the vault owes coins. The tokens are burned.
@@ -140,6 +105,7 @@ pub struct Stops {
 pub enum Key {
     Config,
     Stops,
+    Fees,
     Withdrawal(BytesN<32>),
 }
 
@@ -148,6 +114,7 @@ pub struct Credited {
     #[topic]
     pub to: Address,
     pub id: BytesN<32>,
+    pub memo: Option<u64>,
     pub units: i128,
     pub fee: i128,
 }
@@ -158,4 +125,11 @@ pub struct Withdrawn {
     #[topic]
     pub owner: Address,
     pub id: BytesN<32>,
+}
+
+#[contractevent(topics = ["fees_set"])]
+pub struct FeesSet {
+    pub current: Fees,
+    pub next: Fees,
+    pub from: u64,
 }

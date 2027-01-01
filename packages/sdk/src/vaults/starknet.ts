@@ -2,7 +2,7 @@ import { keccak_256 } from "@noble/hashes/sha3.js";
 import { computeHashOnElements } from "@scure/starknet";
 
 import { fromHex, toHex, utf8 } from "../bytes.ts";
-import type { PinnedRoute } from "../vaults.ts";
+import type { PinnedRoute, RefundCall } from "../vaults.ts";
 
 /** Contract addresses are below this. */
 const ADDRESSES = 2n ** 251n - 256n;
@@ -57,4 +57,21 @@ export function depositAddress(
     BigInt(computeHashOnElements(calldata) as string),
   ]);
   return toWord(BigInt(hash as string) % ADDRESSES);
+}
+
+/** A `u256` goes as its low half and then its high half. */
+export function refund(
+  route: PinnedRoute,
+  inner: Uint8Array,
+  to: Uint8Array,
+): RefundCall {
+  const halves = (word: Uint8Array) =>
+    [word.subarray(16), word.subarray(0, 16)].map(
+      (half) => `0x${number(half).toString(16)}`,
+    );
+  return {
+    contractAddress: show(fromHex(route.vault)),
+    entrypoint: "refund",
+    calldata: [...halves(inner), ...halves(to)],
+  };
 }

@@ -69,7 +69,7 @@ The server turns a route on when the deployment file names it and both variables
 
 Each key is 32 bytes in hex. The account pays for `sweep` and `release`, and the deploy tool deploys the vault with it (`eth-relayer`, `sol-relayer`, `strk-relayer` among its keys). It has no rights on a vault, so another funded account can take its place: set the variable and restart the server. On Starknet an account is a contract. The deploy tool makes it once its address holds STRK, and a key whose account was never made pays for nothing.
 
-The account also pays for making the vault, once. On 31 December 2026 that cost 0.0007 ETH on Ethereum Sepolia (7.4 million gas), 0.094 SOL on Solana devnet, nearly all of it rent of the program, and 13.3 STRK on Starknet Sepolia. An account with 0.05 ETH, 1 SOL or 100 STRK has enough for both.
+The account also pays for making the vault, once. On 31 December 2026 that cost 0.0015 ETH on Ethereum Sepolia (14.5 million gas), 0.13 SOL on Solana devnet, nearly all of it rent of the program, and 17.4 STRK on Starknet Sepolia, nearly all of it for the class. An account with 0.05 ETH, 1 SOL or 100 STRK has enough for both.
 
 The node of `ETH_RPC_URL` has to keep the logs of the vault since it was made. At every start the server reads there who guards the vault, and it serves the route only once it could. Ten guardians that share one address send about 40 requests at the same moment for each transfer. Measured without a key on 31 December 2026:
 
@@ -88,6 +88,10 @@ Of other free nodes for Solana devnet, `tatum.io` stops at five requests a minut
 To stop a direction of a route, a watcher calls `stop_credits` or `stop_withdrawals` on that gateway, as below for the bridge, with the gateway's id from `deployments/`. The council ends it with `resume_credits` or `resume_withdrawals`. A stop does not reach the vault.
 
 If a watcher key of a gateway leaks, the council signs `gateway.appoint` with the new list of watchers, the ones who stay included, as for the bridge below (`-- appoint --watchers '["G...", "G...", ...]'`, without `--relayer`).
+
+The smallest fees of a gateway should cover what our account pays. `bun tools/deploy/src/cli.ts fees testnet` measures a sweep and a release and proposes them, and `cli.ts set-fees testnet <asset> <in> <out>` has the council set them. A rise counts after a day.
+
+A Bitcoin node of your own needs `txindex=1`. From version 32 on, Bitcoin Core answers only 16 connections at once, and the rest get no answer. If all guardians and the server of a test share one node, set `rpcmaxconnections=128` there.
 
 We limit the fees we pay: 20 gwei per gas on Ethereum and 10 STRK for one transaction on Starknet. While a network asks more, sweeps and releases wait.
 
@@ -213,7 +217,9 @@ another relayer at once. A leaked fee wallet key costs the wallet's balance.
 | `/v1/status` says `fee_account_low` | Both directions of that asset are `unavailable` | Fund the server's account on that network, see the table above. The log names it. What waits goes on by itself |
 | `/v1/status` says `chain_unread` | Both directions of that asset are `unavailable` | The server could not read that network or the route's contracts for a while. Check `<ASSET>_RPC_URL` and the log, then `STELLAR_RPC_URL`. It catches up by itself |
 | A withdrawal is `on_hold` with `vault_refused` | The tokens are burned and the coins have not arrived | The vault does not take the release yet, and it is tried again. Usually the amount is above what the bucket holds now: wait, it refills. A withdrawal made at the gateway directly can also name a recipient that cannot take the coins, which the API would have refused. Otherwise the account or network has a fault: read the server's log. The signatures stay valid |
-| Guardians' keys of a vault leaked | | Stop both directions of the gateway. A vault has no stop and its keys cannot be changed: if both groups are affected, its coins cannot be protected. Deploy anew |
+| Guardians' keys of a vault leaked | | Stop both directions of the gateway. A vault has no stop. While a quorum of both groups is still yours, replace the keys at once: [`keys propose` and `keys accept`](../../crates/guardian/README.md#changing-the-keys-of-a-vault-on-another-network). Then `rotate` the registries. If both groups are lost, the coins cannot be protected |
+| A guardian warns that recovery holders named groups | They can take over that vault after the delay | If nobody planned it, the guardians end it with their next sign of life. Find out who signed |
+| A guardian warns that the vault's groups are not what its settings say | It gives no sign of life for that vault | Compare the groups with the other operators, then put their hash into `groups` |
 | Signet or testnet reset | Everything stops | New deployment |
 | Suspected theft, or books that do not add up | | Stop both directions first, then investigate |
 

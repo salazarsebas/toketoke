@@ -104,10 +104,15 @@ A server whose deployment file lists `routes` also moves ETH, SOL and STRK of th
 ```sh
 curl $API_URL/v1/transfers -H 'content-type: application/json' -d '{
   "asset": "eth", "source_chain": "eip155:11155111", "destination_chain": "stellar:testnet",
-  "amount": { "units": "10000000000000000", "decimals": 18 }, "recipient": "G..." }'
+  "amount": { "units": "10000000000000000", "decimals": 18 },
+  "recipient": "G...", "refund_address": "0x..." }'
 ```
 
-A deposit answers with `send_to_address`. Send from any wallet: the address commits to your recipient, and what is sent there can only go into the vault. There is no refund address and nothing to take back. Your Stellar account needs a trustline to the token (`tkETH`, `tkSOL`, `tkSTRK`).
+A deposit answers with `send_to_address`. Send from any wallet: the address commits to your recipient and to your refund address, and what is sent there can only go into the vault or back to that address. Your Stellar account needs a trustline to the token (`tkETH`, `tkSOL`, `tkSTRK`).
+
+**`refund_address` has to be one whose key you hold**, not the address of an exchange you pay from. As long as the vault has not taken the coins, that key takes them back, and nobody can refuse it: `refund` in the answer is the call to sign, and [`take-back-vault.ts`](../../examples/take-back-vault.ts) makes it without our server.
+
+To pay into an account that an exchange shares among its customers, add `"memo": "1234"`, or give the `M...` address that the exchange shows you. The memo is a number of 64 bits. Text memos do not work.
 
 The other way, the request has `sender` and `recipient` and the answer is one call, `gateway.withdraw`. It burns the tokens at once. **Unlike a bitcoin withdrawal it cannot be cancelled.**
 
@@ -123,4 +128,4 @@ For these routes you trust more: Stellar does not check those chains itself. It 
 - **Our server, for information only.** It cannot redirect a deposit you computed or a call you built. It can be down, late or wrong about status, quotes, limits and reserves. Check those on both chains.
 - **Availability.** A watcher can stop new credits or payouts. Stops do not block `cancel`.
 
-Not in this release: contract upgrades, mainnet, any chain besides Stellar, Bitcoin and the routes above, exchange memos.
+Not in this release: contract upgrades, mainnet, any chain besides Stellar, Bitcoin and the routes above, exchange memos for bitcoin.

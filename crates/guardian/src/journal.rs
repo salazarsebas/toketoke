@@ -58,6 +58,9 @@ struct Signed {
 pub struct Transferred {
     /// `G...` or `C...` for tokens, the address on the vault's network in hex for a payout.
     pub recipient: String,
+    /// Whose the tokens are, if `recipient` is an account that many share.
+    #[serde(default)]
+    pub memo: Option<u64>,
     pub units: u64,
     pub at: u64,
 }
@@ -151,7 +154,8 @@ impl Journal {
         self.save().map_err(Entry::Io)
     }
 
-    /// The same for a release, before the vault can be made to pay.
+    /// The same for a release, before the vault can be made to pay. The set number of the vault is no part of it: after a
+    /// change of keys the same release is signed again, and the vault pays each id once.
     pub fn release(
         &mut self,
         gateway: &str,
@@ -253,7 +257,8 @@ fn record(
 ) -> Result<(), Entry> {
     let key = format!("{gateway}/{id}");
     if let Some(old) = signed.get(&key) {
-        return match (&old.recipient, old.units) == (&new.recipient, new.units) {
+        let says = |t: &Transferred| (t.recipient.clone(), t.memo, t.units);
+        return match says(old) == says(&new) {
             true => Ok(()),
             false => Err(Entry::Contradiction),
         };

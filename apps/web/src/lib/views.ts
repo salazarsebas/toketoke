@@ -1,7 +1,7 @@
 // Pieces that more than one page shows.
-import type { Transfer } from "toketoke";
+import type { NetworkStatus, Transfer } from "toketoke";
 
-import { type Child, h } from "./dom.ts";
+import { type Child, h, note } from "./dom.ts";
 import { short, when } from "./format.ts";
 import { mark } from "./marks.ts";
 import { LAB } from "./network.ts";
@@ -110,3 +110,30 @@ export const explorer = {
 };
 
 export const chainLabel = chainName;
+
+/** A change of a vault's keys that was signed and has not taken effect, or nothing. */
+export function pendingKeys(
+  vaults: NetworkStatus["vaults"] | undefined,
+  n: Net,
+): Child {
+  const pending = vaults?.find((v) => v.asset === n.id)?.pending;
+  if (!pending) return null;
+  const time = pending.ready_at ? when(pending.ready_at) : null;
+  return note(
+    "warn",
+    "alert",
+    h(
+      "p",
+      {},
+      pending.kind === "recovery"
+        ? [
+            h("strong", {}, `New guardians for the ${n.symbol} vault. `),
+            `The recovery holders have named them. They can take over ${time ? `from ${time}` : "after a waiting period"}, unless the current guardians show before then that they are still there.`,
+          ]
+        : [
+            h("strong", {}, `The ${n.symbol} vault is changing its keys. `),
+            `The current guardians have signed for new ones, which can take over ${time ? `from ${time}` : "at any time now"}.`,
+          ],
+    ),
+  );
+}

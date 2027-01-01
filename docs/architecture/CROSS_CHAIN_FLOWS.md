@@ -49,27 +49,27 @@ What counts as final: the block tag `finalized` on Ethereum (about a quarter of 
 
 ### Into Stellar
 
-The deposit address follows from the vault and from 32 bytes, the commit, so it can be computed again by anybody who knows your account and the number.
+The deposit address follows from the vault and from 32 bytes, the commit, so it can be computed again by anybody who knows your account, the memo if there is one, your refund address and the number.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/deposit-address-dark.svg">
-  <img src="../diagrams/deposit-address.svg" alt="The Stellar network, the gateway, your account and a number are hashed into 32 bytes, the commit. With the vault it gives one address: CREATE2 on Ethereum, a program address on Solana, a contract address on Starknet. On all three only the vault can take what is paid there.">
+  <img src="../diagrams/deposit-address.svg" alt="The Stellar network, the gateway, your account with its memo, a number and your refund address are hashed into 32 bytes, the commit. With the vault it gives one address: CREATE2 on Ethereum, a program address on Solana, a contract address on Starknet. On all three it can only go into the vault or back to your refund address.">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/into-stellar-dark.svg">
-  <img src="../diagrams/into-stellar.svg" alt="Sequence into Stellar. You ask for a deposit address and compute it again. You pay it. The server, or anybody, calls sweep and the vault records a deposit. When it is final 5 of 7 operators and 2 of 3 co-signers sign. The gateway checks both groups and the issuer creates the tokens once.">
+  <img src="../diagrams/into-stellar.svg" alt="Sequence into Stellar. You ask for a deposit address and compute it again. You pay it. The guardians check it and sign the sweep, the server, or anybody, brings it, and the vault records a deposit. When it is final 5 of 7 operators and 2 of 3 co-signers sign. The gateway checks both groups and the issuer creates the tokens once.">
 </picture>
 
 | Status | Who does what | Who can stop it | How it goes on |
 | --- | --- | --- | --- |
 | `awaiting_funds` | You get an address and pay it from any wallet | Nobody can stop a payment on the other network | Nothing arrives: the transfer ends as `expired`, and goes on if the coins come after all |
-| `confirming` | Coins are at the address. The server, or anybody, calls `sweep`. The vault records a deposit, and everybody waits until it is final | Below the minimum, `sweep` fails and the coins stay at the address | Send more to the same address. A vault has no stop |
+| `confirming` | Coins are at the address. Both groups check that they can be credited and sign a sweep. The server, or anybody, brings it, the vault records a deposit, and everybody waits until it is final | You, with a refund, until the sweep. 3 operators or 2 co-signers who do not sign. A recipient that cannot receive (`action_required`). Less than the minimum (`on_hold`) | Create the account or the trustline, or send more to the same address. Or take the coins back |
 | `authorizing` | Each guardian reads the vault from two servers, checks that the address stands for your account, and signs | 3 operators or 2 co-signers who refuse or are offline. A watcher with `stop_credits` (`on_hold`, `stopped`) | When enough of them sign again. The council (5 of 7) calls `resume_credits` |
 | `settling` | The server, or anybody, calls `gateway.credit` with both quorums | A missing account or trustline (`action_required`). The issuer's limit (`on_hold`, `limit_reached`) | Create the account or the trustline. The limit refills with time. Nothing is spent by a failed call |
 | `completed` | The token is in your account | | |
 
-There is no refund. A deposit that is never credited stays in the vault.
+**Taking coins back.** As long as the vault has not taken them, whoever holds the key of the refund address calls `refund` and gets everything at the deposit address, whatever the amount. It needs nobody else. The website offers it on Ethereum, and [`take-back-vault.ts`](../../examples/take-back-vault.ts) does it on all three networks. The transfer ends as `refunded`. After the sweep there is no refund.
 
 A deposit of more than the maximum, a quarter of the bucket, becomes several deposits, and so several transfers.
 
@@ -84,7 +84,7 @@ A deposit of more than the maximum, a quarter of the bucket, becomes several dep
 | --- | --- | --- | --- |
 | `awaiting_funds` | You call `gateway.withdraw` with your wallet | A watcher with `stop_withdrawals`: no new withdrawal for 24 hours | It ends by itself, or the council calls `resume_withdrawals`. If you never sign, `expired`. The API refuses a recipient that cannot receive (`recipient_cannot_receive`). A call to the gateway made without it does not check that |
 | `authorizing` | The tokens are burned and the withdrawal is recorded. Guardians read it at two Stellar servers and sign | 3 operators or 2 co-signers who refuse or are offline. Guardians also sign nothing while withdrawals are stopped | When enough of them sign again. You cannot cancel: the tokens are gone |
-| `settling` | The server, or anybody, calls `release` on the vault | The vault refuses: above what its bucket holds now, or a recipient that does not take the coins (`on_hold`, `vault_refused`) | The server tries again, taking turns between sweeps and releases. The bucket refills with time. The signatures do not expire |
+| `settling` | The server, or anybody, calls `release` on the vault | The vault refuses: above what its bucket holds now, or a recipient that does not take the coins (`on_hold`, `vault_refused`) | The server tries again, taking turns between sweeps and releases. The bucket refills with time. The signatures do not expire, but after a change of guardians the new ones have to sign again |
 | `completed` | The vault paid and nothing can undo it | | |
 
 A stop on the gateway does not stop the vault. Signatures that exist already can still be used.
