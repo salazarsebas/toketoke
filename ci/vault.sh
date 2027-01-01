@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 case "${1:-}" in
-  ethereum) tools=(forge anvil) ;;
+  ethereum) tools=(forge anvil cast) ;;
   solana) tools=(cargo-build-sbf solana solana-test-validator) ;;
   starknet) tools=(scarb snforge starknet-devnet universal-sierra-compiler) ;;
   *)
