@@ -8,7 +8,10 @@ mod esplora;
 pub mod payout;
 pub mod proof;
 
-use std::future::Future;
+use std::{
+    future::Future,
+    sync::atomic::{AtomicUsize, Ordering},
+};
 
 pub use bitcoin;
 use bitcoin::{BlockHash, OutPoint, ScriptBuf, Txid};
@@ -131,6 +134,108 @@ impl Chain for Source {
     }
     async fn broadcast_package(&self, parent: &[u8], child: &[u8]) -> Result<()> {
         either!(self, broadcast_package(parent, child))
+    }
+}
+
+/// Several sources for a program that can wait and is not believed by anybody. A guardian compares its sources instead.
+///
+/// The one that answered last is read until it gives no answer. What is sent goes to each until one takes it.
+#[derive(Debug)]
+pub struct Sources {
+    all: Vec<Source>,
+    at: AtomicUsize,
+}
+
+impl Sources {
+    /// URLs with commas between them. `None` if there is none.
+    pub fn from_urls(urls: &str) -> Option<Self> {
+        let all: Vec<_> = urls
+            .split(',')
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+            .map(Source::from_url)
+            .collect();
+        (!all.is_empty()).then(|| Self {
+            all,
+            at: AtomicUsize::new(0),
+        })
+    }
+
+    /// Where to look, the one that answered last first.
+    fn turns(&self) -> impl Iterator<Item = (usize, &Source)> {
+        let at = self.at.load(Ordering::Relaxed);
+        let (before, after) = self.all.split_at(at);
+        let after = after.iter().enumerate().map(move |(i, s)| (at + i, s));
+        after.chain(before.iter().enumerate())
+    }
+}
+
+macro_rules! first_answer {
+    ($self:ident, $name:ident($($arg:ident),*)) => {{
+        let mut silent = None;
+        for (at, source) in $self.turns() {
+            match source.$name($($arg),*).await {
+                Err(error @ Error::Unanswered { .. }) => silent = silent.or(Some(error)),
+                answer => {
+                    $self.at.store(at, Ordering::Relaxed);
+                    return answer;
+                }
+            }
+        }
+        Err(silent.expect("there is at least one source"))
+    }};
+}
+
+macro_rules! first_taker {
+    ($self:ident, $name:ident($($arg:ident),*)) => {{
+        let mut worst = None;
+        for (_, source) in $self.turns() {
+            match source.$name($($arg),*).await {
+                Ok(taken) => return Ok(taken),
+                // A refusal says more than silence.
+                Err(error) => match (&worst, &error) {
+                    (None, _) | (Some(Error::Unanswered { .. }), Error::Declined { .. }) => worst = Some(error),
+                    _ => {}
+                },
+            }
+        }
+        Err(worst.expect("there is at least one source"))
+    }};
+}
+
+impl Chain for Sources {
+    async fn tip(&self) -> Result<Tip> {
+        first_answer!(self, tip())
+    }
+    async fn block_hash(&self, height: u32) -> Result<BlockHash> {
+        first_answer!(self, block_hash(height))
+    }
+    async fn header(&self, hash: &BlockHash) -> Result<[u8; 80]> {
+        first_answer!(self, header(hash))
+    }
+    async fn raw_block(&self, hash: &BlockHash) -> Result<Vec<u8>> {
+        first_answer!(self, raw_block(hash))
+    }
+    async fn raw_tx(&self, txid: &Txid) -> Result<Option<Vec<u8>>> {
+        first_answer!(self, raw_tx(txid))
+    }
+    async fn tx_height(&self, txid: &Txid) -> Result<Option<Option<u32>>> {
+        first_answer!(self, tx_height(txid))
+    }
+    async fn is_unspent(&self, outpoint: &OutPoint) -> Result<bool> {
+        first_answer!(self, is_unspent(outpoint))
+    }
+    async fn is_spent_in_block(&self, outpoint: &OutPoint) -> Result<bool> {
+        first_answer!(self, is_spent_in_block(outpoint))
+    }
+    async fn history(&self, script: &ScriptBuf) -> Result<Vec<Received>> {
+        first_answer!(self, history(script))
+    }
+    async fn broadcast(&self, raw: &[u8]) -> Result<Txid> {
+        first_taker!(self, broadcast(raw))
+    }
+    async fn broadcast_package(&self, parent: &[u8], child: &[u8]) -> Result<()> {
+        first_taker!(self, broadcast_package(parent, child))
     }
 }
 

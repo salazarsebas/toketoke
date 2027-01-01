@@ -244,7 +244,7 @@ write(
   [
     `STELLAR_RPC_URL=${rpc}`,
     `STELLAR_PASSPHRASE='${passphrase}'`,
-    `BITCOIN_URL=${lab ? rpcUrl : "https://mempool.space/signet/api"}`,
+    `BITCOIN_URL=${lab ? rpcUrl : "https://mempool.space/signet/api,https://blockstream.info/signet/api"}`,
     `BITCOIN_NETWORK=${lab ? "regtest" : "signet"}`,
     `BRIDGE_CONTRACT=${bridge}`,
     `RELAYER_SECRET=${read<{ stellar_secret: string }>(`${keys}/relayer.json`).stellar_secret}`,
