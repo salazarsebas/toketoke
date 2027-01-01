@@ -797,7 +797,7 @@ export async function seed(): Promise<Json[]> {
         source_chain: from,
         destination_chain: to,
         amount: amountOf(
-          (asset === "strk" ? 250n : 1n) * 10n ** BigInt(decimals - 2),
+          (asset === "strk" ? 5000n : 1n) * 10n ** BigInt(decimals - 2),
           decimals,
         ),
         recipient: deposit ? USER : RECIPIENTS[asset]!(),

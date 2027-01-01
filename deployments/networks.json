@@ -1,5 +1,5 @@
 {
-  "read_at": "2026-12-31T23:59:41.315Z",
+  "read_at": "2027-01-01T03:34:18.528Z",
   "networks": {
     "bitcoin": {
       "name": "Bitcoin signet",
@@ -455,7 +455,7 @@
         "spec": "0.10.3",
         "chain id": "0x534e5f5345504f4c4941",
         "block version": "0.14.4",
-        "class of the vault": "0x50d940bfcadf14bd0031397ec342ff5134604c53a9979ece4f0d01f0759f983",
+        "class of the vault": "0x49f6a26c3b941ba999ad2ef452792c28fe35e1e77f5959c814df53d18713349",
         "class of deposit addresses": "declared",
         "payment to an unused address, l2 gas": 1678800
       }
