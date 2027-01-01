@@ -46,6 +46,7 @@ Described in [`docs/api/openapi.yaml`](docs/api/openapi.yaml). Read it before yo
 
 ### Fixed
 
+- For those who run a server: a database stays with the gateways it began with, and the server does not start on one of others. New gateways count deposits from 0 again, and an old transaction could pass for a new one. Use an empty database after a new deployment.
 - The server uses more than one source of Bitcoin. With one alone, a payout that was signed waited for as long as that source was down.
 - `available` for withdrawals of bitcoin, on the website and in `/v1/status` and `/v1/routes`, is no more than the reserve can pay. Before, it named only what the limit of the bridge left, 3 BTC, even with an empty reserve.
 - `issued.height` in `/v1/reserves` is the ledger of Stellar for Ether, SOL and STRK too. It was the block of the other network, and the website called it a ledger.
