@@ -1,11 +1,11 @@
-//! A coin that lets anybody mint, and that can be told to refuse transfers.
+//! A coin that lets anybody mint, and that can be told to refuse the transfers of an account.
 
 use starknet::ContractAddress;
 
 #[starknet::interface]
 pub trait IMock<T> {
     fn mint(ref self: T, account: ContractAddress, amount: u256);
-    fn refuse(ref self: T);
+    fn refuse(ref self: T, from: ContractAddress);
 }
 
 #[starknet::contract]
@@ -19,7 +19,7 @@ pub mod MockCoin {
     #[storage]
     struct Storage {
         balances: Map<ContractAddress, u256>,
-        refusing: bool,
+        refused: Map<ContractAddress, bool>,
     }
 
     #[abi(embed_v0)]
@@ -29,7 +29,7 @@ pub mod MockCoin {
         }
 
         fn transfer(ref self: ContractState, recipient: ContractAddress, amount: u256) -> bool {
-            if self.refusing.read() {
+            if self.refused.entry(get_caller_address()).read() {
                 return false;
             }
             let from = self.balances.entry(get_caller_address());
@@ -47,8 +47,8 @@ pub mod MockCoin {
             balance.write(balance.read() + amount);
         }
 
-        fn refuse(ref self: ContractState) {
-            self.refusing.write(true);
+        fn refuse(ref self: ContractState, from: ContractAddress) {
+            self.refused.entry(from).write(true);
         }
     }
 }
