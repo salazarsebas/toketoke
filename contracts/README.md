@@ -1,6 +1,6 @@
 # Contracts
 
-Five contracts on Stellar. None of them can be upgraded and none has an administrator. A new version is a new deployment. Four carry the Bitcoin route. The fifth, `gateway`, carries the routes of Ethereum, Solana and Starknet, once per asset, each with an `issuer` of its own.
+Six contracts on Stellar. None of them can be upgraded and none has an administrator. A new version is a new deployment. Four carry the Bitcoin route. The fifth, `gateway`, carries the routes of Ethereum, Solana and Starknet, once per asset, each with an `issuer` of its own. The sixth, `escrow`, is for the way to Thruput: it creates nothing and keeps an asset that exists on Stellar. `shared` is no contract. It is the code that `gateway` and `escrow` have in common.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../docs/diagrams/contracts-calls-dark.svg">
@@ -15,7 +15,13 @@ Five contracts on Stellar. None of them can be upgraded and none has an administ
 
 **`bridge`** holds the rules for the vault on Bitcoin. A deposit becomes tokens with `credit` when it is proven and a quorum has attested it, or goes back with `refuse`. A withdrawal starts with `request`, can be taken back with `cancel`, and becomes a Bitcoin transaction that the contract writes itself in `approve`. The holders of the vault sign what is on record and nothing else, and the record has all they need for that: the transaction, whom it pays, and what the address of every deposit in it stands for. `settle` completes a record with a proof. `report` proves that a coin was spent without a record, and then the bridge closes until both councils name new holders. Whether a depositor can have done it depends on the age of the coin, so after a reorganization `restore` has to show it in its new block first. It trusts `bitcoin-client` for what happened on Bitcoin and the holders of the vault not to sign anything else: five of seven operators and two of three co-signers can steal the reserve together.
 
-**`gateway`** belongs to one vault on another network. `credit` creates tokens for a deposit that a quorum of each registry attests: the issuer uses each deposit id once. `withdraw` takes the tokens of their owner, burns what the vault is to pay, keeps the fee and records the withdrawal for the guardians to sign. It cannot see the other network: it believes the two quorums, and nothing else stands behind a credit. Of its settings only the watchers can change.
+**`gateway`** belongs to one vault on another network. `credit` creates tokens for a deposit that a quorum of each registry attests: the issuer uses each deposit id once. `withdraw` takes the tokens of their owner, burns what the vault is to pay, keeps the fee and records the withdrawal for the guardians to sign. It cannot see the other network: it believes the two quorums, and nothing else stands behind a credit. Of its settings only the watchers and the two smallest fees can change, and no smallest fee can exceed a ceiling that is fixed for good. A lower fee counts at once, a higher one after a delay, and `fees` shows it from the start. `withdraw` refuses a fee above the owner's `max_fee`.
+
+An exchange has one account for many customers and tells them apart by a memo. A `credit` with a memo sends the tokens to the multiplexed address of that account, so the token's own event carries the memo. The registries know no memo. So the guardians attest `sha256(id || memo)` in place of the id, with index 1 in place of 0. Without the other index, the same signatures would pass for a second deposit without a memo.
+
+**`escrow`** keeps one asset while a token on Thruput stands for it. `lock` takes the asset, keeps the fee and announces id, recipient and units in an event. The contract on Thruput checks a proof of that event and believes nobody. The other direction is the weaker one: `release` pays for a burn on Thruput that a quorum of each registry attests, as `gateway` does, and no proof stands behind it. It pays each id once, never faster than its limit, and never more than was locked. The fees are what it has beyond that.
+
+The two contracts name each other, and both addresses are fixed for good. The address of a contract on Stellar follows from network, creator and salt, and not from its settings. So compute the address of the escrow, create the contract on Thruput with it, then create the escrow with the address on Thruput. Nobody can change either later.
 
 ## Who may call what on a gateway
 
@@ -27,8 +33,22 @@ Five contracts on Stellar. None of them can be upgraded and none has an administ
 | `stop_credits` | Any watcher. Lasts until the council calls `resume_credits` |
 | `stop_withdrawals` | Any watcher, for 24 hours, and the same one again after 7 days. The council can end it with `resume_withdrawals` |
 | `appoint` | The council. Names the watchers anew. A watcher who stays has not earned another stop by that |
+| `set_fees` | The council. Lower at once, higher after the delay, never above the ceiling |
 
 A stop blocks `credit` or `withdraw`. It does not reach the vault.
+
+## Who may call what on the escrow
+
+| Call | Who |
+| --- | --- |
+| `lock` | The owner of the asset. It cannot be cancelled |
+| `release` | Anybody, with the attestations of both groups |
+| `collect` | Anybody. Fees go to the treasury, and nothing that is locked |
+| `stop_locks` | Any watcher. Lasts until the council calls `resume_locks` |
+| `stop_releases` | Any watcher, for a fixed time, and the same one again only after a longer pause. The council can end it with `resume_releases` |
+| `appoint`, `set_fees` | The council, as on a gateway |
+
+A stop of locks does not reach what is already locked: it can always be proven on Thruput.
 
 ## Who may call what on the bridge
 
@@ -63,7 +83,7 @@ A stop blocks `credit` or `approve` and nothing else. Whoever has an open reques
 
 ## Cost
 
-The tables below are of the four contracts of the Bitcoin route. `gateway` is not in them.
+The tables below are of the four contracts of the Bitcoin route. `gateway` and `escrow` are not in them.
 
 One transaction may use 400 million instructions, 40 MB of memory, 200 written entries and 132,096 written bytes. Measured with the compiled contracts on the local host. Signatures of the Stellar transaction itself are not included.
 

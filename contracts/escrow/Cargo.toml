@@ -1,0 +1,26 @@
+[package]
+name = "escrow"
+description = "Keeps an asset of Stellar while its token is on Thruput"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+doctest = false
+
+[dependencies]
+shared = { path = "../shared" }
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+ed25519-dalek = "2.2"
+guardian-registry = { path = "../guardian-registry" }
+proptest = "1.7"
+sha2 = "0.10.9"
+soroban-sdk = { workspace = true, features = ["testutils"] }
+
+[lints]
+workspace = true

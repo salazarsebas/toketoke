@@ -26,8 +26,18 @@ const ASSET_TYPE: &str = "Asset(bytes32 network,bytes token)";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Action {
+    /// Create the tokens of a deposit.
     Mint = 1,
+    /// Pay the coins of a withdrawal.
     Release = 2,
+    /// Take the coins at a deposit address into the vault. `source.id` is what the address stands for.
+    Sweep = 3,
+    /// Name new guardians. In this and the next two, `source.id` is the hash of the new groups.
+    Propose = 4,
+    /// The new guardians show that they can sign.
+    Accept = 5,
+    /// Name new guardians because the old ones are gone. Only recovery holders sign it.
+    Recover = 6,
 }
 
 #[derive(Clone, Debug)]

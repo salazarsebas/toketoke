@@ -2,7 +2,7 @@
 //!
 //! It creates tokens for a deposit that operators and co-signers both attest, and burns them for a withdrawal that the
 //! guardians then have the vault pay. Unlike the bridge for Bitcoin it cannot check the other network: it believes a
-//! quorum of both groups. It has no upgrade, and of its settings only the watchers can change.
+//! quorum of both groups. It has no upgrade, and of its settings only the watchers and the smallest fees can change.
 //!
 //! Amounts are units of the token.
 #![no_std]
@@ -10,18 +10,20 @@
 #[cfg(test)]
 extern crate std;
 
+use soroban_sdk::address_payload::AddressPayload;
 use soroban_sdk::auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation};
 use soroban_sdk::token::TokenClient;
-use soroban_sdk::xdr::ToXdr;
+use soroban_sdk::xdr::{FromXdr, ToXdr};
 use soroban_sdk::{
-    Address, BytesN, Env, IntoVal, Vec, contract, contractimpl, panic_with_error, symbol_short, vec,
+    Address, Bytes, BytesN, Env, IntoVal, MuxedAddress, Vec, contract, contractimpl,
+    panic_with_error, symbol_short, vec,
 };
 
 mod types;
 
+use shared::PPM;
 pub use types::*;
 
-const PPM: i128 = 1_000_000;
 /// Why nothing in the instance can be missing.
 const SET: &str = "the constructor stored it";
 
@@ -30,11 +32,12 @@ pub struct Gateway;
 
 #[contractimpl]
 impl Gateway {
-    pub fn __constructor(env: Env, config: Config) {
+    pub fn __constructor(env: Env, config: Config, fees: Fees) {
         // The issuer creates no empty payment, so there is always a fee. And what the vault takes in at least has to
-        // leave something after it.
-        let valid = config.fee_min > 0
-            && config.minimum > config.fee_min
+        // leave something after the highest one that the council could set.
+        let valid = fees.valid(config.fee_ceiling)
+            && config.minimum > config.fee_ceiling
+            && config.fee_delay > 0
             && config.maximum >= config.minimum
             && (0..PPM).contains(&config.fee_ppm)
             && config.vault <= config.last_address
@@ -50,21 +53,29 @@ impl Gateway {
         };
         env.storage().instance().set(&Key::Config, &config);
         env.storage().instance().set(&Key::Stops, &stops);
+        env.storage()
+            .instance()
+            .set(&Key::Fees, &FeePlan::from(fees));
     }
 
     /// Creates tokens for a deposit that a quorum of each group attests. Permissionless: the guardians checked that the
-    /// address the coins were sent to stands for `to`. If `to` cannot receive, the call fails and can be repeated.
+    /// address the coins were sent to stands for `to` and `memo`. If `to` cannot receive, the call fails and can be
+    /// repeated.
+    ///
+    /// A `memo` is for an account that an exchange shares among its customers. The token's own event then carries it.
     pub fn credit(
         env: Env,
         id: BytesN<32>,
         to: Address,
+        memo: Option<u64>,
         units: i128,
         operators: Attestation,
         cosigners: Attestation,
     ) {
         let cfg = Self::config(env.clone());
         demand(&env, !Self::stops(env.clone()).credits, Error::Stopped);
-        let fee = fee(&cfg, units);
+        let least = Self::fees(env.clone()).current.min_in;
+        let fee = shared::fee(units, least, cfg.fee_ppm);
         demand(&env, units > fee, Error::AmountTooSmall);
         // The asset contract would accept all of these.
         let gateway = env.current_contract_address();
@@ -80,35 +91,50 @@ impl Gateway {
             !ours.contains(&&to) && to.exists(),
             Error::BadRecipient,
         );
-        for (registry, a) in [(&cfg.operators, operators), (&cfg.cosigners, cosigners)] {
-            let transfer = Transfer {
-                source: SourceEvent {
-                    network: cfg.network.clone(),
-                    emitter: cfg.vault.clone(),
-                    id: id.clone(),
-                    index: 0,
-                },
-                asset: cfg.asset.clone(),
-                amount: units.unsigned_abs(),
-                recipient: to.clone(),
-                guardian_set: a.guardian_set,
-                expiry: a.expiry,
-            };
-            RegistryClient::new(&env, registry).check(&transfer, &a.quorum);
-        }
+        // The index tells the two kinds apart. Otherwise somebody could take the attested id of a deposit with a memo
+        // for the id of another deposit without one, and credit it a second time.
+        let (attested, index) = match memo {
+            Some(memo) => (memo_id(&env, &id, memo), 1),
+            None => (id.clone(), 0),
+        };
+        let source = SourceEvent {
+            network: cfg.network.clone(),
+            emitter: cfg.vault.clone(),
+            id: attested,
+            index,
+        };
+        let registries = [(&cfg.operators, operators), (&cfg.cosigners, cosigners)];
+        shared::check(&env, registries, &source, &cfg.asset, units, &to);
         // The issuer uses each id once.
-        let payments = vec![&env, (to.clone(), units - fee), (gateway, fee)];
-        IssuerClient::new(&env, &cfg.issuer).mint(&id, &payments);
-        Credited { to, id, units, fee }.publish(&env);
+        let issuer = IssuerClient::new(&env, &cfg.issuer);
+        match memo {
+            None => issuer.mint(&id, &vec![&env, (to.clone(), units - fee), (gateway, fee)]),
+            // Only a transfer can carry a memo.
+            Some(memo) => {
+                let customer = shared_account(&env, &to, memo);
+                issuer.mint(&id, &vec![&env, (gateway.clone(), units)]);
+                TokenClient::new(&env, &cfg.token).transfer(&gateway, &customer, &(units - fee));
+            }
+        }
+        Credited {
+            to,
+            id,
+            memo,
+            units,
+            fee,
+        }
+        .publish(&env);
     }
 
-    /// Takes `units`, burns what the vault is to pay and keeps the fee. Guardians sign the release from the record.
+    /// Takes `units`, burns what the vault is to pay and keeps the fee, unless that is more than `max_fee`. Guardians sign
+    /// the release from the record.
     pub fn withdraw(
         env: Env,
         owner: Address,
         salt: BytesN<32>,
         units: i128,
         recipient: BytesN<32>,
+        max_fee: i128,
     ) -> BytesN<32> {
         owner.require_auth();
         let cfg = Self::config(env.clone());
@@ -124,7 +150,9 @@ impl Gateway {
             Self::withdrawal(env.clone(), id.clone()).is_none(),
             Error::AlreadyRequested,
         );
-        let fee = fee(&cfg, units);
+        let least = Self::fees(env.clone()).current.min_out;
+        let fee = shared::fee(units, least, cfg.fee_ppm);
+        demand(&env, fee <= max_fee, Error::FeeTooHigh);
         // What the vault cannot pay must not be burned.
         demand(&env, units >= cfg.minimum + fee, Error::AmountTooSmall);
         let paid = units - fee;
@@ -211,7 +239,7 @@ impl Gateway {
         let last = s.last.get(i).unwrap_or(0);
         demand(
             &env,
-            last == 0 || now >= last + cfg.stop_pause,
+            shared::may_stop(last, now, cfg.stop_pause),
             Error::StoppedRecently,
         );
         s.last.set(i, now);
@@ -235,18 +263,42 @@ impl Gateway {
         let mut cfg = Self::config(env.clone());
         cfg.council.require_auth();
         let s = Self::stops(env.clone());
-        // A watcher who stays has not earned another stop by that.
-        let last = watchers.iter().map(|w| {
-            let before = cfg.watchers.first_index_of(&w);
-            before.and_then(|i| s.last.get(i)).unwrap_or(0)
-        });
-        let last = Vec::from_iter(&env, last);
+        let last = shared::carry_over(&env, &cfg.watchers, &s.last, &watchers);
         set_stops(&env, &Stops { last, ..s });
         cfg.watchers = watchers;
         env.storage().instance().set(&Key::Config, &cfg);
     }
 
+    /// Changes the smallest fees. Lower ones count at once, higher ones after `fee_delay`, so that everybody can see them
+    /// coming.
+    pub fn set_fees(env: Env, min_in: i128, min_out: i128) {
+        let cfg = Self::config(env.clone());
+        cfg.council.require_auth();
+        let to = Fees { min_in, min_out };
+        demand(&env, to.valid(cfg.fee_ceiling), Error::BadFees);
+        let now = env.ledger().timestamp();
+        let plan = Self::fees(env.clone()).change(to, now, cfg.fee_delay);
+        env.storage().instance().set(&Key::Fees, &plan);
+        let FeePlan {
+            current,
+            next,
+            from,
+        } = plan;
+        FeesSet {
+            current,
+            next,
+            from,
+        }
+        .publish(&env);
+    }
+
     // Reading
+
+    /// The smallest fees now, and which come next and when.
+    pub fn fees(env: Env) -> FeePlan {
+        let plan: FeePlan = env.storage().instance().get(&Key::Fees).expect(SET);
+        plan.at(env.ledger().timestamp())
+    }
 
     pub fn withdrawal(env: Env, id: BytesN<32>) -> Option<Withdrawal> {
         env.storage().persistent().get(&Key::Withdrawal(id))
@@ -272,8 +324,24 @@ fn demand(env: &Env, ok: bool, otherwise: Error) {
     }
 }
 
-fn fee(cfg: &Config, units: i128) -> i128 {
-    cfg.fee_min.max(units * cfg.fee_ppm / PPM)
+/// The id that guardians attest for a deposit with a memo. The registries know no memo, so it is hidden in here.
+fn memo_id(env: &Env, id: &BytesN<32>, memo: u64) -> BytesN<32> {
+    let mut b = Bytes::from(id);
+    b.extend_from_array(&memo.to_be_bytes());
+    env.crypto().sha256(&b).to_bytes()
+}
+
+/// The account `to` for the customer `memo`. The SDK makes such an address only from its text or its XDR.
+fn shared_account(env: &Env, to: &Address, memo: u64) -> MuxedAddress {
+    let Some(AddressPayload::AccountIdPublicKeyEd25519(key)) = AddressPayload::from_address(to)
+    else {
+        panic_with_error!(env, Error::MemoNotAllowed)
+    };
+    // SCV_ADDRESS, SC_ADDRESS_TYPE_MUXED_ACCOUNT, the id, the key.
+    let mut xdr = Bytes::from_array(env, &[0, 0, 0, 18, 0, 0, 0, 2]);
+    xdr.extend_from_array(&memo.to_be_bytes());
+    xdr.append(key.as_ref());
+    MuxedAddress::from_xdr(env, &xdr).expect("this is how XDR writes it")
 }
 
 /// Position of `by` among the watchers, after proving who it is.
