@@ -852,7 +852,7 @@ async function startVaultDeposit(page: Page, asset: string) {
   await page.goto(`/transfer/?asset=${asset}`);
   await expect(page.locator("#amt-limits")).toContainText("per transfer");
   await expect(page.locator("#back")).toBeHidden();
-  await page.getByLabel("You send").fill("10");
+  await page.getByLabel("You send").fill("50");
   if (asset === "eth") await page.getByLabel("You send").fill("0.01");
   if (asset === "sol") await page.getByLabel("You send").fill("0.5");
   await page.getByLabel("Recipient on Stellar").fill(USER);
@@ -871,7 +871,7 @@ async function startVaultWithdrawal(page: Page, asset: keyof typeof THERE) {
   await expect(page.locator("#sender")).toContainText("You have");
   await page
     .getByLabel("You send")
-    .fill(asset === "strk" ? "10" : asset === "sol" ? "0.05" : "0.01");
+    .fill(asset === "strk" ? "50" : asset === "sol" ? "0.05" : "0.01");
   await page.getByLabel(/^Recipient on/).fill(THERE[asset]);
   await page.getByRole("button", { name: "Check and continue" }).click();
 }

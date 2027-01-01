@@ -79,7 +79,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: /STRK/ }).first().click();
       await clean(page, "picker");
       await page.keyboard.press("Escape");
-      await page.getByLabel("You send").fill("10");
+      await page.getByLabel("You send").fill("50");
       await page.getByLabel("Recipient on Stellar").fill(USER);
       await page
         .getByLabel(/^Your (Ethereum|Solana|Starknet) address/)
