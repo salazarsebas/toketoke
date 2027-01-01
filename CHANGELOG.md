@@ -12,6 +12,9 @@ What changes for those who use toketoke or build on it, newest first. A change t
 - TypeScript SDK: transfers of the three assets with `routes` pinned from the deployment file, a new instruction `send_to_vault`, and `vaultAddress`, `readGateway`, `gatewayWithdrawal` and `parseAddress`. It now has runtime dependencies, the hashes and curves of `@noble` and `@scure`.
 - The crates [`toketoke-bitcoin`](crates/bitcoin) and [`toketoke-attestation`](crates/attestation) 0.1.0 are on crates.io ([bitcoin](https://crates.io/crates/toketoke-bitcoin), [attestation](https://crates.io/crates/toketoke-attestation)), and a workflow sends later versions without a stored key.
 
+- Webhooks: give a public https address as `webhook_url` when you create a transfer, and the server sends one signed POST for each change of status. The answer shows `webhook_secret` once. The SDK checks the signature with `verifyWebhook`. See [`docs/api`](docs/api/README.md#webhooks).
+- A daily look at the rules of every network that toketoke uses ([`tools/watch`](tools/watch)). It opens an issue when something changed or is announced.
+
 ### Changed in the API
 
 Described in [`docs/api/openapi.yaml`](docs/api/openapi.yaml). Read it before you update a client.

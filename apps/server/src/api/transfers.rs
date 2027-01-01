@@ -20,6 +20,7 @@ use crate::App;
 use crate::chain::{Bridge, ChainError, Tip};
 use crate::model::{self, Context, SELECT, STELLAR, Transfer, public_id, rfc3339};
 use crate::routes;
+use crate::webhooks::{self, Hook};
 use crate::work::state;
 
 /// How long an unfunded transfer stays open.
@@ -42,6 +43,9 @@ pub struct Request {
     pub sender: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refund_address: Option<String>,
+    /// Where to send a signed POST for each change of status.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub webhook_url: Option<String>,
 }
 
 async fn context(app: &App) -> Result<Context, Problem> {
@@ -132,10 +136,19 @@ pub async fn create(
     {
         return Ok(response);
     }
+    let hook = request
+        .webhook_url
+        .as_deref()
+        .map(Hook::new)
+        .transpose()
+        .map_err(|why| Problem::refused("invalid_webhook_url", "/webhook_url", why))?;
+    // Shown in this answer and never again.
+    let secret = hook.as_ref().map(Hook::secret);
     if let Some(route) = routes::api::pick(&app, &request.asset)? {
         let (id, key) = fresh(given.as_deref());
-        let created = routes::api::create(&app, route, &request, id, key, hash.clone()).await;
-        return answer(&app, id, given.as_deref(), &hash, created).await;
+        let create = routes::api::create(&app, route, &request, id, key, hash.clone());
+        let created = webhooks::NEW.scope(hook, create).await;
+        return answer(&app, id, given.as_deref(), &hash, created, secret).await;
     }
     // No instructions are handed out while the chains cannot be read.
     let bridge: Read<Bridge> = network::last(&app, "bridge").await?.recent()?;
@@ -182,12 +195,15 @@ pub async fn create(
             r.sender.clone().unwrap_or_default()
         },
     };
-    let created = if deposit {
-        create_deposit(&app, r, &new).await
-    } else {
-        create_withdrawal(&app, r, &new).await
+    let create = async {
+        if deposit {
+            create_deposit(&app, r, &new).await
+        } else {
+            create_withdrawal(&app, r, &new).await
+        }
     };
-    answer(&app, id, given.as_deref(), &new.hash, created).await
+    let created = webhooks::NEW.scope(hook, create).await;
+    answer(&app, id, given.as_deref(), &new.hash, created, secret).await
 }
 
 /// The id of a new transfer, and the key it is stored under.
@@ -205,6 +221,7 @@ async fn answer(
     given: Option<&str>,
     hash: &[u8],
     created: Result<(), Problem>,
+    webhook_secret: Option<String>,
 ) -> Result<Response, Problem> {
     if let Err(problem) = created {
         // Another request with the same key got there first.
@@ -218,7 +235,10 @@ async fn answer(
     let transfer = find(app, id)
         .await?
         .ok_or_else(|| Problem::internal("the new transfer is gone"))?;
-    let body = context(app).await?.view(&transfer);
+    let mut body = context(app).await?.view(&transfer);
+    if let Some(secret) = webhook_secret {
+        body["webhook_secret"] = Value::String(secret);
+    }
     let location = format!("/v1/transfers/{}", public_id("tr", id));
     Ok((
         StatusCode::CREATED,
@@ -377,6 +397,9 @@ pub(crate) async fn insert(
     .bind(side.commit.map(<[u8; 32]>::as_slice))
     .execute(&mut *db)
     .await?;
+    if let Ok(Some(hook)) = webhooks::NEW.try_with(Clone::clone) {
+        webhooks::register(db, new.id, &hook).await?;
+    }
     state::record(
         db,
         new.id,

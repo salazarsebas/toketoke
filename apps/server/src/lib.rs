@@ -8,6 +8,7 @@ pub mod model;
 pub mod relay;
 pub mod routes;
 pub mod web;
+pub mod webhooks;
 pub mod work;
 
 use std::sync::Arc;
