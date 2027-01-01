@@ -13,6 +13,7 @@ export interface Transfer {
   step: string | null;
   reason: string | null;
   final: boolean;
+  destination_transaction: { hash: string } | null;
   next_action:
     | { type: "send_to_address"; deposit_address: { address: string } }
     | {

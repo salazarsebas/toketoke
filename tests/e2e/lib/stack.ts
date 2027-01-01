@@ -6,7 +6,8 @@ import { join, resolve } from "node:path";
 import { configDir, writePrivate } from "../../../tools/deploy/src/keys.ts";
 import { build, load } from "../../../tools/deploy/src/wasm.ts";
 import { DATA } from "./regtest.ts";
-import type { Route } from "./routes.ts";
+import { type Route, UNWATCHED } from "./routes.ts";
+import { groupsHash } from "./vaults.ts";
 
 export const REPOSITORY = resolve(import.meta.dir, "../../..");
 const PG_PORT = Number(process.env.E2E_PG_PORT ?? 55433);
@@ -221,6 +222,10 @@ export function guardians(
             coin: route.coin,
             start: route.start,
             rpc: [url, url.replace("127.0.0.1", "localhost")],
+            groups:
+              route.asset === UNWATCHED
+                ? "0".repeat(64)
+                : groupsHash(route.asset),
           };
         }),
       }),

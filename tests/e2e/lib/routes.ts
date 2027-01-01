@@ -10,18 +10,25 @@ export type Route = DeployedRoute & {
   kind: keyof typeof NODES;
   start: number;
   token_asset: string;
-  rules: {
-    minimum: string;
-    maximum: string;
-    fee_min: string;
-    fee_ppm: string;
-  };
+  rules: { minimum: string };
 };
 
 const NODES = { ethereum: anvil, solana, starknet };
 const VARIABLES = { ethereum: "ETH", solana: "SOL", starknet: "STRK" };
 
 export type Kind = keyof typeof NODES;
+
+/**
+ * Seconds of `quiet` and `delay` of the two vaults on whose keys the tests wait. Sepolia
+ * has months.
+ */
+const TIMES = { SOL_VAULT_TIMES: "120,30", STRK_VAULT_TIMES: "90,60" };
+
+/**
+ * The guardians are not given the groups of this vault, so they give it no sign of life,
+ * as if they were gone, and its recovery holders can act.
+ */
+export const UNWATCHED = "strk";
 
 /** Below the order of every curve, which a key of 32 random bytes may not be. */
 export const randomKey = () => `00${randomBytes(31).toString("hex")}`;
@@ -39,7 +46,7 @@ export async function vaultTool(kind: Kind): Promise<VaultTool> {
  */
 export async function networks() {
   const nodes = {} as Record<Kind, Node>;
-  const env: Record<string, string> = {};
+  const env: Record<string, string> = { ...TIMES };
   const stop = async () => {
     await Promise.all(Object.values(nodes).map((node) => node.stop()));
   };
