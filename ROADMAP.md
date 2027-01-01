@@ -29,6 +29,15 @@ They run on the public test networks, with [addresses and the first transfers](d
 | Stellar checking those chains | Today it believes signatures. A light client, or a proof, would replace that trust |
 | Tokens other than the native coins | Only Ether, SOL and STRK move |
 
+## XLM on Thruput
+
+| Missing | Why it matters |
+| --- | --- |
+| A way back that needs no guardians | Stellar could check a burn if Thruput had several independent validators and published their signatures |
+| A second server of Futurenet for the guardians | There is one public one, and they believe it up to their limits |
+| A way out of the escrow when Thruput is reset | XLM that was locked stays there |
+| Transfers, webhooks and the SDK for this route | Locks and burns have paths of their own in the API |
+
 ## Before anybody talks about mainnet
 
 All of these:

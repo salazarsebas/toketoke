@@ -21,6 +21,8 @@ What changes for those who use toketoke or build on it, newest first. A change t
 - Deposits of Ether, SOL and STRK to an account that an exchange shares, with a memo or an address that starts with `M`.
 - Smallest fees per direction that the council can change, announced a day before they rise ([decision 0015](docs/decisions/0015-fees-that-follow-costs.md)).
 
+- XLM to Thruput and back: an escrow on Stellar, and on Futurenet a token and a contract that checks the signatures of Stellar's validators ([thruput](thruput/README.md), [decision 0016](docs/decisions/0016-thruput-believes-stellars-validators.md)). The website has a page for it, and the API `/v1/thruput`, `/v1/thruput/locks/{id}` and `/v1/thruput/burns/{number}`.
+
 ### Changed in the API
 
 Described in [`docs/api/openapi.yaml`](docs/api/openapi.yaml). Read it before you update a client.
