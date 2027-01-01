@@ -28,6 +28,7 @@ They run on the public test networks, with [addresses and the first transfers](d
 | Finality on Ethereum for Starknet | A Starknet deposit counts hours before Ethereum has it |
 | Stellar checking those chains | Today it believes signatures. A light client, or a proof, would replace that trust |
 | Tokens other than the native coins | Only Ether, SOL and STRK move |
+| Refunds in the lists of transfers | A deposit that its depositor took back says `refunded` on its own page, without the transaction, and is not in the list of an address |
 
 ## XLM on Thruput
 
