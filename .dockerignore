@@ -1,4 +1,4 @@
-# Only what infrastructure/Dockerfile copies reaches the build. A key or a local
+# Only what the two Dockerfiles in infrastructure/ copy reaches the build. A key or a local
 # setting that lies around can not end up in a layer.
 *
 !Cargo.toml
@@ -17,6 +17,11 @@
 !bun.lock
 !bunfig.toml
 !infrastructure/guardians.sh
+!infrastructure/relay.sh
+!thruput/relay/package.json
+!thruput/relay/src
+!thruput/builder/package.json
+!thruput/builder/src
 **/target
 **/node_modules
 **/dist

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the container image the same way every time.
+# Build both container images the same way every time: <tag> and <tag>-relay.
 #
 #   ci/image.sh [<tag>]
 set -euo pipefail
@@ -15,5 +15,9 @@ builder=toketoke
 buildkit=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
 docker buildx inspect "$builder" > /dev/null 2>&1 ||
   docker buildx create --name "$builder" --driver docker-container --driver-opt "image=$buildkit"
-docker buildx build --builder "$builder" --file infrastructure/Dockerfile --tag "${1:-toketoke}" \
-  --provenance=false --output type=docker,rewrite-timestamp=true .
+build() {
+  docker buildx build --builder "$builder" --file "infrastructure/$1" --tag "$2" \
+    --provenance=false --output type=docker,rewrite-timestamp=true .
+}
+build Dockerfile "${1:-toketoke}"
+build relay.Dockerfile "${1:-toketoke}-relay"

@@ -413,6 +413,12 @@ async function reviewBurn(): Promise<void> {
     return input("burn-agree").focus();
   }
   const from = { provider, account };
+  // Both were loaded before: one with the wallet, the other to check the recipient.
+  const [{ burnCall }, { burnRecipient }] = await Promise.all([
+    thruputWallet(),
+    stellarSide(),
+  ]);
+  const call = burnCall(pinned, amount.units, burnRecipient(recipient));
   byId("burn-go").hidden = true;
   fill(
     byId("burn-sign"),
@@ -429,7 +435,11 @@ async function reviewBurn(): Promise<void> {
       button: "Burn with your Thruput wallet",
       other: {
         waiting: "Waiting for your wallet and for Thruput…",
-        help: "Your Thruput wallet shows what it signs before you approve it. It has to be set to the network of this page.",
+        help: "Your Thruput wallet shows three calls before you approve them. It has to be set to the network of this page. Thruput Wallet 0.1.1 reads a newer format of contracts than Futurenet takes, so it calls the second one “Unknown call”. What it shows there has to be the same as here:",
+        shown: [
+          ["Selector", call.selector],
+          ["Calldata", call.calldata],
+        ],
       },
       sign: async () => {
         const [{ burn, BurnFailed }, { burnRecipient, exists }] =

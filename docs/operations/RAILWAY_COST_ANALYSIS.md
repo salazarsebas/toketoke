@@ -1,12 +1,13 @@
 # What hosting the testnet release on Railway costs
 
-Date: 2026-12-31. Nothing is deployed on Railway yet. The figures come from the
+Date: 2027-01-01. Nothing was deployed on Railway when this was written. The figures come from the
 lab with all four networks on a developer's machine, and no bill has confirmed
 them.
 
 **Expected: 5 USD a month**, the price of the Hobby plan, which includes 5 USD
-of usage. We expect to use about 4.30 USD of it. If every service sat at its
-limit all month, usage and the bill would be about 7.80 USD.
+of usage. We expect to use about 4.65 USD of it. If every service sat at its
+limit all month, usage and the bill would be about 9.05 USD. Other projects of
+the same workspace share the 5 USD.
 
 ## Prices
 
@@ -25,19 +26,20 @@ nothing.
 
 ## Per service
 
-USD for one month, with Bitcoin, Ethereum, Solana and Starknet.
+USD for one month, with Bitcoin, Ethereum, Solana, Starknet and Thruput.
 
 | Service | Memory limit | Expected memory | Expected | At the limit |
 | --- | --- | --- | --- | --- |
 | `server` | 96 MB | 40 MB | 0.39 | 0.94 |
 | `guardians`, ten keys in one process | 96 MB | 40 MB | 0.39 | 0.94 |
+| `relay`, for Thruput | 128 MB | 30 MB | 0.29 | 1.25 |
 | `postgres` | 256 MB | 150 MB | 1.46 | 2.50 |
-| CPU, all three, 0.05 vCPU expected | | | 1.00 | 1.60 |
-| Volumes (database, guardian journals) under 1 GB | | | 0.15 | 0.23 |
+| CPU, all four, 0.05 vCPU expected | | | 1.00 | 1.60 |
+| Volumes (database, guardian journals, waiting locks) under 1 GB | | | 0.15 | 0.23 |
 | Backups of both volumes | | | 0.10 | 0.20 |
 | Questions to the five networks, 15 GB sent | | | 0.75 | 1.00 |
 | Visitors, 2 GB sent. 8 GB are one request a second | | | 0.10 | 0.40 |
-| **Usage** | | | **4.34** | **7.81** |
+| **Usage** | | | **4.63** | **9.06** |
 
 What the lab used with nobody visiting, measured over 40 seconds:
 
@@ -46,6 +48,7 @@ What the lab used with nobody visiting, measured over 40 seconds:
 | `server` | 7 MB | 0.009 vCPU |
 | each of two guardian processes | 4 MB | under 0.001 vCPU |
 | `postgres` | 74 to 89 MB | 0.016 vCPU |
+| `relay`, on its own in a container | 22 MB, and 62 MB while it proves a large ledger | under 0.001 vCPU |
 
 A vCPU in a data center is slower than a core of that machine, so the table
 above counts twice the processor time.

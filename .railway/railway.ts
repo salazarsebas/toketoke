@@ -1,8 +1,9 @@
 // The hosted testnet release: the server with the website, the test operators
-// and co-signers, and PostgreSQL. infrastructure/railway.sh applies it.
+// and co-signers, the relay for Thruput, and PostgreSQL.
+// infrastructure/railway.sh applies it.
 //
 // Memory is what Railway bills most, file cache included, so the limits below
-// are the budget: 96 + 96 + 256 MB held all month is 4.48 USD at 10 USD per GB.
+// are the budget: 96 + 96 + 128 + 256 MB held all month is 5.63 USD at 10 USD per GB.
 // docs/operations/RAILWAY_COST_ANALYSIS.md has the rest.
 import { defineRailway, image, preserve, project, service, volume } from "railway/iac";
 
@@ -19,6 +20,14 @@ interface Route {
   contracts: { gateway: string };
 }
 
+/** XLM on Thruput, as far as the settings need it. */
+interface Thruput {
+  rpc: string;
+  network: string;
+  bridge: string;
+  contracts: { escrow: string };
+}
+
 // For each network beside Bitcoin two servers, run by different people, that answer ten guardians at once without a
 // key. The guardians compare them, and the server uses the first, which on Ethereum has to keep the logs of the vault
 // since it was made. A vault is served as soon as the deployment names it.
@@ -27,7 +36,14 @@ const NODES = {
   SOL: ["https://api.devnet.solana.com", "https://rpc.magicblock.app/devnet"],
   STRK: ["https://starknet-sepolia-rpc.publicnode.com", "https://starknet-sepolia.drpc.org"],
 };
-const routes = (deployment as { routes?: Route[] }).routes ?? [];
+// The guardians of each vault, as we compared them: the hash that a guardian logs for the groups it finds there. After a
+// change of keys it is another one, and until it is replaced here no guardian gives its sign of life for that vault.
+const GROUPS = {
+  ETH: "615fe9a8282c2e1ede97c7ecd8fc6b853fb9e67b74ed54a9463acab0332f68bc",
+  SOL: "5ad418e92b26a06d0263665767343131533998c234e61986e645acbfd192cf3a",
+  STRK: "2f6b749eda35c0442a8aed528d819f8c4f1bacb203666e335d9ec5d381553e92",
+};
+const { routes = [], thruput } = deployment as { routes?: Route[]; thruput?: Thruput };
 
 const MB = 1024 * 1024;
 const region = "us-east4-eqdc4a";
@@ -37,11 +53,17 @@ const build = {
   dockerfilePath: "infrastructure/Dockerfile",
   watchPatterns: ["apps/**", "crates/**", "packages/**", "infrastructure/**", "deployments/**", "Cargo.lock", "bun.lock"],
 };
+const relayBuild = {
+  builder: "DOCKERFILE" as const,
+  dockerfilePath: "infrastructure/relay.Dockerfile",
+  watchPatterns: ["thruput/relay/**", "thruput/builder/**", "infrastructure/relay*", "deployments/**", "bun.lock"],
+};
 const limits = (mb: number) => ({ containers: { memoryBytes: mb * MB, cpu: 1 } });
 
 export default defineRailway(() => {
   const databaseData = volume("postgres-data", { region, sizeMB: 1024 });
   const journals = volume("guardian-journals", { region, sizeMB: 512 });
+  const locks = volume("relay-locks", { region, sizeMB: 512 });
 
   // An image of our choosing and not the database product of the platform,
   // which takes no memory limit from this file.
@@ -91,6 +113,8 @@ export default defineRailway(() => {
           [`${symbol}_KEY`, preserve()],
         ]),
       ),
+      // The website reads balances on Thruput itself, so the browser has to be allowed to.
+      ...(thruput ? { THRUPUT_RPC_URL: thruput.rpc, CONNECT_SOURCES: new URL(thruput.rpc).origin } : {}),
     },
     deploy: { limitOverride: limits(96), restartPolicyType: "ALWAYS", drainingSeconds: 40 },
   });
@@ -124,14 +148,45 @@ export default defineRailway(() => {
           coin,
           start,
           rpc: NODES[symbol],
+          groups: GROUPS[symbol],
         })),
+        // Futurenet has one public server, so that one is believed.
+        ...(thruput
+          ? {
+              thruput: {
+                escrow: thruput.contracts.escrow,
+                network: thruput.network,
+                bridge: thruput.bridge,
+                rpc: [thruput.rpc],
+              },
+            }
+          : {}),
       }),
       ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`GUARDIAN_IDENTITY_${i + 1}`, preserve()])),
     },
     deploy: { limitOverride: limits(96), restartPolicyType: "ALWAYS" },
   });
 
+  // Proves locks of XLM on Thruput. It holds no right over anything, and anybody can run another one.
+  const relay = service("relay", {
+    source: { type: "github", ...source },
+    build: relayBuild,
+    replicas: { [region]: 1 },
+    // Locks that wait for their proof. Stellar's RPC forgets them after a week.
+    volumeMounts: { "/state": locks },
+    env: {
+      // As for the guardians: the start script takes the volume over and drops to an unprivileged user.
+      RAILWAY_RUN_UID: "0",
+      // A file for each bridge, because the relay refuses one that is about another.
+      WAITING: `/state/locks-${thruput?.bridge.slice(0, 8)}.json`,
+      // Pays for the calls, with the coin of Futurenet.
+      RELAY_KEY: preserve(),
+    },
+    // It uses 22 MB, and 62 MB while it proves a large ledger.
+    deploy: { limitOverride: limits(128), restartPolicyType: "ALWAYS" },
+  });
+
   return project("toketoke", {
-    resources: [databaseData, journals, postgres, server, guardians],
+    resources: [databaseData, journals, postgres, server, guardians, ...(thruput ? [locks, relay] : [])],
   });
 });
