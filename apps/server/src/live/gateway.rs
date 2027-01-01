@@ -51,12 +51,24 @@ impl<T: Copy> Remembered<T> {
     }
 }
 
-fn attestation(a: &Attestation) -> Result<ScVal> {
+pub(super) fn attestation(a: &Attestation) -> Result<ScVal> {
     bridge::attestation(a.guardian_set, a.expiry, &a.signatures).map_err(refused)
 }
 
-fn units(n: i128) -> u64 {
+pub(super) fn units(n: i128) -> u64 {
     u64::try_from(n.max(0)).unwrap_or(u64::MAX)
+}
+
+pub(super) fn plan(plan: &gateway::FeePlan) -> FeePlan {
+    let least = |f: &gateway::Fees| Least {
+        min_in: units(f.min_in),
+        min_out: units(f.min_out),
+    };
+    FeePlan {
+        current: least(&plan.current),
+        next: least(&plan.next),
+        from: plan.from,
+    }
 }
 
 impl Live {
@@ -168,15 +180,7 @@ impl Gateways for Live {
 
     async fn gateway_fees(&self, contract: &str) -> Result<FeePlan> {
         let plan = self.gateway(contract).fees().await.map_err(from_read)?;
-        let least = |f: gateway::Fees| Least {
-            min_in: units(f.min_in),
-            min_out: units(f.min_out),
-        };
-        Ok(FeePlan {
-            current: least(plan.current),
-            next: least(plan.next),
-            from: plan.from,
-        })
+        Ok(self::plan(&plan))
     }
 
     async fn current_set(&self, registry: &str) -> Result<Current> {

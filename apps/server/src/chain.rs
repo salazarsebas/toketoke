@@ -5,7 +5,10 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
+use toketoke_attestation::Word;
+
 use crate::routes::{Current, FeePlan, Route};
+use crate::thruput;
 
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
@@ -321,6 +324,15 @@ pub enum Call {
         operators: Attestation,
         cosigners: Attestation,
     },
+    /// Has the escrow pay for a burn on Thruput.
+    Release {
+        escrow: String,
+        id: [u8; 32],
+        to: String,
+        units: u64,
+        operators: Attestation,
+        cosigners: Attestation,
+    },
 }
 
 /// A quorum of one group of guardians: signatures with the position of their key in the registry's set.
@@ -409,6 +421,27 @@ pub trait Gateways: Send + Sync {
     async fn holder(&self, address: &str, asset: &str) -> Result<AccountState>;
 }
 
+/// The escrow and our contract on Thruput. None of these is asked when `thruput` is None.
+#[async_trait]
+pub trait Thruput: Send + Sync {
+    /// The deployment, if this server was given one and a server of Thruput.
+    fn thruput(&self) -> Option<&thruput::Deployment>;
+    /// The id of the Stellar network, as attestations name it.
+    fn stellar_network(&self) -> Word;
+    /// The server of Thruput serves the right network, and both contracts belong to each other.
+    async fn thruput_checked(&self) -> Result<()>;
+    async fn thruput_bridge(&self) -> Result<thruput::Bridge>;
+    async fn thruput_escrow(&self) -> Result<thruput::Escrow>;
+    /// Events after `cursor`, oldest first, and the cursor to pass next time.
+    async fn thruput_events(&self, cursor: Option<&str>) -> Result<(Vec<thruput::Event>, String)>;
+    async fn thruput_lock(&self, id: &Word) -> Result<Option<thruput::Lock>>;
+    /// Whether the tokens of a lock were made.
+    async fn thruput_paid(&self, lock: &Word) -> Result<bool>;
+    async fn thruput_burned(&self, number: u64) -> Result<Option<thruput::Burn>>;
+    /// Whether the escrow paid for the burn with this id.
+    async fn thruput_released(&self, id: &Word) -> Result<bool>;
+}
+
 /// Signed and not sent. Times are the chain's own.
 #[derive(Debug, Clone)]
 pub struct Prepared {
@@ -429,7 +462,7 @@ pub enum Fate {
 }
 
 #[async_trait]
-pub trait Chains: Gateways {
+pub trait Chains: Gateways + Thruput {
     async fn bridge(&self) -> Result<Bridge>;
     async fn bitcoin_tip(&self) -> Result<Tip>;
 

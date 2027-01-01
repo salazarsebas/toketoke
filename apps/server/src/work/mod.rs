@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 
-use crate::{App, routes, webhooks};
+use crate::{App, routes, thruput, webhooks};
 
 /// Kind and seconds between two runs.
 const PERIODIC: [(&str, u64); 8] = [
@@ -31,7 +31,7 @@ const RELOCATE: (&str, u64) = ("relocate", 600);
 /// Longer than any pass should take. A dead worker's job comes back after it.
 const LEASE: Duration = Duration::from_secs(120);
 const IDLE: Duration = Duration::from_millis(500);
-/// For Bitcoin and Stellar. Each route adds one, so that a network that does not answer holds up nobody else.
+/// For Bitcoin and Stellar. Each route and Thruput add one, so that a network that does not answer holds up nobody else.
 const LOOPS: usize = 3;
 
 /// How often the open transaction on Stellar is looked at, as long as there are answers. A ledger closes every 5
@@ -46,7 +46,9 @@ const ROUTE_SECONDS: u64 = 5;
 pub async fn seed(app: &App) -> sqlx::Result<()> {
     let routes = app.chains.routes().iter();
     let kinds = PERIODIC.iter().chain([&RELOCATE]).map(|(k, _)| (*k).into());
-    for kind in kinds.chain(routes.map(|r| format!("{ROUTE}{}", r.asset()))) {
+    let kinds = kinds.chain(routes.map(|r| format!("{ROUTE}{}", r.asset())));
+    let thruput = app.chains.thruput().map(|_| thruput::JOB.into());
+    for kind in kinds.chain(thruput) {
         sqlx::query(
             "INSERT INTO jobs (kind, dedup_key) VALUES ($1, $1) ON CONFLICT (dedup_key) DO NOTHING",
         )
@@ -67,7 +69,7 @@ pub async fn step(app: &App) -> sqlx::Result<bool> {
         .iter()
         .chain([&RELOCATE])
         .find(|(k, _)| *k == job.kind);
-    let other = if job.kind.starts_with(ROUTE) {
+    let other = if job.kind.starts_with(ROUTE) || job.kind == thruput::JOB {
         ROUTE_SECONDS
     } else {
         60
@@ -95,6 +97,10 @@ pub async fn run(app: &App, kind: &str) -> anyhow::Result<()> {
             .await
             .map(|_| ()),
         "relocate" => deposits::relocate(app).await,
+        thruput::JOB => match app.chains.thruput() {
+            Some(deployment) => thruput::work::pass(app, deployment).await,
+            None => anyhow::bail!("Thruput is not served here"),
+        },
         // Not a row in `jobs`, which would be two writes a second for nothing. `serve` calls it.
         "sent" => submit::follow(app).await,
         other => match other
@@ -109,25 +115,26 @@ pub async fn run(app: &App, kind: &str) -> anyhow::Result<()> {
 
 /// Runs until `stop` turns true. A pass that is running is finished first.
 pub async fn serve(app: App, stop: watch::Receiver<bool>) {
-    let loops: Vec<_> = (0..LOOPS + app.chains.routes().len())
-        .map(|_| {
-            let (app, mut stop) = (app.clone(), stop.clone());
-            tokio::spawn(async move {
-                while !*stop.borrow() {
-                    let worked = step(&app).await.unwrap_or_else(|error| {
-                        tracing::error!(%error, "the queue cannot be read");
-                        false
-                    });
-                    if !worked {
-                        tokio::select! {
-                            () = tokio::time::sleep(IDLE) => {}
-                            _ = stop.changed() => {}
+    let loops: Vec<_> =
+        (0..LOOPS + app.chains.routes().len() + usize::from(app.chains.thruput().is_some()))
+            .map(|_| {
+                let (app, mut stop) = (app.clone(), stop.clone());
+                tokio::spawn(async move {
+                    while !*stop.borrow() {
+                        let worked = step(&app).await.unwrap_or_else(|error| {
+                            tracing::error!(%error, "the queue cannot be read");
+                            false
+                        });
+                        if !worked {
+                            tokio::select! {
+                                () = tokio::time::sleep(IDLE) => {}
+                                _ = stop.changed() => {}
+                            }
                         }
                     }
-                }
+                })
             })
-        })
-        .collect();
+            .collect();
     // Apart from the loops, so that a receiver that is slow holds up no job.
     let hooks = match webhooks::Sender::new() {
         Ok(sender) => Some(tokio::spawn(webhooks::serve(

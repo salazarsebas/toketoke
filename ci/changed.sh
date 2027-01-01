@@ -9,8 +9,8 @@
 # checked before anybody thinks of adding it here.
 set -euo pipefail
 
-rust=false contracts=false vaults=false typescript=false workflows=false
-everything() { rust=true contracts=true vaults=true typescript=true workflows=true; }
+rust=false contracts=false vaults=false thruput=false typescript=false workflows=false
+everything() { rust=true contracts=true vaults=true thruput=true typescript=true workflows=true; }
 
 if [ "${1:-}" = - ]; then
   files=$(cat)
@@ -30,6 +30,8 @@ while IFS= read -r file; do
     crates/chains/* | crates/attestation/*) rust=true contracts=true vaults=true ;;
     # The deployment reads what is built there.
     vaults/*) rust=true vaults=true typescript=true ;;
+    # The relay and the deployment there are packages like the others.
+    thruput/*) thruput=true typescript=true ;;
     # A contract may use a crate, so it is built again when one changes.
     crates/* | contracts/* | Cargo.toml) rust=true contracts=true ;;
     apps/server/* | Cargo.lock | clippy.toml | rustfmt.toml) rust=true ;;
@@ -48,4 +50,4 @@ while IFS= read -r file; do
   esac
 done <<< "$files"
 
-printf '%s\n' "rust=$rust" "contracts=$contracts" "vaults=$vaults" "typescript=$typescript" "workflows=$workflows"
+printf '%s\n' "rust=$rust" "contracts=$contracts" "vaults=$vaults" "thruput=$thruput" "typescript=$typescript" "workflows=$workflows"

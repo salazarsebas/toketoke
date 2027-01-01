@@ -7,6 +7,7 @@ pub mod live;
 pub mod model;
 pub mod relay;
 pub mod routes;
+pub mod thruput;
 pub mod web;
 pub mod webhooks;
 pub mod work;

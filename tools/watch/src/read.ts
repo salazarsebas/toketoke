@@ -24,6 +24,7 @@ const ATTEMPTS = 3;
 export interface Net {
   get(url: string): Promise<unknown>;
   text(url: string): Promise<string>;
+  bytes(url: string): Promise<Buffer>;
   rpc<T>(url: string, method: string, params?: unknown): Promise<T>;
 }
 
@@ -32,7 +33,7 @@ export function net(
   pause = 2000,
   timeout = TIMEOUT,
 ): Net {
-  async function request(url: string, init: RequestInit): Promise<string> {
+  async function request(url: string, init: RequestInit): Promise<Buffer> {
     let why = "";
     for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
       try {
@@ -40,7 +41,7 @@ export function net(
           ...init,
           signal: AbortSignal.timeout(timeout),
         });
-        const body = await response.text();
+        const body = Buffer.from(await response.arrayBuffer());
         // Some servers answer a JSON-RPC error with a status of its own.
         if (response.ok || body.includes('"jsonrpc"')) return body;
         why = `HTTP ${response.status}`;
@@ -52,16 +53,17 @@ export function net(
     throw new Unread(why);
   }
 
-  function json(body: string): unknown {
+  function json(body: Buffer): unknown {
     try {
-      return JSON.parse(body) as unknown;
+      return JSON.parse(body.toString()) as unknown;
     } catch {
       throw new Unread("the answer is no JSON");
     }
   }
 
   return {
-    text: (url) => request(url, {}),
+    text: async (url) => (await request(url, {})).toString(),
+    bytes: (url) => request(url, {}),
     get: async (url) => json(await request(url, {})),
     async rpc<T>(url: string, method: string, params?: unknown) {
       const answer = json(

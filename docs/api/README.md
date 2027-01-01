@@ -113,6 +113,15 @@ The other way, the request has `sender` and `recipient` and the answer is one ca
 
 For these routes you trust more: Stellar does not check those chains itself. It believes a quorum of the operators and one of the co-signers that a deposit happened, and the same two groups can release what a vault holds, up to its daily limit.
 
+## XLM on Thruput
+
+If the server serves it, `GET /v1/thruput` has the addresses, limits and fees. There are no transfers here. You make the calls yourself:
+
+- **To Thruput**: `lock` on the escrow. Anybody can prove it there, no guardian takes part, and `GET /v1/thruput/locks/{id}` says when the tokens are made.
+- **Back**: `burn` on the token. The same two groups of guardians sign, then the escrow pays. `GET /v1/thruput/burns/{number}` says how far it is. A burn cannot be taken back, and it waits for as long as the recipient does not exist on Stellar.
+
+[thruput/README.md](../../thruput/README.md) says what you trust in each direction.
+
 ## What you have to trust
 
 - **The guardians.** Five of seven operators and two of three co-signers release the reserve together. If both groups are compromised, it can be stolen. If they disappear, a third group can return it after about six months. No single key can close the way out.

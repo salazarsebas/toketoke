@@ -33,6 +33,7 @@ jobs:
       rust: ${{ steps.changed.outputs.rust }}
       contracts: ${{ steps.changed.outputs.contracts }}
       vaults: ${{ steps.changed.outputs.vaults }}
+      thruput: ${{ steps.changed.outputs.thruput }}
       typescript: ${{ steps.changed.outputs.typescript }}
       workflows: ${{ steps.changed.outputs.workflows }}
     steps:
@@ -127,6 +128,28 @@ jobs:
           name: vault.so
           path: vaults/solana/target/deploy/toketoke_solana_vault.so
           retention-days: 7
+
+  # Client and bridge on Thruput, as native code, as the guests that are deployed,
+  # and on a local node.
+  thruput:
+    needs: changes
+    if: needs.changes.outputs.thruput != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v6.1.0
+        with:
+          key: thruput-${{ hashFiles('thruput/rust-toolchain.toml', 'thruput/Cargo.lock') }}
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            thruput/target
+      - run: ci/thruput.sh
 
   typescript:
     needs: changes
@@ -223,7 +246,7 @@ jobs:
   # cancelled, because GitHub takes a required check that was skipped as passed.
   ci-ok:
     if: always()
-    needs: [changes, rust, contracts, vaults, typescript, browser, image, e2e, workflows, security]
+    needs: [changes, rust, contracts, vaults, thruput, typescript, browser, image, e2e, workflows, security]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}

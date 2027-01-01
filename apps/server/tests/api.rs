@@ -2,6 +2,9 @@
 
 #[allow(dead_code)]
 mod common;
+#[path = "common/thruput.rs"]
+#[allow(dead_code)]
+mod crossing;
 #[path = "common/routes.rs"]
 #[allow(dead_code)]
 mod routes;
@@ -214,6 +217,45 @@ async fn answers_about_routes_match_the_openapi_file() {
     check(&t, "/v1/transfers", named("TransferPage")).await;
     let reserves = check(&t, "/v1/reserves", list("Reserve")).await;
     assert_eq!(reserves["data"][1]["status"], "covered", "{reserves}");
+}
+
+#[tokio::test]
+async fn answers_about_thruput_match_the_openapi_file() {
+    let Some(t) = crossing::serving("api_thruput").await else {
+        return;
+    };
+    assert_eq!(t.get("/v1/thruput").await.0, 503, "nothing was read yet");
+    for paid in [20, 30] {
+        t.chains
+            .state()
+            .thruput
+            .burns
+            .push(toketoke_server::thruput::Burn {
+                owner: [3; 32],
+                recipient: ACCOUNT.into(),
+                units: paid * crossing::XLM,
+                at: 1_700_000_000,
+            });
+    }
+    let released = toketoke_server::thruput::Event::Released {
+        id: [0; 32],
+        fee: 9,
+        tx: [8; 32],
+    };
+    t.chains.state().thruput.released.insert([0; 32]);
+    t.chains.state().thruput.events.push(released);
+    t.run("thruput").await;
+    let found = check(&t, "/v1/thruput", named("Thruput")).await;
+    assert_eq!(found["to_stellar"]["available"]["units"], "400000000");
+    assert_eq!(found["locked"]["units"], "800000000");
+    assert_eq!(found["supply"]["units"], "500000000");
+    let lock = format!("/v1/thruput/locks/{}", hex::encode([1; 32]));
+    check(&t, &lock, named("ThruputLock")).await;
+    for (number, status) in [(0, "completed"), (1, "authorizing")] {
+        let path = format!("/v1/thruput/burns/{number}");
+        let burn = check(&t, &path, named("ThruputBurn")).await;
+        assert_eq!(burn["status"], status);
+    }
 }
 
 #[tokio::test]

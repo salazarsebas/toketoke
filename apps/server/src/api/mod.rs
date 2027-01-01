@@ -8,6 +8,7 @@ use axum::Router;
 use axum::routing::{get, post};
 
 use crate::App;
+use crate::thruput::api as thruput;
 
 pub fn router() -> Router<App> {
     Router::new()
@@ -21,5 +22,8 @@ pub fn router() -> Router<App> {
             post(transfers::create).get(transfers::list),
         )
         .route("/v1/transfers/{id}", get(transfers::read))
+        .route("/v1/thruput", get(thruput::overview))
+        .route("/v1/thruput/locks/{id}", get(thruput::lock))
+        .route("/v1/thruput/burns/{number}", get(thruput::burn))
         .route("/v1/transactions/{chain}/{hash}", get(transfers::lookup))
 }

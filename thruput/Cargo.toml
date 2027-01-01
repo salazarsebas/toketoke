@@ -1,0 +1,45 @@
+# A workspace of its own: the lock file, the toolchain and .cargo decide which bytes are deployed.
+[workspace]
+resolver = "3"
+members = ["bridge", "client", "proof", "tests"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/salazarsebas/toketoke"
+publish = false
+
+# What the CLI 0.48.0 of Futurenet's release 0.1.38 goes with.
+[workspace.dependencies]
+thruput-sdk = { version = "=0.64.0", features = ["alloc"] }
+thruput-erc20-if = "=0.1.79"
+thruput-erc20-metadata-if = "=0.1.79"
+toketoke-stellar-proof = { path = "proof" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+arithmetic_side_effects = "allow"
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_sign_loss = "warn"
+unwrap_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
+# The tests hash and verify a lot.
+[profile.dev.package."*"]
+opt-level = 2
+
+# The project template wraps on overflow. Here it traps.
+[profile.release]
+opt-level = 3
+overflow-checks = true
+debug = false
+strip = "symbols"
+debug-assertions = false
+panic = "abort"
+lto = true
+codegen-units = 1

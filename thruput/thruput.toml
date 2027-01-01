@@ -1,0 +1,6 @@
+# The CLI needs this file to know that the folder is a project. Nothing is deployed from it yet.
+[profile.local]
+network = "local"
+
+[profile.futurenet]
+network = "futurenet"

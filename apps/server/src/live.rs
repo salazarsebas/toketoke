@@ -39,6 +39,7 @@ use crate::chain::{
 use crate::routes::{Current, Deployment, Route};
 
 mod gateway;
+mod thruput;
 
 /// The views of the bridge are simulated calls, so one reading serves every job for a moment.
 const CACHE: Duration = Duration::from_secs(10);
@@ -79,6 +80,7 @@ pub struct Live {
     /// A node indexes one new address at a time and refuses the second one meanwhile.
     indexing: Mutex<()>,
     routes: Vec<Arc<Route>>,
+    thruput: Option<thruput::Reached>,
 }
 
 /// Secrets are read once and never printed.
@@ -98,6 +100,8 @@ pub struct Settings {
     pub members: Vec<Listed>,
     /// The routes that have a server to ask.
     pub routes: Vec<Reached>,
+    /// The escrow for Thruput, and a server of that network.
+    pub thruput: Option<(crate::thruput::Deployment, String)>,
 }
 
 /// A route of the deployment, the server of its network and the secret of our account there.
@@ -123,6 +127,7 @@ struct DeploymentFile {
     bitcoin: Option<BitcoinSide>,
     #[serde(default)]
     routes: Vec<Deployment>,
+    thruput: Option<crate::thruput::Deployment>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -191,6 +196,8 @@ impl Settings {
             start: file.bitcoin.map(|b| b.checkpoint.height),
             members: file.members,
             routes: reached(file.routes, &get)?,
+            // Off without its URL, like a route.
+            thruput: file.thruput.zip(get("THRUPUT_RPC_URL")),
         })
     }
 }
@@ -266,8 +273,11 @@ impl Live {
             .into_iter()
             .map(|r| Route::open(r.deployment, network.0, &r.url, r.key).map(Arc::new))
             .collect::<anyhow::Result<_>>()?;
+        let thruput = s.thruput;
+        let thruput = thruput.map(|(d, url)| thruput::Reached::new(d, network.0, &url));
         Ok(Self {
             routes,
+            thruput: thruput.transpose()?,
             rpc: Rpc::new(Http::new(s.rpc_url.clone())),
             http: Http::new(s.rpc_url),
             listed: s.members,
@@ -651,6 +661,9 @@ impl Live {
         if let Call::RouteCredit { .. } = call {
             return self.route_credit(call).await;
         }
+        if let Call::Release { .. } = call {
+            return self.release(call).await;
+        }
         let (bridge, config) = self.state().await?;
         let own = self.contract.clone();
         Ok(Some(match call {
@@ -731,7 +744,7 @@ impl Live {
                     ],
                 )
             }
-            Call::RouteCredit { .. } => return Ok(None),
+            Call::RouteCredit { .. } | Call::Release { .. } => return Ok(None),
             Call::Relocate { deposits } => {
                 let mut points = Vec::new();
                 let mut total = 0;

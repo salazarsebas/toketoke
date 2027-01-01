@@ -18,8 +18,8 @@ use crate::api::network::{self, Read};
 use crate::api::problem::Problem;
 use crate::chain::{Bridge, Deposit, Tip};
 use crate::model::{self, bitcoin_hex};
-use crate::routes;
 use crate::work::deposits::{FRESH_BLOCKS, OPEN, Open};
+use crate::{routes, thruput};
 
 /// Guardians leave an attestation that expires later than this alone.
 pub(crate) const RENEW_SECONDS: i64 = 3600;
@@ -43,6 +43,10 @@ pub fn router() -> Router<App> {
         .route("/relay/v1/route-signatures", post(routes::relay::signature))
         .route("/relay/v1/route-sweeps", post(routes::relay::sweep))
         .route("/relay/v1/route-lives", post(routes::relay::life))
+        .route(
+            "/relay/v1/burn-attestations",
+            post(thruput::relay::attestation),
+        )
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(Extension(Shared::default()))
 }
@@ -125,6 +129,9 @@ async fn gather(app: &App) -> Result<Value, Problem> {
         work["sweeps"] = Value::Array(routes.sweeps);
         work["credits"] = Value::Array(routes.credits);
         work["releases"] = Value::Array(routes.releases);
+    }
+    if app.chains.thruput().is_some() {
+        work["burns"] = Value::Array(thruput::relay::work(app).await?);
     }
     Ok(work)
 }

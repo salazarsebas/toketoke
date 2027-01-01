@@ -1,8 +1,8 @@
 //! Sign, store, send. A second transaction is built only when the first one is provably over.
 
 use super::{ROUTE, queue};
-use crate::App;
 use crate::chain::{Call, Fate, Prepared};
+use crate::{App, thruput};
 
 /// A purpose that just failed waits this long before it is tried again.
 const COOL_OFF_SECONDS: i32 = 60;
@@ -153,7 +153,11 @@ async fn record(app: &App, tx: &Prepared, fate: Fate) -> sqlx::Result<()> {
     )
     .fetch_all(&app.db)
     .await?;
-    let kinds: Vec<String> = assets
+    let burns: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM thruput_burns WHERE NOT released)")
+            .fetch_one(&app.db)
+            .await?;
+    let mut kinds: Vec<String> = assets
         .iter()
         .flat_map(|asset| match asset.as_str() {
             "btc" => ["credit", "withdrawals", "payouts"]
@@ -162,6 +166,7 @@ async fn record(app: &App, tx: &Prepared, fate: Fate) -> sqlx::Result<()> {
             other => vec![format!("{ROUTE}{other}")],
         })
         .collect();
+    kinds.extend(burns.then(|| thruput::JOB.into()));
     queue::wake(&app.db, &kinds).await
 }
 

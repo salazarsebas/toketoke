@@ -257,7 +257,7 @@ pub struct Route {
     checked: OnceCell<()>,
 }
 
-fn word(text: &str) -> anyhow::Result<Word> {
+pub(crate) fn word(text: &str) -> anyhow::Result<Word> {
     let bytes = hex::decode(text).context("not hex")?;
     Word::try_from(bytes.as_slice()).context("not 32 bytes")
 }

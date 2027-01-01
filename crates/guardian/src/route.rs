@@ -5,6 +5,7 @@ use serde::Deserialize;
 use toketoke_attestation::{Word, ed25519_message};
 use toketoke_bitcoin::script::Party;
 use toketoke_chains::{
+    bridge::GuardianSet,
     btc::bitcoin::secp256k1::SecretKey,
     scval,
     stellar::xdr::{Limits as XdrLimits, ScAddress, WriteXdr},
@@ -176,6 +177,16 @@ fn contract(address: &str) -> Result<Word, Refusal> {
 async fn registry<G: Gate>(gate: &G, address: &str, least: u32) -> Result<Registry, Refusal> {
     let set = gate.current_set(address).await.map_err(unreachable)?;
     let keys = gate.guardian_set(address, set).await.map_err(unreachable)?;
+    strong(address, set, keys, least)
+}
+
+/// The registry, if it asks for at least so many signatures.
+pub(crate) fn strong(
+    address: &str,
+    set: u32,
+    keys: GuardianSet,
+    least: u32,
+) -> Result<Registry, Refusal> {
     if keys.threshold < least {
         return Err(Refusal::WeakRegistry);
     }
@@ -255,7 +266,7 @@ pub async fn credit<G: Gate, V: Vault + ?Sized>(
     Ok((a, one_time(then, now)?))
 }
 
-fn entry(e: Entry) -> Refusal {
+pub(crate) fn entry(e: Entry) -> Refusal {
     match e {
         Entry::Contradiction => Refusal::Contradiction,
         Entry::OverLimit => Refusal::OverWindow,

@@ -7,8 +7,10 @@ use toketoke_chains::{
         Books, Bridge, CoinRecord, Config, GuardianSet, IssuerState, Order, Stops, Terms, Vault,
         Withdrawal,
     },
+    escrow::{self, Escrow},
     gateway::{self, Gateway},
     stellar::{Http, Rpc, read},
+    thruput::{self, Burn},
 };
 
 pub type Answer<T> = Result<T, String>;
@@ -178,5 +180,87 @@ impl Gate for LiveGate {
     }
     async fn guardian_set(&self, registry: &str, version: u32) -> Answer<GuardianSet> {
         self.0.guardian_set(registry, version).await
+    }
+}
+
+/// One source of what the escrow for Thruput and its registries say.
+pub trait Hold: Send + Sync {
+    /// Close time of the newest ledger, in unix seconds.
+    fn now(&self) -> impl Future<Output = Answer<u64>> + Send;
+    fn config(&self) -> impl Future<Output = Answer<escrow::Config>> + Send;
+    fn stops(&self) -> impl Future<Output = Answer<escrow::Stops>> + Send;
+    fn state(&self) -> impl Future<Output = Answer<escrow::State>> + Send;
+    fn released(&self, id: &[u8; 32]) -> impl Future<Output = Answer<bool>> + Send;
+    fn current_set(&self, registry: &str) -> impl Future<Output = Answer<u32>> + Send;
+    fn guardian_set(
+        &self,
+        registry: &str,
+        version: u32,
+    ) -> impl Future<Output = Answer<GuardianSet>> + Send;
+}
+
+/// An RPC server of the Stellar network, asked about one escrow.
+pub struct LiveHold(Live);
+
+impl LiveHold {
+    pub fn new(url: &str, escrow: &str) -> Self {
+        LiveHold(Live::new(url, escrow))
+    }
+
+    fn escrow(&self) -> Escrow<'_, Http> {
+        Escrow {
+            rpc: &self.0.rpc,
+            contract: &self.0.bridge,
+        }
+    }
+}
+
+impl Hold for LiveHold {
+    async fn now(&self) -> Answer<u64> {
+        self.0.now().await
+    }
+    async fn config(&self) -> Answer<escrow::Config> {
+        said(self.escrow().config().await)
+    }
+    async fn stops(&self) -> Answer<escrow::Stops> {
+        said(self.escrow().stops().await)
+    }
+    async fn state(&self) -> Answer<escrow::State> {
+        said(self.escrow().state().await).map(|(_, state)| state)
+    }
+    async fn released(&self, id: &[u8; 32]) -> Answer<bool> {
+        said(self.escrow().released(id).await)
+    }
+    async fn current_set(&self, registry: &str) -> Answer<u32> {
+        self.0.current_set(registry).await
+    }
+    async fn guardian_set(&self, registry: &str, version: u32) -> Answer<GuardianSet> {
+        self.0.guardian_set(registry, version).await
+    }
+}
+
+/// One source of what our contract on Thruput says.
+pub trait Burns: Send + Sync {
+    fn network(&self) -> impl Future<Output = Answer<[u8; 32]>> + Send;
+    /// The id of the escrow that pays.
+    fn escrow(&self) -> impl Future<Output = Answer<[u8; 32]>> + Send;
+    fn burned(&self, number: u64) -> impl Future<Output = Answer<Option<Burn>>> + Send;
+    /// The tokens that exist.
+    fn supply(&self) -> impl Future<Output = Answer<i128>> + Send;
+}
+
+impl Burns for thruput::Bridge {
+    async fn network(&self) -> Answer<[u8; 32]> {
+        self.network().await.map_err(|e| e.to_string())
+    }
+    async fn escrow(&self) -> Answer<[u8; 32]> {
+        let settings = self.settings().await;
+        settings.map(|s| s.escrow).map_err(|e| e.to_string())
+    }
+    async fn burned(&self, number: u64) -> Answer<Option<Burn>> {
+        self.burned(number).await.map_err(|e| e.to_string())
+    }
+    async fn supply(&self) -> Answer<i128> {
+        self.supply().await.map_err(|e| e.to_string())
     }
 }

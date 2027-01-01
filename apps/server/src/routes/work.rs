@@ -22,7 +22,7 @@ const PER_PASS: i64 = 50;
 /// Items on their way that are asked about when the vault seems to hold too little.
 const RECOUNTED: usize = 100;
 /// An attestation that expires sooner may be too late by the time it is in a ledger.
-const MARGIN_SECONDS: i64 = 60;
+pub(crate) const MARGIN_SECONDS: i64 = 60;
 /// A vault that saw its guardians this recently needs no other sign of life.
 const LIFE_EVERY_SECONDS: u64 = 86_400;
 
@@ -154,7 +154,7 @@ async fn snapshot(app: &App, route: &Route, keys: &Keys) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn cursor(app: &App, name: &str) -> sqlx::Result<Option<String>> {
+pub(crate) async fn cursor(app: &App, name: &str) -> sqlx::Result<Option<String>> {
     sqlx::query_scalar("SELECT value FROM cursors WHERE name = $1")
         .bind(name)
         .fetch_optional(&app.db)
@@ -162,7 +162,7 @@ async fn cursor(app: &App, name: &str) -> sqlx::Result<Option<String>> {
 }
 
 /// Moved only after everything before it is stored. Reading something again changes nothing.
-async fn keep_cursor(app: &App, name: &str, value: &str) -> sqlx::Result<()> {
+pub(crate) async fn keep_cursor(app: &App, name: &str, value: &str) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO cursors (name, value) VALUES ($1, $2) ON CONFLICT (name) DO UPDATE SET value = $2",
     )
@@ -922,7 +922,7 @@ async fn quorum(
 ) -> anyhow::Result<Option<Attestation>> {
     let c = &route.deployment.contracts;
     let registry = if cosigner { &c.cosigners } else { &c.operators };
-    let rows: Vec<(i64, i64, Vec<u8>, Vec<u8>)> = sqlx::query_as(
+    let rows = sqlx::query_as(
         "SELECT guardian_set, expiry, key, signature FROM route_attestations \
          WHERE asset = $1 AND id = $2 AND cosigner = $3 AND expiry > $4 \
          ORDER BY guardian_set DESC, expiry DESC, key",
@@ -933,6 +933,16 @@ async fn quorum(
     .bind(time::OffsetDateTime::now_utc().unix_timestamp() + MARGIN_SECONDS)
     .fetch_all(&app.db)
     .await?;
+    complete(app, registry, rows).await
+}
+
+/// The first of `rows` that are enough for `registry` and name the same set and expiry. They are set, expiry, key and
+/// signature, sorted.
+pub(crate) async fn complete(
+    app: &App,
+    registry: &str,
+    rows: Vec<(i64, i64, Vec<u8>, Vec<u8>)>,
+) -> anyhow::Result<Option<Attestation>> {
     for same in rows.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
         let version = u32::try_from(same[0].0)?;
         let set = app.chains.guardian_set(registry, version).await?;

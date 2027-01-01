@@ -30,6 +30,16 @@ pub struct Work {
     /// Withdrawals through their gateways.
     #[serde(default)]
     pub releases: Vec<Release>,
+    /// Burns on Thruput that the escrow has to pay for.
+    #[serde(default)]
+    pub burns: Vec<Burn>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Burn {
+    /// `C...`.
+    pub escrow: String,
+    pub number: u64,
 }
 
 /// What a deposit address stands for.
@@ -106,6 +116,17 @@ pub fn word(text: &str) -> Option<[u8; 32]> {
 pub struct RouteAttestation<'a> {
     pub asset: &'a str,
     pub id: &'a str,
+    pub guardian_set: u32,
+    pub expiry: u64,
+    pub key: String,
+    pub signature: String,
+}
+
+/// To `burn-attestations`.
+#[derive(Serialize)]
+pub struct BurnAttestation<'a> {
+    pub escrow: &'a str,
+    pub number: u64,
     pub guardian_set: u32,
     pub expiry: u64,
     pub key: String,

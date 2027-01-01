@@ -32,6 +32,13 @@ A transaction that was sent to Stellar is looked at every second, and once it is
 once. So does a route when the last signature of its guardians comes in. All calls come from one account, which gets one
 transaction into each ledger, about ten a minute.
 
+## Thruput
+
+For XLM on Thruput the server only watches locks. Proving them is the work of `thruput/relay`, which anybody can run. Burns
+there are numbered, so none is missed. Guardians get `{escrow, number}` in `burns` of their work, hand in to
+`/relay/v1/burn-attestations`, and with both quorums the server calls `release`. A burn that the escrow refuses is tried
+again after 10 minutes, one above the limit as soon as there is room.
+
 ## Reading Bitcoin
 
 Deposits, the reserve and the coins of payouts come from mined blocks, read one by one, so the number of requests
@@ -60,6 +67,7 @@ All of them are environment variables. `.env.example` lists the ones without a d
 | `DEPLOYMENT_FILE` | none | `deployments/<environment>.json`, names the guardians and the routes |
 | `ETH_RPC_URL`, `SOL_RPC_URL`, `STRK_RPC_URL` | none | the server of a route's network. A route without its URL is off |
 | `ETH_KEY`, `SOL_KEY`, `STRK_KEY` | none, secret | 32 bytes hex, our account there that pays for sweeps and releases |
+| `THRUPUT_RPC_URL` | none | a server of Thruput. Without it, or without `thruput` in `DEPLOYMENT_FILE`, `/v1/thruput` is off. It needs no key there |
 | `ROLES` | `api,worker` | which of the two this copy does |
 | `PORT` | `8080` | |
 | `BIND` | `0.0.0.0:$PORT` | |
