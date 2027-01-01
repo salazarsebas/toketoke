@@ -387,6 +387,23 @@ describe("vaults", () => {
   );
 });
 
+/** A part of the work that fails again and again can go unnoticed, because the others go on. */
+test("no job of the server is stuck", async () => {
+  const db = new Bun.SQL(f.database.url);
+  const failing = async () =>
+    (await db`SELECT kind, last_error FROM jobs WHERE last_error IS NOT NULL ORDER BY kind`) as {
+      kind: string;
+      last_error: string;
+    }[];
+  let left = await failing();
+  for (let tries = 0; left.length && tries < 20; tries++) {
+    await Bun.sleep(3000);
+    left = await failing();
+  }
+  expect(left.map((job) => `${job.kind}: ${job.last_error}`)).toEqual([]);
+  await db.close();
+}, 90_000);
+
 test("the bitcoin reserve is counted with other vaults next to it", async () => {
   const explorer = esplora(f.bitcoin.node);
   try {

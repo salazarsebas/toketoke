@@ -61,7 +61,7 @@ All of them are environment variables. `.env.example` lists the ones without a d
 
 | Name | Default | Meaning |
 |---|---|---|
-| `DATABASE_URL` | required | PostgreSQL |
+| `DATABASE_URL` | required | PostgreSQL. One per deployment: with other gateways in the deployment file the server does not start on a database that knows earlier ones |
 | `BRIDGE_CONTRACT` | required | id of the bridge contract, the others are read from it |
 | `RELAYER_SECRET` | required, secret | Stellar seed that sends and pays for contract calls |
 | `FEE_WALLET_SECRET` | required, secret | hex key of the Bitcoin wallet that pays payout fees |

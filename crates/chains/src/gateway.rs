@@ -9,7 +9,7 @@ use stellar_xdr::{
 
 use crate::{
     bridge::{Bridge, IssuerState, record},
-    scval::{self, Error, FromScVal, Result, field},
+    scval::{self, Error, FromScVal, Result, entry, field},
     stellar::{
         read::{self, read},
         rpc::{Event, Rpc, Transport},
@@ -158,7 +158,11 @@ pub fn event(e: &Event) -> Result<GatewayEvent> {
         "credited" => GatewayEvent::Credited {
             to: String::from_scval(topic?)?,
             id: field(v, "id")?,
-            memo: field(v, "memo")?,
+            // An event leaves out what is empty.
+            memo: match entry(v, "memo") {
+                Err(Error::Missing(_)) => None,
+                memo => Option::from_scval(memo?)?,
+            },
             units: field(v, "units")?,
             fee: field(v, "fee")?,
         },
@@ -349,6 +353,42 @@ mod tests {
             &format!("thirteen_long:{issuer}"),
         ] {
             assert_eq!(trusted(odd), None, "{odd}");
+        }
+    }
+
+    /// As the contract writes it: the SDK leaves a field out that is `None`.
+    #[test]
+    fn a_credit_without_a_memo_is_read_too() {
+        let to = AccountId(PublicKey::PublicKeyTypeEd25519(Uint256([7; 32]))).to_string();
+        let read = |memo: Option<u64>| {
+            let mut fields = vec![
+                ("fee", scval::i128(3)),
+                ("id", scval::bytes(&[1; 32]).unwrap()),
+            ];
+            fields.extend(memo.map(|memo| ("memo", ScVal::U64(memo))));
+            fields.push(("units", scval::i128(50)));
+            event(&Event {
+                ledger: 1,
+                id: String::new(),
+                tx_hash: String::new(),
+                contract: String::new(),
+                topics: vec![
+                    scval::symbol("credited").unwrap(),
+                    scval::address(&to).unwrap(),
+                ],
+                value: scval::structure(fields).unwrap(),
+            })
+            .unwrap()
+        };
+        for memo in [None, Some(9)] {
+            let expected = GatewayEvent::Credited {
+                to: to.clone(),
+                id: [1; 32],
+                memo,
+                units: 50,
+                fee: 3,
+            };
+            assert_eq!(read(memo), expected);
         }
     }
 

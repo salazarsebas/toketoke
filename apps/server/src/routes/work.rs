@@ -57,6 +57,29 @@ pub async fn pass(app: &App, route: &Route) -> anyhow::Result<()> {
     results.into_iter().collect()
 }
 
+/// What is stored about a route goes by the numbers of its vault, and the next vault starts to count again. With another
+/// gateway, an old deposit would pass for a new one. So a database stays with the gateways it has seen first.
+pub async fn same_gateways(app: &App) -> anyhow::Result<()> {
+    for route in app.chains.routes() {
+        let asset = route.asset();
+        let gateway = &route.deployment.contracts.gateway;
+        let stored: String = sqlx::query_scalar(
+            "INSERT INTO cursors (name, value) VALUES ($1, $2) \
+             ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING value",
+        )
+        .bind(format!("gateway:{asset}"))
+        .bind(gateway)
+        .fetch_one(&app.db)
+        .await?;
+        anyhow::ensure!(
+            stored == *gateway,
+            "this database has the transfers of {asset} through {stored}, and the deployment file names {gateway}: \
+             take a new database"
+        );
+    }
+    Ok(())
+}
+
 fn now() -> u64 {
     u64::try_from(time::OffsetDateTime::now_utc().unix_timestamp()).unwrap_or(0)
 }
@@ -851,7 +874,8 @@ struct Gate {
 async fn credit(app: &App, route: &Route, d: &Open, gate: &mut Gate) -> anyhow::Result<()> {
     let c = &route.deployment.contracts;
     let id = model::bytes32(&d.id);
-    let purpose = format!("route-credit:{}:{}", route.asset(), hex::encode(id));
+    // With the gateway, because the vault of a later deployment counts its deposits from the start again.
+    let purpose = format!("route-credit:{}:{}", c.gateway, hex::encode(id));
     // Ours, if it is applied, needs no answer from a server that may not have seen it yet.
     let tx = submit::applied(app, &purpose).await?;
     if tx.is_some() || app.chains.gateway_credited(&c.gateway, &id).await? {

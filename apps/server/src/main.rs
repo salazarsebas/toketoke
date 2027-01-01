@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::Context;
 use toketoke_server::chain::Chains;
 use toketoke_server::config::Config;
-use toketoke_server::{App, database, live, router, work};
+use toketoke_server::{App, database, live, router, routes, work};
 use tokio::sync::watch;
 
 /// How long running requests and jobs get after a stop signal.
@@ -29,6 +29,7 @@ async fn main() -> anyhow::Result<()> {
         chains: chains()?,
         config: Arc::new(config),
     };
+    routes::work::same_gateways(&app).await?;
     let (stop, stopped) = watch::channel(false);
     let worker = if app.config.run_worker {
         work::seed(&app).await?;
