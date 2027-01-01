@@ -25,7 +25,7 @@ use toketoke_bitcoin::script::{self, Group, Locks};
 use toketoke_chains::bridge::{
     self, BridgeEvent, CoinState, Config, Stage as ContractStage, Status,
 };
-use toketoke_chains::btc::{self, Chain, Source, payout, proof};
+use toketoke_chains::btc::{self, Chain, Sources, payout, proof};
 use toketoke_chains::scval::{self, FromScVal};
 use toketoke_chains::stellar::rpc::Transport;
 use toketoke_chains::stellar::{self, Http, Key, Network, Rpc, read::read, rpc, rules, submit};
@@ -63,7 +63,7 @@ pub struct Live {
     http: Http,
     listed: Vec<Listed>,
     network: Network,
-    bitcoin: Source,
+    bitcoin: Sources,
     hrp: BitcoinNetwork,
     contract: String,
     relayer: Key,
@@ -85,7 +85,8 @@ pub struct Live {
 pub struct Settings {
     pub rpc_url: String,
     pub passphrase: String,
-    pub bitcoin_url: String,
+    /// One or more, with commas between them.
+    pub bitcoin_urls: String,
     pub bitcoin_network: String,
     pub bridge: String,
     pub relayer_secret: String,
@@ -176,8 +177,9 @@ impl Settings {
                 .unwrap_or_else(|| "https://soroban-testnet.stellar.org".into()),
             passphrase: get("STELLAR_PASSPHRASE")
                 .unwrap_or_else(|| "Test SDF Network ; September 2015".into()),
-            bitcoin_url: get("BITCOIN_URL")
-                .unwrap_or_else(|| "https://mempool.space/signet/api".into()),
+            bitcoin_urls: get("BITCOIN_URL").unwrap_or_else(|| {
+                "https://mempool.space/signet/api,https://blockstream.info/signet/api".into()
+            }),
             bitcoin_network: get("BITCOIN_NETWORK").unwrap_or_else(|| "signet".into()),
             bridge: need("BRIDGE_CONTRACT")?,
             relayer_secret: need("RELAYER_SECRET")?,
@@ -272,7 +274,7 @@ impl Live {
             http: Http::new(s.rpc_url),
             listed: s.members,
             network,
-            bitcoin: Source::from_url(&s.bitcoin_url),
+            bitcoin: Sources::from_urls(&s.bitcoin_urls).context("BITCOIN_URL names no source")?,
             hrp,
             contract: s.bridge,
             // The values stay out of the messages.
