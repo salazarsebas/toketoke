@@ -1,0 +1,67 @@
+name: networks
+
+# Have the rules of a network we use changed, or are they about to? tools/watch reads them and rehearses what we
+# depend on, without sending anything, and compares with deployments/networks.json. What differs goes into one issue,
+# which later runs keep up to date. Record what was looked at with `bun tools/watch/src/cli.ts --write`.
+on:
+  schedule:
+    # Every day.
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+# Nothing, unless a job asks for it.
+permissions: {}
+
+concurrency:
+  # One at a time, so that two runs never open two issues.
+  group: networks
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  watch:
+    name: compare the networks with the record
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read # to check out
+      issues: write # to open or update the one issue
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - id: watch
+        run: |
+          bun=$(ci/tool.sh bun)
+          "$bun" ci
+          code=0
+          "$bun" tools/watch/src/cli.ts > "$RUNNER_TEMP/networks.md" || code=$?
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/networks.md"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: open or update the issue
+        if: steps.watch.outputs.code == '2'
+        run: |
+          title="A network we use has changed"
+          {
+            cat "$RUNNER_TEMP/networks.md"
+            echo
+            echo "Look at what differs, adapt what has to be, then record it with \`bun tools/watch/src/cli.ts --write\`."
+          } > "$RUNNER_TEMP/issue.md"
+          # Only an issue that this workflow opened. Anybody may open one with the same title.
+          number=$(gh issue list --state open --limit 500 --json number,title,author \
+            --jq "map(select(.title == \"$title\" and .author.login == \"app/github-actions\"))[0].number // empty")
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file "$RUNNER_TEMP/issue.md"
+          else
+            gh issue create --title "$title" --body-file "$RUNNER_TEMP/issue.md"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+      # Last, so that a network that did not answer never stops the issue about another one.
+      - name: fail if something could not be read
+        if: steps.watch.outputs.code != '0' && steps.watch.outputs.code != '2'
+        run: exit 1

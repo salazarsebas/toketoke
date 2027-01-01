@@ -18,6 +18,8 @@ somebody has to look, or point an uptime checker at the two addresses below.
 | Server log, `the fee wallet needs funds` | server | still there after a block | Payouts and sweeps cannot pay the miner. The line says how much is missing |
 | Server log, `job failed`, `credit refused`, `approval refused`, `payout step failed` | server | the same line again and again | One transfer is stuck. The line names it |
 | Guardian log, `refused: ...` | guardians | on a transfer that should pass | The guardian sees something else than the server claims. Take it seriously |
+| Issue `A network we use has changed` | GitHub, from the workflow `networks` | open | A network we use has new rules, or announced some. Read the table, adapt what has to be, then record it with `bun tools/watch/src/cli.ts --write` |
+| Workflow `networks` fails | GitHub | two days in a row | A network could not be read, so a change there would go unseen |
 | Container restarts | Docker or Railway | more than a few | Read the log before the next restart |
 | Memory of each service | Railway | near its limit (96, 96, 256 MB) | The next step is a kill |
 | Usage of the project | Railway | more than 1.20 USD in a week | The month will pass the included 5 USD |

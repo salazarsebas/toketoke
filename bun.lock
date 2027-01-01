@@ -98,6 +98,18 @@
         "typescript": "5.9.3",
       },
     },
+    "tools/watch": {
+      "name": "@toketoke/watch",
+      "dependencies": {
+        "@noble/hashes": "2.2.0",
+        "@scure/base": "2.2.0",
+        "@stellar/stellar-sdk": "17.5.0",
+      },
+      "devDependencies": {
+        "@types/bun": "1.3.9",
+        "typescript": "5.9.3",
+      },
+    },
   },
   "trustedDependencies": [],
   "overrides": {
@@ -352,6 +364,8 @@
     "@toketoke/diagrams": ["@toketoke/diagrams@workspace:tools/diagrams"],
 
     "@toketoke/tests": ["@toketoke/tests@workspace:tests"],
+
+    "@toketoke/watch": ["@toketoke/watch@workspace:tools/watch"],
 
     "@toketoke/web": ["@toketoke/web@workspace:apps/web"],
 
