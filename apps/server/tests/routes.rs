@@ -11,7 +11,7 @@ use common::ACCOUNT;
 use routes::{MAXIMUM, address, burn, guardians, read, settle, start_routes, sweeps, take_in};
 use serde_json::{Value, json};
 use toketoke_server::chain::fake::LEDGER;
-use toketoke_server::work;
+use toketoke_server::{routes::work::same_gateways, work};
 
 const UNITS: u64 = 500_000;
 
@@ -579,4 +579,38 @@ async fn an_applied_credit_needs_no_answer_from_the_gateway() {
     t.run("route:eth").await;
     assert_eq!(read(&t, &deposits[0]).await["status"], "completed");
     assert_eq!(t.chains.state().route_credits.len(), 1);
+}
+
+/// The numbers of deposits start again with each vault, and a database can have seen an earlier one.
+#[tokio::test]
+async fn a_credit_of_an_earlier_gateway_is_not_taken_for_a_new_one() {
+    let Some((t, _networks, deposits)) = two_credits_waiting("route_earlier").await else {
+        return;
+    };
+    sqlx::query(
+        "INSERT INTO chain_txs (tx_hash, account, purpose, envelope, built_at, valid_until, state) \
+         SELECT '\\x07', 'G', 'route-credit:eth:' || encode(id, 'hex'), '', 0, 0, 'applied' \
+         FROM route_deposits WHERE asset = 'eth'",
+    )
+    .execute(&t.app.db)
+    .await
+    .expect("an earlier transaction");
+    t.run("route:eth").await;
+    assert_ne!(read(&t, &deposits[0]).await["status"], "completed");
+}
+
+#[tokio::test]
+async fn a_database_stays_with_its_gateway() {
+    let Some((t, _networks)) = start_routes("route_gateway", &["eth"]).await else {
+        return;
+    };
+    for _ in 0..2 {
+        same_gateways(&t.app).await.expect("the same gateway");
+    }
+    sqlx::query("UPDATE cursors SET value = 'C' WHERE name = 'gateway:eth'")
+        .execute(&t.app.db)
+        .await
+        .expect("another gateway");
+    let error = same_gateways(&t.app).await.expect_err("not the same");
+    assert!(error.to_string().contains("new database"), "{error}");
 }

@@ -147,16 +147,17 @@ async function solana(
     // A deposit or an account that a block has only just taken counts already.
     { encoding: "base64", preflightCommitment: "confirmed" },
   ]);
-  for (let tries = 0; tries < 150; tries++) {
-    const { value: statuses } = await ask<{
+  // It is sent, and a public node that is asked too often refuses for a while.
+  for (let tries = 0; tries < 45; tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const statuses = await ask<{
       value: ({ err: unknown; confirmationStatus: string } | null)[];
-    }>("getSignatureStatuses", [[signature]]);
-    const status = statuses[0];
+    }>("getSignatureStatuses", [[signature]]).catch(() => undefined);
+    const status = statuses?.value[0];
     if (status?.err) throw new Error(`transaction ${signature} failed`);
     if (status?.confirmationStatus === "finalized") return signature;
-    await new Promise((resolve) => setTimeout(resolve, 400));
   }
-  throw new Error(`transaction ${signature} did not get into a block`);
+  throw new Error(`transaction ${signature} is not seen in a block yet`);
 }
 
 if (import.meta.main) {
