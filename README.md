@@ -101,6 +101,15 @@ So you do not have to believe the address that a server shows you. The website a
   <img src="docs/images/address.webp" alt="A deposit of ETH on the website: the address, its QR code, the result of the check, where the money is and what happens next">
 </picture>
 
+### XLM on Thruput, an experiment
+
+[Project Thruput](https://www.thruput.network) is an experimental chain of the Stellar Development Foundation, with a public test network called Futurenet. toketoke takes test XLM there and back:
+
+- **To Thruput, no guardian takes part.** XLM is locked in a contract on Stellar. A contract on Thruput checks the signatures of Stellar's own validators, 2 of the 3 it knows, and the path from there to your lock. Then it creates tkXLM. Anybody can bring the proof.
+- **Back, the guardians sign,** 5 of 7 operators and 2 of 3 co-signers, because Stellar cannot check Thruput yet. They sign nothing while there are more tokens than locked XLM.
+
+It took 4 minutes there and 16 seconds back on the public networks ([addresses and transactions](deployments/README.md#xlm-on-thruput)). Futurenet can be reset by its makers, and then tkXLM is gone. [More about it](thruput/README.md). toketoke is independent and not affiliated with the foundation.
+
 ## What you have to trust
 
 toketoke is not trustless. Two groups of signers hold the reserve, and this is what they could do:

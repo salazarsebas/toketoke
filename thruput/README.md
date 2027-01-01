@@ -194,4 +194,5 @@ in it come from a Stellar of our own, with our keys.
 
 makes throwaway registries and the real escrow on Stellar's test network, client and bridge on Thruput, locks XLM, lets the
 relay prove it with what Stellar's validators signed, and burns. It takes about ten minutes. On 31 December 2026 it passed on a
-local node and on Futurenet, where guardians then signed the burn and the escrow paid it. That set was made to be thrown away.
+local node and on Futurenet, where guardians then signed the burn and the escrow paid it. That set was made to be thrown away. The one that stays is in
+[deployments](../deployments/README.md#xlm-on-thruput).

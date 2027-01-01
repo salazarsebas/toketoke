@@ -21,7 +21,7 @@ What changes for those who use toketoke or build on it, newest first. A change t
 - Deposits of Ether, SOL and STRK to an account that an exchange shares, with a memo or an address that starts with `M`.
 - Smallest fees per direction that the council can change, announced a day before they rise ([decision 0015](docs/decisions/0015-fees-that-follow-costs.md)).
 
-- XLM to Thruput and back: an escrow on Stellar, and on Futurenet a token and a contract that checks the signatures of Stellar's validators ([thruput](thruput/README.md), [decision 0016](docs/decisions/0016-thruput-believes-stellars-validators.md)). The website has a page for it, and the API `/v1/thruput`, `/v1/thruput/locks/{id}` and `/v1/thruput/burns/{number}`.
+- XLM to Thruput and back: an escrow on Stellar, and on Futurenet a token and a contract that checks the signatures of Stellar's validators ([thruput](thruput/README.md), [decision 0016](docs/decisions/0016-thruput-believes-stellars-validators.md)). It runs on [the public test networks](deployments/README.md#xlm-on-thruput). The website has a page for it, and the API `/v1/thruput`, `/v1/thruput/locks/{id}` and `/v1/thruput/burns/{number}`.
 
 ### Changed in the API
 
@@ -46,7 +46,7 @@ Described in [`docs/api/openapi.yaml`](docs/api/openapi.yaml). Read it before yo
 
 ### Fixed
 
-- For those who run a server: a database stays with the gateways it began with, and the server does not start on one of others. New gateways count deposits from 0 again, and an old transaction could pass for a new one. Use an empty database after a new deployment.
+- For those who run a server: a database stays with the gateways it began with, and the server does not start on one of others. New gateways count deposits from 0 again, and an old transaction could pass for a new one. Use an empty database after a new deployment. A lab made before needs `infrastructure/up.sh reset`, which deletes its keys and coins.
 - The server uses more than one source of Bitcoin. With one alone, a payout that was signed waited for as long as that source was down.
 - `available` for withdrawals of bitcoin, on the website and in `/v1/status` and `/v1/routes`, is no more than the reserve can pay. Before, it named only what the limit of the bridge left, 3 BTC, even with an empty reserve.
 - `issued.height` in `/v1/reserves` is the ledger of Stellar for Ether, SOL and STRK too. It was the block of the other network, and the website called it a ledger.

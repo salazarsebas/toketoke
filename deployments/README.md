@@ -73,6 +73,29 @@ For the last row, the account on Stellar did not accept the token yet, so the va
 
 The withdrawal of bitcoin paid 0.00005 BTC and took long: for 37 minutes the one node we sent it through was out of order, and then signet was slow. Since then the server sends through two.
 
+## XLM on Thruput
+
+An experiment beside the four routes, on Futurenet, the public test network of Project Thruput by the Stellar Development Foundation. We are not affiliated with the foundation. [How it works and what it trusts](../thruput/README.md).
+
+| | Address |
+| --- | --- |
+| `escrow` on Stellar testnet, which keeps the XLM | [`CB4TGMLR7EXDGAUIH72SSP3Z4AWIXOKQ4EHHYD6Y2ID6Q3DXSOO4DJJB`](https://stellar.expert/explorer/testnet/contract/CB4TGMLR7EXDGAUIH72SSP3Z4AWIXOKQ4EHHYD6Y2ID6Q3DXSOO4DJJB) |
+| tkXLM on Futurenet, the token and its bridge | [`5RVfosY5CpQq76U6DTy1Yy3vubc7dFVN4eKxPjmQhnm`](https://explorer.thruput.network/address/5RVfosY5CpQq76U6DTy1Yy3vubc7dFVN4eKxPjmQhnm) |
+| The client on Futurenet, which checks the signatures of Stellar's validators | [`D5zRBn1fHrYW8swLPtyfYhsnGdPDs6H6JVY6WdvtsEjE`](https://explorer.thruput.network/address/D5zRBn1fHrYW8swLPtyfYhsnGdPDs6H6JVY6WdvtsEjE) |
+
+One transfer moves 2 to 1,000 XLM, 4,000 at once and 40,000 a day in each direction, and the escrow takes 400,000 in all. The fee is 0.1 percent, at least 0.01 XLM to Thruput and 0.1 XLM back.
+
+On 31 December 2026 we sent 5 XLM there and 3 back:
+
+| | Time | Transactions |
+| --- | --- | --- |
+| To Thruput, without a guardian | 4 minutes | The lock [`594e0b53…`](https://stellar.expert/explorer/testnet/tx/594e0b53d29ac9fd202ed7e15c4bdd1ba9d52f29bd789cdc742eda4f7f87e764), the ledger [`4eLVXMxp…`](https://explorer.thruput.network/tx/4eLVXMxpfXZ93LRur4DcQYrrJ6LfvNxtU5KNJkXdfaqe) and [`65Ku2T76…`](https://explorer.thruput.network/tx/65Ku2T76Y57SDipU9777YGPspXryWy9jwRJF8o1WLvr), the tokens [`9zyNy7pZ…`](https://explorer.thruput.network/tx/9zyNy7pZbmfQArcSEmyHmKQiNjQBNbxv1FDXkTHa3Z1m) |
+| Back, signed by both groups | 16 seconds | The burn [`C4Xqzi6k…`](https://explorer.thruput.network/tx/C4Xqzi6kQkCcZmCCfr9kZ2nv5HqxHMeRsjJauaKBScDF), the payment [`86b452d6…`](https://stellar.expert/explorer/testnet/tx/86b452d6f665ab7b6cfd0e54ee65e12ef6da890105c7ffb8c7bd38b29be2b37e) |
+
+Most of the way there is waiting for the public archive of Stellar, which gets its ledgers in files of 64, about one in five minutes.
+
+The code on Futurenet is what `thruput build` makes of [`thruput/`](../thruput/README.md), and `code` in the deployment file has its hashes. The command that deploys can be repeated: it makes nothing twice and compares every setting on both chains with what it should be.
+
 ## Check it yourself
 
 The code on chain is the code in this repository:
