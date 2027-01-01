@@ -1,6 +1,6 @@
 {
   "rpc": "/thruput-rpc",
-  "burn_storage": "25000",
+  "deposits": { "bridge": { "burn": "26000" } },
   "network": "8065f5337ba9d5bab5c447a484c45024362635db9b805ed06b0a2343bc3ed220",
   "bridge": "e8a0f97ed1db8ca7af592c695e3e46c03c4b20bbec9b6ba0e33f81d803efc861",
   "bridge_address": "Gf5xFdctTYjuR8PYrhAamHkBRQ98FgRt9FZkxLMwqRdz",

@@ -20,6 +20,7 @@ import {
 } from "@thruputchain/client/provider";
 
 import { Bridge } from "./bridge.ts";
+import { COIN_GAS, paying } from "./paying.ts";
 import type { ThruputSettings } from "./pin.ts";
 
 export type { WalletAccount, WalletProvider };
@@ -28,29 +29,27 @@ export const discover = discoverWalletProviders;
 const GAS = gasAmount(10_000_000n);
 /** For the wallet around the calls. */
 const WRAPPER = 2_000_000n;
+const PATIENCE = 90_000;
 
-/**
- * What a burn signs: a list, carried out all or not at all, `burn` last. The allowance of Thruput's coin for its
- * storage joins it before `burn` when the bridge asks for one.
- */
+/** What a burn signs: the allowance of the coin for its storage, `burn`, and the end of the allowance. */
 function calls(
   pinned: ThruputSettings,
   units: bigint,
   recipient: { kind: bigint; key: Uint8Array },
 ): Invocation[] {
-  return [
-    Bridge.v0_1.burn.invocation(addressFromBase58(pinned.bridgeAddress), GAS, {
+  const bridge = addressFromBase58(pinned.bridgeAddress);
+  return paying(
+    bridge,
+    BigInt(pinned.storage),
+    Bridge.v0_1.burn.invocation(bridge, GAS, {
       units,
       recipient: recipient as never,
     }),
-  ];
+  );
 }
-/** How many there are, and so how many results come back. */
-const CALLS = 1;
 
 /** The account has to hold as many of the smallest units of Thruput's coin, free, as the transaction may use. */
-export const HELD_FOR_GAS = GAS * BigInt(CALLS) + WRAPPER;
-const PATIENCE = 90_000;
+export const HELD_FOR_GAS = GAS + 2n * COIN_GAS + WRAPPER;
 
 /** 32 bytes of a Thruput address, written as `Z…` or in base58. */
 export function accountBytes(address: string): Uint8Array | null {
@@ -131,6 +130,15 @@ export async function burn(options: {
   });
   let sent: string | null = null;
   try {
+    // The page was built with a price, and the bridge says what it takes. The allowance must be exactly that.
+    const { value } = await Bridge.v0_1.settings.view({
+      client,
+      address: addressFromBase58(pinned.bridgeAddress),
+    });
+    if (value.deposits.burn !== BigInt(pinned.storage))
+      throw new Error(
+        "The bridge asks another price for storage than this page was built with.",
+      );
     const list = calls(pinned, options.units, options.recipient);
     const transaction = await wallet.prepareBatchExecution({
       invocations: list,
@@ -166,13 +174,14 @@ async function numberOf(client: Client, hash: string): Promise<string> {
   const receipt = await client.waitForTransactionReceipt(hashFromBase58(hash), {
     timeoutMs: PATIENCE,
   });
-  // Only what `burn` returns is read: the calls before it return nothing that is needed.
-  const before = { method: { decodeReturn: () => null } };
-  const results = decodeExecution(receipt, [
-    ...Array<typeof before>(CALLS - 1).fill(before),
+  // Only what `burn`, the middle call, returns is read: the allowance calls around it return nothing needed.
+  const skip = { method: { decodeReturn: () => null } };
+  const [, number] = decodeExecution(receipt, [
+    skip,
     { method: Bridge.v0_1.burn },
+    skip,
   ] as never) as unknown as bigint[];
-  return String(results.at(-1));
+  return String(number);
 }
 
 /** The number of a burn that was sent earlier, by its transaction. */

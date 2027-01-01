@@ -18,7 +18,7 @@ export interface ThruputSettings {
   quorum: number;
   validators: number;
   /** What a burn takes of Thruput's own coin for its storage, in its smallest units. */
-  storage: string | null;
+  storage: string;
   /** Units with 7 decimals, as text, except `feePpm`. */
   rules: Record<
     "minimum" | "maximum" | "feePpm" | "feeMinIn" | "feeMinOut" | "feeCeiling",
@@ -65,9 +65,7 @@ export function pin(part: unknown): ThruputSettings | null {
     explorer: EXPLORERS[rpc] ?? null,
     quorum,
     validators: validators.length,
-    // The deployment does not name this yet: the one place to change when it does.
-    storage:
-      at("burn_storage") === undefined ? null : read("burn_storage", units),
+    storage: read("deposits.bridge.burn", units),
     rules: {
       minimum: read("rules.minimum", units),
       maximum: read("rules.maximum", units),

@@ -1,6 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access -- a stand-in handles loose JSON */
 // XLM on Thruput as the mock tells it: what the server says, and as much of a Thruput node
 // as signing and following a burn asks for. Invented, in the shapes of openapi.yaml.
+import { addressFromHex, gasAmount, toHex0x } from "@thruputchain/client";
+
+import { Bridge } from "../src/lib/thruput/bridge.ts";
 import pinned from "./thruput.json" with { type: "json" };
 
 export interface ThruputFaults {
@@ -15,6 +18,10 @@ export interface ThruputFaults {
   reason: "stopped" | "limit_reached" | "refused";
   /** The escrow holds nearly all that may exist on Thruput. */
   full: boolean;
+  /** The escrow refuses a lock with its `TooMuch`. */
+  tooMuch: boolean;
+  /** The bridge asks another price for storage than the deployment file says. */
+  price: boolean;
   /** The Thruput node is another network's. */
   node: "" | "other_network";
   /** What the node says of the burn's transaction. */
@@ -29,6 +36,8 @@ export const thruputFaults = (): ThruputFaults => ({
   burn: "authorizing",
   reason: "refused",
   full: false,
+  tooMuch: false,
+  price: false,
   node: "",
   receipt: "return",
 });
@@ -127,6 +136,37 @@ export const burn = (
   transaction: f.burn === "completed" ? release : null,
 });
 
+/** What the view `settings` returns, encoded as the arguments of `set_up` are. */
+function view(burn: bigint): string {
+  const word = new Uint8Array(32);
+  const zero = 0n;
+  const { calldata } = Bridge.v0_1.setUp.invocation(
+    addressFromHex(`0x${pinned.bridge}`),
+    gasAmount(1n),
+    {
+      settings: {
+        client: addressFromHex(`0x${pinned.bridge}`),
+        escrow: word as never,
+        unpayable: [],
+        minimum: zero,
+        maximum: zero,
+        burst: zero,
+        per_day: zero,
+        ceiling: zero,
+        smallest: zero,
+        deposits: {
+          paid: zero,
+          balance: zero,
+          burn,
+          reading: zero,
+          allowance: zero,
+        },
+      },
+    },
+  );
+  return toHex0x(calldata);
+}
+
 /** Base58 of 32 bytes, for the few values the node has to name. */
 const BLOCK = pinned.client_address;
 
@@ -134,8 +174,8 @@ export async function node(
   request: Request,
   f: ThruputFaults,
   network: string,
-  /** The return data of the wallet's call: one child, the number of the burn. */
-  returned = `0x0101${BURN_NUMBER.toString(16).padStart(2, "0")}`,
+  /** The return data of the wallet's call: three children. The number of the burn is in the middle one. */
+  returned = `0x03010901${BURN_NUMBER.toString(16).padStart(2, "0")}0109`,
 ): Promise<Response> {
   const body = await request.json();
   const answer = ({ id, method, params }: any) => {
@@ -150,6 +190,7 @@ export async function node(
           "getChainTip",
           "getTransactionStatus",
           "getTransactionReceipt",
+          "simulateInvocation",
         ],
       },
       getNetworkInfo: {
@@ -161,6 +202,17 @@ export async function node(
         maxSimulationCalldataBytes: "65536",
         maxSimulationGas: "1000000000",
         maxTransactionsPerPage: 10,
+      },
+      simulateInvocation: {
+        events: [],
+        gasUsed: "1000",
+        output: {
+          result: "return",
+          returnData: view(
+            BigInt(pinned.deposits.bridge.burn) + (f.price ? 1n : 0n),
+          ),
+        },
+        stateBlockHeight: "500",
       },
       getChainTip: { blockHeight: "500", blockHash: BLOCK },
       getTransactionStatus: { status: "committed", blockHeight: "501" },

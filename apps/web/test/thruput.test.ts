@@ -2,6 +2,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
+import { kNativeTokenDivisibility } from "@thruputchain/protocol";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { parse } from "yaml";
 
@@ -54,6 +55,7 @@ test("a part that misses something stops the build", () => {
     { ...THRUPUT, contracts: { ...THRUPUT.contracts, escrow: undefined } },
     { ...THRUPUT, rules: { ...THRUPUT.rules, fee_ceiling: undefined } },
     { ...THRUPUT, rpc: "javascript:alert(1)" },
+    { ...THRUPUT, deposits: { bridge: {} } },
   ])
     expect(() => pin(broken)).toThrow("deployment: thruput.");
 });
@@ -113,4 +115,16 @@ test("the bridge's calls are the relay's", () => {
   expect(copy.slice(copy.indexOf("// Generated from"))).toBe(
     file("thruput/relay/src/bindings/bridge.ts"),
   );
+});
+
+test("the calls that pay for storage are the relay's", () => {
+  const copy = file("apps/web/src/lib/thruput/paying.ts");
+  expect(copy.slice(copy.indexOf("/**"))).toBe(
+    file("thruput/relay/src/paying.ts"),
+  );
+});
+
+// The page writes amounts of the coin with seven decimals.
+test("Thruput's coin has seven decimals", () => {
+  expect(kNativeTokenDivisibility).toBe((10n ** 7n) as never);
 });

@@ -182,6 +182,14 @@ export namespace toketoke_thruput_bridge {
       at: bigint;
     }
 
+    export interface Deposits {
+      paid: bigint;
+      balance: bigint;
+      burn: bigint;
+      reading: bigint;
+      allowance: bigint;
+    }
+
     export type Error =
       | 1n
       | 2n
@@ -197,7 +205,8 @@ export namespace toketoke_thruput_bridge {
       | 12n
       | 13n
       | 14n
-      | 15n;
+      | 15n
+      | 16n;
 
     export interface Settings {
       client: __gh_protocol.ContractAddress;
@@ -208,6 +217,8 @@ export namespace toketoke_thruput_bridge {
       burst: bigint;
       per_day: bigint;
       ceiling: bigint;
+      smallest: bigint;
+      deposits: __gh_codegen.toketoke_thruput_bridge$v0_1$Deposits;
     }
 
     export interface StellarAddress {
@@ -992,6 +1003,39 @@ export const spec: __gh_client_contract.ContractSpec = {
       },
     },
     {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
+        name: {
+          crate_name: __gh_s("toketoke-thruput-bridge"),
+          major: __gh_s("0.1"),
+          module_path: __gh_s("toketoke_thruput_bridge"),
+          declared: __gh_s("Deposits"),
+        },
+        fields: [
+          {
+            name: __gh_s("paid"),
+            ty: { v: __gh_contract_spec.ContractTypeKind.I64 },
+          },
+          {
+            name: __gh_s("balance"),
+            ty: { v: __gh_contract_spec.ContractTypeKind.I64 },
+          },
+          {
+            name: __gh_s("burn"),
+            ty: { v: __gh_contract_spec.ContractTypeKind.I64 },
+          },
+          {
+            name: __gh_s("reading"),
+            ty: { v: __gh_contract_spec.ContractTypeKind.I64 },
+          },
+          {
+            name: __gh_s("allowance"),
+            ty: { v: __gh_contract_spec.ContractTypeKind.I64 },
+          },
+        ],
+      },
+    },
+    {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefEnum,
       enum_def: {
         name: {
@@ -1016,6 +1060,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("BadRecipient"), value: 13n },
           { name: __gh_s("WrongPiece"), value: 14n },
           { name: __gh_s("TooEarly"), value: 15n },
+          { name: __gh_s("TooSmall"), value: 16n },
         ],
       },
     },
@@ -1078,6 +1123,22 @@ export const spec: __gh_client_contract.ContractSpec = {
           {
             name: __gh_s("ceiling"),
             ty: { v: __gh_contract_spec.ContractTypeKind.I128 },
+          },
+          {
+            name: __gh_s("smallest"),
+            ty: { v: __gh_contract_spec.ContractTypeKind.I128 },
+          },
+          {
+            name: __gh_s("deposits"),
+            ty: {
+              v: __gh_contract_spec.ContractTypeKind.Named,
+              named: {
+                crate_name: __gh_s("toketoke-thruput-bridge"),
+                major: __gh_s("0.1"),
+                module_path: __gh_s("toketoke_thruput_bridge"),
+                declared: __gh_s("Deposits"),
+              },
+            },
           },
         ],
       },
@@ -2304,6 +2365,7 @@ export const toketoke_thruput_bridge = {
       BadRecipient: 13n,
       WrongPiece: 14n,
       TooEarly: 15n,
+      TooSmall: 16n,
     },
     Minted: __gh_client_contract.defineContractEvent<
       "Minted",
@@ -2359,6 +2421,8 @@ export namespace __gh_codegen {
     thruput_erc20_if.v0_1.error.ERC20Error;
   export type toketoke_thruput_bridge$v0_1$Burn =
     toketoke_thruput_bridge.v0_1.Burn;
+  export type toketoke_thruput_bridge$v0_1$Deposits =
+    toketoke_thruput_bridge.v0_1.Deposits;
   export type toketoke_thruput_bridge$v0_1$Error =
     toketoke_thruput_bridge.v0_1.Error;
   export type toketoke_thruput_bridge$v0_1$Settings =

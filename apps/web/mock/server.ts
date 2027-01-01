@@ -121,6 +121,12 @@ async function rpc(request: Request): Promise<Response> {
     });
   }
   if (method === "simulateTransaction") {
+    if (thruput.tooMuch)
+      return reply({
+        error: "HostError: Error(Contract, #514)",
+        latestLedger: 2,
+        events: [],
+      });
     if (faults.simulate)
       return reply({
         error: "HostError: Error(Contract, #1)",

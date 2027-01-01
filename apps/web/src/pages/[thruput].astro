@@ -2,6 +2,7 @@
 import Shell from "../layouts/Shell.astro";
 import { THRUPUT } from "../lib/thruput/pinned.ts";
 import "../styles/transfer.css";
+import { fixed } from "../lib/format.ts";
 
 // A deployment without a `thruput` part builds no page.
 export function getStaticPaths() {
@@ -9,6 +10,10 @@ export function getStaticPaths() {
 }
 
 const pinned = THRUPUT!;
+// Thruput's coin has seven decimals and no name.
+const storage = THRUPUT
+  ? `${fixed({ units: BigInt(THRUPUT.storage), decimals: 7 })} of Thruput's native coin`
+  : "";
 const futurenet = pinned.rpc === "https://rpc.thruput.network";
 const chain = futurenet ? "Thruput Futurenet" : "a Thruput test network";
 ---
@@ -79,8 +84,7 @@ const chain = futurenet ? "Thruput Futurenet" : "a Thruput test network";
             <dl class="rows terms">
               <dt>You receive, about</dt><dd id="burn-gets">enter an amount</dd>
               <dt>Fee, about</dt><dd id="burn-fee">…</dd>
-              {pinned.storage && <dt>Storage on Thruput</dt>}
-              {pinned.storage && <dd>{Number(pinned.storage).toLocaleString("en-US")} of the smallest units of Thruput's coin</dd>}
+              <dt>Storage on Thruput</dt><dd>{storage}</dd>
             </dl>
             <p class="note warn mt-s">
               <svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.2L17.8 16.8H2.2zM10 8.2v4M10 14.4v.2" /></svg>
@@ -91,7 +95,7 @@ const chain = futurenet ? "Thruput Futurenet" : "a Thruput test network";
             <button type="submit" class="btn full" id="burn-go">Check and continue</button>
             <div id="burn-problem" role="alert"></div>
             <p class="hint soft" id="burn-coins">
-              The account that burns also needs some of Thruput's own coin: <span id="burn-coins-amount">enough for the gas of the call</span> has to be free in it{pinned.storage ? ", and the storage on top" : ""}.
+              The account that burns also needs Thruput's native coin: <span id="burn-coins-amount">enough for the gas of the calls</span> has to be free in it, and the storage on top.
               {futurenet && <> If it has none, paste its address into <a href="https://faucet.thruput.network" rel="noreferrer">Futurenet's faucet</a>.</>}
             </p>
           </form>

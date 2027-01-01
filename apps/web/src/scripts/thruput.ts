@@ -53,6 +53,9 @@ const thruputWallet = () => import("../lib/thruput/wallet.ts");
 const stellarSide = () => import("../lib/thruput/stellar.ts");
 
 const xlm = (units: bigint) => fixed(XLM(units));
+/** Thruput's coin has seven decimals and no name. */
+const native = (units: bigint) =>
+  `${fixed({ units, decimals: 7 })} of Thruput's native coin`;
 const coins = (a: Amount) => fixed(a);
 const stellarAccount = (address: string) =>
   `${STELLAR}/${address.startsWith("C") ? "contract" : "account"}/${address}`;
@@ -236,9 +239,19 @@ async function reviewLock(): Promise<void> {
       sign: async () => {
         const { invoke } = await import("../lib/tx.ts");
         const name = `lock:${call.id}`;
-        await invoke(owner, pinned.escrow, "lock", call.args, (p) =>
-          keep(name, p),
-        );
+        try {
+          await invoke(owner, pinned.escrow, "lock", call.args, (p) =>
+            keep(name, p),
+          );
+        } catch (error) {
+          // The escrow's `TooMuch`.
+          if (String(error).includes("Error(Contract, #514)"))
+            throw new Error(
+              "The escrow is full: this lock would take it above all the tkXLM that may ever exist on Thruput. Lock less, or wait until somebody burns. Nothing moved.",
+              { cause: error },
+            );
+          throw error;
+        }
         location.assign(`/thruput/?lock=${call.id}`);
       },
     }),
@@ -297,8 +310,7 @@ async function wallets(
 ): Promise<void> {
   const { connect, discover, HELD_FOR_GAS } = await thruputWallet();
   const gas = document.getElementById("burn-coins-amount");
-  if (gas)
-    gas.textContent = `at least ${Number(HELD_FOR_GAS).toLocaleString("en-US")} of its smallest units`;
+  if (gas) gas.textContent = `at least ${native(HELD_FOR_GAS)}`;
   const list = h("div", { class: "th-wallets" });
   const failed = h("div", { role: "alert" });
   const none = h(
@@ -412,14 +424,7 @@ async function reviewBurn(): Promise<void> {
         ["You burn", `${xlm(amount.units)} tkXLM`],
         ["Recipient on Stellar", recipient],
         ["It receives, about", `${xlm(amount.gets)} XLM`],
-        ...(pinned.storage
-          ? [
-              [
-                "Storage on Thruput",
-                `${Number(pinned.storage).toLocaleString("en-US")} of the smallest units of Thruput's coin`,
-              ] as [string, string],
-            ]
-          : []),
+        ["Storage on Thruput", native(BigInt(pinned.storage))],
       ],
       button: "Burn with your Thruput wallet",
       other: {

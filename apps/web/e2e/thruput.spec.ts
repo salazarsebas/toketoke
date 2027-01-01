@@ -10,10 +10,17 @@ import {
   StrKey,
   TransactionBuilder,
 } from "@stellar/stellar-sdk";
-import { addressFromBase58 } from "@thruputchain/client";
+import {
+  addressFromBase58,
+  deserializeTransaction,
+  gasAmount,
+} from "@thruputchain/client";
+import { DefaultWallet, ERC20 } from "@thruputchain/client/contracts";
+import { NATIVE_TOKEN_ADDRESS } from "@thruputchain/protocol";
 
 import { USER } from "../mock/data.ts";
 import { THRUPUT } from "../mock/thruput.ts";
+import { Bridge } from "../src/lib/thruput/bridge.ts";
 import { control, varial, watch } from "./helpers.ts";
 import { ADDRESS, thruputWallet } from "./thruput-wallet.ts";
 
@@ -143,7 +150,12 @@ for (const width of [390, 1440]) {
       await expect(page.locator("#burn")).toContainText("cannot be undone");
       await expect(page.locator("#burn-gets")).toHaveText("2.9000000 XLM");
       await expect(page.locator("#burn")).toContainText("Storage on Thruput");
-      await expect(page.locator("#burn-coins")).toContainText("12,000,000");
+      await expect(page.locator("#burn-coins")).toContainText(
+        "1.4000000 of Thruput's native coin",
+      );
+      await expect(page.locator("#burn")).toContainText(
+        "0.0026000 of Thruput's native coin",
+      );
       await expect(
         page.getByRole("link", { name: "Futurenet's faucet" }),
       ).toHaveCount(0);
@@ -169,6 +181,37 @@ for (const width of [390, 1440]) {
         Buffer.from(StrKey.decodeEd25519PublicKey(USER)).toString("hex"),
       );
       expect(wallet.asked).toContain("submitTransaction");
+
+      // Three calls in one: allow exactly the price, burn, take the allowance back.
+      const { invocation } = deserializeTransaction(
+        Buffer.from(wallet.signed.slice(2), "hex"),
+      );
+      const signed = DefaultWallet.v0_1.execute.decodeArgs(invocation.calldata);
+      const bridge = addressFromBase58(THRUPUT.bridge_address);
+      const gas = gasAmount(1n);
+      const expected = [
+        ERC20.v0_1.adjustAllowance.invocation(NATIVE_TOKEN_ADDRESS, gas, {
+          spender: bridge,
+          difference: BigInt(THRUPUT.deposits.bridge.burn),
+        }),
+        Bridge.v0_1.burn.invocation(bridge, gas, {
+          units: 30_000_000n,
+          recipient: {
+            kind: 0n,
+            key: new Uint8Array(StrKey.decodeEd25519PublicKey(USER)) as never,
+          },
+        }),
+        ERC20.v0_1.deleteAllowance.invocation(NATIVE_TOKEN_ADDRESS, gas, {
+          spender: bridge,
+        }),
+      ];
+      const plain = (target: Uint8Array, entry: Uint8Array, data: Uint8Array) =>
+        [target, entry, data].map((b) => Buffer.from(b).toString("hex"));
+      expect(
+        signed.calls.map((c) => plain(c.target, c.entrypoint, c.calldata)),
+      ).toEqual(
+        expected.map((i) => plain(i.invoked_address, i.entrypoint, i.calldata)),
+      );
 
       await faults(page, { burn: "completed" });
       await page.reload();
@@ -270,6 +313,32 @@ test("burns nothing with a wallet that signs one call only", async ({
   await signBurn(page);
   await expect(page.locator(".sign")).toContainText("Nothing was burned");
   expect(wallet.asked).not.toContain("signTransaction");
+});
+
+test("burns nothing when the bridge asks another price for storage", async ({
+  page,
+}) => {
+  const wallet = await thruputWallet(page);
+  await faults(page, { price: true });
+  await fillBurn(page);
+  await page.getByLabel("I understand that a burn cannot be undone").check();
+  await review(page);
+  await signBurn(page);
+  await expect(page.locator(".sign")).toContainText("another price");
+  expect(wallet.asked).not.toContain("signTransaction");
+});
+
+test("says in words that the escrow is full", async ({ page }) => {
+  await varial(page);
+  await faults(page, { tooMuch: true });
+  await page.goto("/thruput/");
+  await page.getByLabel("You lock").fill("5");
+  await page.getByLabel("Recipient on Thruput").fill(ADDRESS);
+  await review(page);
+  await page
+    .getByRole("button", { name: "Sign with your Stellar wallet" })
+    .click();
+  await expect(page.locator(".sign")).toContainText("The escrow is full");
 });
 
 test("says when the escrow cannot take more", async ({ page }) => {
