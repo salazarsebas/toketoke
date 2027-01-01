@@ -85,9 +85,9 @@ pub async fn attestation(
     .bind(number)
     .fetch_optional(&app.db)
     .await?;
-    let (recipient, units) = open.ok_or_else(none)?;
-    let recipient = scval::parse_address(&recipient).map_err(Problem::internal)?;
-    let units = u64::try_from(units).map_err(Problem::internal)?;
+    let (named, amount) = open.ok_or_else(none)?;
+    let recipient = scval::parse_address(&named).map_err(Problem::internal)?;
+    let units = u64::try_from(amount).map_err(Problem::internal)?;
     let route = d
         .route(app.chains.stellar_network())
         .map_err(Problem::internal)?;
@@ -100,9 +100,12 @@ pub async fn attestation(
     let cosigner = whose(&app, registries, a.guardian_set, digest, &key, &signature).await?;
     let cosigner =
         cosigner.ok_or_else(|| wrong_signature("Not a guardian's attestation of this burn."))?;
+    // Only if the burn is still what was signed: the worker may have read it again meanwhile.
     let stored = sqlx::query(
         "INSERT INTO thruput_attestations (escrow, number, cosigner, guardian_set, expiry, key, signature) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING",
+         SELECT escrow, number, $3, $4, $5, $6, $7 FROM thruput_burns \
+         WHERE escrow = $1 AND number = $2 AND recipient = $8 AND units = $9 FOR SHARE \
+         ON CONFLICT DO NOTHING",
     )
     .bind(&a.escrow)
     .bind(number)
@@ -111,6 +114,8 @@ pub async fn attestation(
     .bind(expiry)
     .bind(key)
     .bind(signature)
+    .bind(named)
+    .bind(amount)
     .execute(&app.db)
     .await?;
     if stored.rows_affected() == 1 {

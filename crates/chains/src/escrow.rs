@@ -27,6 +27,7 @@ record!(
         watchers: Vec<String>,
         minimum: i128,
         maximum: i128,
+        ceiling: i128,
         burst: i128,
         per_day: i128,
         fee_ppm: i128,

@@ -117,6 +117,7 @@ fn never_reads_something_else_than_stellar() {
             };
             let value =
                 StellarValue::from_xdr(pledge.commit.value.0.as_slice(), Limits::none()).unwrap();
+            assert_eq!(ours.decided.closed, value.close_time.0);
             match ours.decided.before {
                 Before::Set(set) => {
                     assert_eq!(set, value.tx_set_hash.0);
@@ -155,12 +156,12 @@ fn a_dropped_set_names_the_header_itself() {
         let mut r = Reader::new(&bytes);
         read_value(&mut r).inspect(|_| r.end().unwrap())
     };
-    assert_eq!(read(&value), Ok(Before::Header([4; 32])));
+    assert_eq!(read(&value), Ok((1, Before::Header([4; 32]))));
     // A set next to it would be two answers to one question.
     value.tx_set_hash.0[31] = 1;
     assert!(read(&value).is_err());
     value.ext = StellarValueExt::Signed(signature(5));
-    assert!(matches!(read(&value), Ok(Before::Set(_))));
+    assert!(matches!(read(&value), Ok((_, Before::Set(_)))));
     value.ext = StellarValueExt::Basic;
     assert!(read(&value).is_err());
 }

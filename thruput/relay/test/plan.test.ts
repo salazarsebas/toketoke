@@ -14,7 +14,7 @@ const call = (
   contract: Call["contract"],
   method: string,
   calldata = "",
-): Call => ({ contract, method, entrypoint: "", calldata });
+): Call => ({ contract, method, entrypoint: "", calldata, stores: "lock" });
 
 const locks = [lock("a", 500), lock("b", 20)];
 const calls = [

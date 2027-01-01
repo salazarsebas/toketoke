@@ -57,7 +57,8 @@ fn a_lock_is_paid_to_its_recipient() {
     let locked = Locked::one(&world, 10, 1, who("alice"), 5 * XLM);
     let result = mint(&world, "anybody", &locked, 0);
     result.assert_success();
-    result.assert_event_count(2);
+    // Two of the coin for what the test allows, one for what the bridge takes, and two of the bridge.
+    result.assert_event_count(5);
     result.assert_emitted(&world.bridge, |e: &TypedEvent<MintEvent>| {
         *e.topic(1).unwrap() == *who("alice") && e.payload().amount == 5 * XLM
     });
@@ -481,7 +482,7 @@ fn deploy(world: &World, settings: Settings) -> TransactResult {
 #[test]
 fn settings_have_to_make_sense() {
     let world = World::new();
-    let bad: [fn(&mut Settings); 13] = [
+    let bad: [fn(&mut Settings); 20] = [
         |s| s.minimum = 0,
         |s| s.minimum = -1,
         |s| s.maximum = s.minimum - 1,
@@ -491,6 +492,13 @@ fn settings_have_to_make_sense() {
         |s| s.per_day = 0,
         |s| s.per_day = i128::from(i64::MAX) + 1,
         |s| s.per_day = i128::MIN,
+        |s| s.smallest = 0,
+        |s| s.smallest = s.minimum + 1,
+        |s| s.deposits.paid = 0,
+        |s| s.deposits.balance = 0,
+        |s| s.deposits.burn = -1,
+        |s| s.deposits.reading = 0,
+        |s| s.deposits.allowance = i64::MIN,
         |s| s.escrow = [0; 32],
         |s| s.unpayable.reverse(),
         |s| s.unpayable[1] = s.unpayable[0],
@@ -593,7 +601,11 @@ fn nobody_owns_the_token() {
 
 #[test]
 fn tokens_move_and_none_appear() {
-    let world = rich("alice", 100);
+    // So that the amounts are as small as they can be.
+    let world = World::with(client_settings(), |s| s.smallest = 1);
+    let locked = Locked::one(&world, 10, 1, who("alice"), 100);
+    mint(&world, "anybody", &locked, 0).assert_success();
+    world.pass(0);
     let send = |from: &str, to: &str, amount: i128| {
         let (token, to) = (ERC20Client::new(&world.bridge), who(to));
         world.run(from, move || token.transfer(&to, amount))
@@ -610,7 +622,11 @@ fn tokens_move_and_none_appear() {
     // Two transfers of one block add up, and cannot spend more than there is.
     send("alice", "bob", 60).assert_success();
     send("alice", "carol", 60).assert_commit_failed_nondeterministically();
-    send("alice", "carol", 40).assert_success();
+    // What ends a balance has to be alone, or a credit of the same block would be lost.
+    send("alice", "carol", 40).assert_commit_failed_nondeterministically();
+    send("alice", "carol", 39).assert_success();
+    world.pass(0);
+    send("alice", "carol", 1).assert_success();
     world.pass(0);
     send("bob", "bob", 60).assert_success();
     let token = ERC20Client::new(&world.bridge);

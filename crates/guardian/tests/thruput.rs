@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::{
+    collections::BTreeMap,
     path::PathBuf,
     sync::atomic::{AtomicU32, Ordering},
 };
@@ -21,7 +22,7 @@ use toketoke_chains::{
 use toketoke_guardian::{
     Burns, Hold, Identity, Journal, Policy, Refusal, Role,
     relay::Work,
-    thruput::{self, Limits, Owed, Served},
+    thruput::{self, LOOK_BACK, Limits, Owed, Served},
     view::Answer,
 };
 
@@ -67,6 +68,8 @@ struct World {
     escrow: Word,
     burn: Option<Burn>,
     supply: i128,
+    /// Other burns by their number, each with its units and whether it was paid. There are none after the last of them.
+    others: BTreeMap<u64, (i128, bool)>,
 }
 
 fn world() -> World {
@@ -85,6 +88,7 @@ fn world() -> World {
             watchers: Vec::new(),
             minimum: 20_000_000,
             maximum: 10_000_000_000,
+            ceiling: 4_000_000_000_000,
             burst: 40_000_000_000,
             per_day: 400_000_000_000,
             fee_ppm: 1_000,
@@ -110,6 +114,7 @@ fn world() -> World {
             at: NOW - 60,
         }),
         supply: 20_000_000_000,
+        others: (0..NUMBER).map(|n| (n, (5_000_000_000, true))).collect(),
     }
 }
 
@@ -131,8 +136,11 @@ impl Hold for World {
         })
     }
     async fn released(&self, id: &Word) -> Answer<bool> {
-        assert_eq!(*id, burn_id(NUMBER));
-        Ok(self.released)
+        if *id == burn_id(NUMBER) {
+            return Ok(self.released);
+        }
+        let other = self.others.iter().find(|(n, _)| burn_id(**n) == *id);
+        Ok(other.unwrap().1.1)
     }
     async fn current_set(&self, _: &str) -> Answer<u32> {
         Ok(1)
@@ -158,8 +166,16 @@ impl Burns for World {
         Ok(self.escrow)
     }
     async fn burned(&self, number: u64) -> Answer<Option<Burn>> {
-        assert_eq!(number, NUMBER);
-        Ok(self.burn.clone())
+        if number == NUMBER {
+            return Ok(self.burn.clone());
+        }
+        let (units, _) = self.others[&number];
+        let burn = world().burn.unwrap();
+        Ok(Some(Burn { units, ..burn }))
+    }
+    async fn burns(&self) -> Answer<u64> {
+        let last = self.others.keys().max().copied().unwrap_or(0);
+        Ok(last.max(NUMBER) + 1)
     }
     async fn supply(&self) -> Answer<i128> {
         Ok(self.supply)
@@ -241,6 +257,63 @@ async fn what_the_escrow_says_has_to_fit() {
     let other = changed(|w| w.config.operators = address(5));
     let found = look([&world(), &other], &[world()]).await;
     assert_eq!(found, Err(Refusal::SourcesDisagree));
+}
+
+/// What is locked for a burn that waits must not pay for one that was made up.
+#[tokio::test]
+async fn burns_that_wait_need_what_is_locked_for_them() {
+    let waits = |number: u64, units: i128| {
+        changed(|w| {
+            w.others.insert(number, (units, false));
+        })
+    };
+    for number in [1, NUMBER + 1, NUMBER + 20] {
+        // So that no number is missing up to there.
+        let full = |mut w: World| {
+            for n in 0..number {
+                w.others.entry(n).or_insert((7, true));
+            }
+            w.others.remove(&NUMBER);
+            w
+        };
+        let w = full(waits(number, 1));
+        assert_eq!(
+            look([&w, &w], std::slice::from_ref(&w)).await,
+            Err(Refusal::NotBacked)
+        );
+        let paid = full(changed(|w| {
+            w.others.insert(number, (1, true));
+        }));
+        look([&paid, &paid], std::slice::from_ref(&paid))
+            .await
+            .unwrap();
+        let backed = World {
+            locked: w.locked + 1,
+            ..w.clone()
+        };
+        look([&backed, &backed], std::slice::from_ref(&backed))
+            .await
+            .unwrap();
+        // One source that knows of it is enough, and one of Stellar that says it was not paid.
+        assert_eq!(
+            look([&w, &paid], &[w.clone(), paid.clone()]).await,
+            Err(Refusal::NotBacked)
+        );
+    }
+}
+
+/// The bound: a burn that waits is counted until `LOOK_BACK` newer ones came.
+#[tokio::test]
+async fn burns_are_counted_as_far_back_as_the_bound() {
+    for (newest, counts) in [(LOOK_BACK, true), (LOOK_BACK + 1, false)] {
+        let w = changed(|w| {
+            w.others = (0..=newest).map(|n| (n, (7, true))).collect();
+            w.others.remove(&NUMBER);
+            w.others.insert(1, (1, false));
+        });
+        let found = look([&w, &w], std::slice::from_ref(&w)).await;
+        assert_eq!(found.is_err(), counts, "{newest}");
+    }
 }
 
 #[tokio::test]

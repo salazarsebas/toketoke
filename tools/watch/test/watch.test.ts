@@ -43,8 +43,11 @@ function fake(results = thruput) {
   return net(
     (url, init) => {
       if (url !== FUTURENET) return Promise.reject(new Error("nobody there"));
-      const { method } = JSON.parse(init?.body as string) as { method: string };
-      const result = results[method];
+      const { method, params } = JSON.parse(init?.body as string) as {
+        method: string;
+        params?: { address?: string };
+      };
+      const result = results[method + (params?.address ?? "")];
       return Promise.resolve(Response.json({ jsonrpc: "2.0", result }));
     },
     0,
@@ -106,6 +109,35 @@ describe("watch", () => {
       fake({ ...thruput, getNetworkInfo: {} }),
     );
     expect(results[0]!.status).toBe("unread");
+  });
+
+  test("a contract of ours with few coins is a change, an amount is not", async () => {
+    const withOurs = {
+      ...deployment,
+      thruput: { client_address: "C", bridge_address: "B" },
+    } as Deployment;
+    const look = async (known: Networks, client: string, bridge: string) =>
+      watch(
+        known,
+        withOurs,
+        fake({
+          ...thruput,
+          getBalanceC: { rawBalance: client },
+          getBalanceB: { rawBalance: bridge },
+        }),
+      );
+    const first = await look(recorded, "20000000", "19000000");
+    const known = record(recorded, first, "now");
+    const later = await look(known, "18000000", "5000000");
+    expect(later[0]!.status).toBe("same");
+    const low = await look(known, "18000000", "4999999");
+    expect(low[0]!.changes).toEqual([
+      {
+        fact: "coins of the bridge",
+        was: "enough",
+        now: "low, send some to B",
+      },
+    ]);
   });
 
   test("what could not be read stays in the record", async () => {

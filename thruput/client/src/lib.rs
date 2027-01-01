@@ -10,7 +10,7 @@ extern crate alloc;
 use alloc::vec::Vec;
 use thruput_sdk::block::get_block_timepoint;
 use thruput_sdk::crypto::{sha256, verify_signature_ed25519};
-use thruput_sdk::storage::{Map, Value};
+use thruput_sdk::storage::{Deletable, Map, Value};
 use thruput_sdk::{
     ContractAddress, Ed25519PublicKey, Ed25519Signature, NoneIfMissing, OrThrow, contract,
     contract_exception, contract_type, ensure, get_caller, storage, throw,
@@ -20,12 +20,14 @@ use toketoke_stellar_proof::header::{Header, made_for};
 use toketoke_stellar_proof::statement::{Before, Decided, Envelope, LONGEST};
 use toketoke_stellar_proof::{Bytes32, Malformed};
 
+pub mod deposit;
+
 thruput_sdk::declare_mock_contract!();
 
 /// Most validators that the settings can name. More would not fit into the 1,024 bytes that a method can return.
 pub const MOST_VALIDATORS: usize = 30;
 /// After this long anybody may delete a ledger, or a set that somebody began and did not finish. Both can be brought
-/// again at any time. It keeps strangers from locking up this contract's deposit for good.
+/// again at any time. Whoever deletes it gets what was paid for the entry.
 pub const KEPT: u64 = 86_400_000_000_000;
 
 #[contract_exception]
@@ -51,6 +53,8 @@ pub enum Error {
     /// The ledger after this one is not known.
     UnknownLedger = 12,
     TooEarly = 13,
+    /// Signed before `since`.
+    TooOld = 14,
 }
 
 /// Final.
@@ -63,6 +67,14 @@ pub struct Settings {
     pub quorum: u32,
     /// Strictly ascending.
     pub validators: Vec<Bytes32>,
+    /// No decision that closed before this counts, in seconds since 1970. A test network starts again from ledger 1, with the
+    /// same passphrase and the same validators, and what they signed before is still signed. Ledgers from before can be
+    /// reached with `link`.
+    pub since: u64,
+    /// What a new entry costs its caller, in the smallest unit of Thruput's coin: a ledger, and a set that is not complete.
+    /// Whoever deletes the entry gets it back. Has to be more than Thruput's deposit for it.
+    pub ledger: i64,
+    pub reading: i64,
 }
 
 /// What is known about a ledger of Stellar.
@@ -112,7 +124,9 @@ impl Stellar {
             count <= MOST_VALIDATORS
                 && settings.quorum as usize <= count
                 && settings.quorum as usize > count / 2
-                && settings.validators.is_sorted_by(|a, b| a < b),
+                && settings.validators.is_sorted_by(|a, b| a < b)
+                && settings.ledger > 0
+                && settings.reading > 0,
             Error::BadSettings,
         );
         // Exclusive, so that of two in one block only one is included.
@@ -172,7 +186,7 @@ impl Stellar {
         so_far.update(piece);
         if last {
             ensure(so_far.finish() == reading.set, Error::WrongSet);
-            self.readings.delete_at(&caller);
+            self.drop_reading(&caller);
             self.keep(sequence, &reading.ledger);
         } else {
             self.pause(sequence, reading.set, reading.ledger, so_far);
@@ -205,7 +219,8 @@ impl Stellar {
     pub fn forget(&mut self, sequence: u32) {
         let ledger = self.ledger(sequence).or_throw(Error::UnknownLedger);
         ensure(is_old(ledger.at), Error::TooEarly);
-        self.ledgers.delete_at(&sequence);
+        self.ledgers.at_mut(&sequence).delete_exclusive();
+        deposit::give_back(self.settings.get().ledger);
     }
 
     /// Deletes what somebody began long ago and did not finish.
@@ -218,7 +233,7 @@ impl Stellar {
             .none_if_missing()
             .or_throw(Error::WrongPiece);
         ensure(is_old(reading.ledger.at), Error::TooEarly);
-        self.readings.delete_at(who);
+        self.drop_reading(who);
     }
 
     /// How much of a set the caller `who` has brought, and for which ledger.
@@ -267,13 +282,18 @@ impl Stellar {
             signed.count_ones() >= settings.quorum,
             Error::TooFewSignatures,
         );
-        decided.or_throw(Error::TooFewSignatures)
+        let decided = decided.or_throw(Error::TooFewSignatures);
+        ensure(decided.closed >= settings.since, Error::TooOld);
+        decided
     }
 
     fn keep(&mut self, sequence: u32, ledger: &Ledger) {
         match self.ledger(sequence) {
             Some(known) => ensure(known.hash == ledger.hash, Error::Conflict),
-            None => self.ledgers.at_mut(&sequence).set(ledger),
+            None => {
+                self.ledgers.at_mut(&sequence).set(ledger);
+                deposit::take(self.settings.get().ledger);
+            }
         }
     }
 
@@ -283,7 +303,11 @@ impl Stellar {
             length,
             rest,
         } = so_far;
-        self.readings.at_mut(&get_caller()).set(&Reading {
+        let caller = get_caller();
+        if self.progress(&caller).is_none() {
+            deposit::take(self.settings.get().reading);
+        }
+        self.readings.at_mut(&caller).set(&Reading {
             sequence,
             set,
             ledger,
@@ -291,6 +315,11 @@ impl Stellar {
             length,
             rest,
         });
+    }
+
+    fn drop_reading(&mut self, who: &ContractAddress) {
+        self.readings.at_mut(who).delete_exclusive();
+        deposit::give_back(self.settings.get().reading);
     }
 }
 

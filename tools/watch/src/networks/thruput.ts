@@ -16,11 +16,40 @@ interface Config {
   };
 }
 
+/** Our contracts there, as Thruput writes addresses. */
+export interface Ours {
+  client_address: string;
+  bridge_address: string;
+}
+
+/**
+ * A quarter of what the deployment gives each contract, in the smallest unit of Thruput's coin. Locks and burns pay for what
+ * they store, but transfers to new addresses use this up, and then there are no refunds either until somebody sends more.
+ */
+const LOW = 5_000_000n;
+
 export async function thruput(
   read: Reader,
   net: Net,
   url: string,
+  ours?: Ours,
 ): Promise<void> {
+  for (const name of ["client", "bridge"] as const) {
+    const address = ours?.[`${name}_address`];
+    if (!address) continue;
+    // Not the amount itself, which changes with every call.
+    await read.facts(`coins of the ${name}`, async () => {
+      const found = await net.rpc<{ rawBalance?: string }>(url, "getBalance", {
+        address,
+      });
+      const low = BigInt(must(found.rawBalance, "rawBalance")) < LOW;
+      return {
+        [`coins of the ${name}`]: low
+          ? `low, send some to ${address}`
+          : "enough",
+      };
+    });
+  }
   // A new hash means that Futurenet was reset, and everything on it is gone.
   await read.facts("network", async () => ({
     "network hash": must(

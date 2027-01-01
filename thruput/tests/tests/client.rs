@@ -42,6 +42,7 @@ fn testnet() -> World {
         .map(|s| s[4..36].try_into().unwrap())
         .collect();
     settings.validators.sort();
+    settings.since = 1_798_000_000;
     World::with(settings, |_| {})
 }
 
@@ -420,6 +421,30 @@ fn a_known_ledger_leads_to_those_before() {
     assert_eq!(known(&world, 8).unwrap().results, sha256(b"eight"));
 }
 
+/// A test network that starts again has the same passphrase and the same validators, and what they signed before is still
+/// signed. Without `since` whoever kept it could put it where a new ledger goes, and no lock in that could be proven.
+#[test]
+fn what_was_signed_before_a_reset_does_not_count() {
+    let world = World::new();
+    let at = |closed: u64, results: &[u8]| {
+        let mut decision = decide(10, header(10, [6; 32], results));
+        let pledges = externalize(&stellar::closed(sha256(&decision.set), closed));
+        decision.statements = validators()
+            .iter()
+            .map(|key| sign(key, network(), 11, pledges.clone()))
+            .collect();
+        decision
+    };
+    for closed in [0, stellar::CLOSED - 1] {
+        refused(&world, &at(closed, b"before the reset"), Error::TooOld);
+    }
+    assert_eq!(known(&world, 10), None);
+    world
+        .submit(&at(stellar::CLOSED, b"after it"))
+        .assert_success();
+    assert_eq!(known(&world, 10).unwrap().results, sha256(b"after it"));
+}
+
 /// If the validators sign two histories, the first one stays.
 #[test]
 fn a_fork_changes_nothing() {
@@ -490,13 +515,15 @@ fn deploy(
 #[test]
 fn settings_have_to_make_sense() {
     let world = World::new();
-    let bad: [fn(&mut toketoke_thruput_client::Settings); 6] = [
+    let bad: [fn(&mut toketoke_thruput_client::Settings); 8] = [
         |s| s.quorum = 1,
         |s| s.quorum = 4,
         |s| s.quorum = 0,
         |s| s.validators.reverse(),
         |s| s.validators[1] = s.validators[0],
         |s| s.validators = (0..31).map(|i| [i; 32]).collect(),
+        |s| s.ledger = 0,
+        |s| s.reading = -1,
     ];
     for change in bad {
         assert!(matches!(
@@ -505,6 +532,17 @@ fn settings_have_to_make_sense() {
         ));
     }
     deploy(&world, |_| {}).assert_success();
+}
+
+/// A method can return 1,024 bytes.
+#[test]
+fn the_longest_settings_can_be_read() {
+    let mut settings = client_settings();
+    settings.validators = (0..30).map(|i| [i; 32]).collect();
+    settings.quorum = 16;
+    let world = World::with(settings.clone(), |_| {});
+    let client = world.stellar();
+    assert_eq!(world.view(move || client.settings()), settings);
 }
 
 #[test]

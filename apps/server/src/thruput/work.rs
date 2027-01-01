@@ -4,7 +4,7 @@
 use time::OffsetDateTime;
 use toketoke_chains::thruput::burn_id;
 
-use super::{Deployment, Event, JOB, Snapshot};
+use super::{Burn, Deployment, Event, JOB, Snapshot};
 use crate::App;
 use crate::chain::{Attestation, Call, ChainError};
 use crate::model;
@@ -125,7 +125,7 @@ async fn locks(app: &App, d: &Deployment) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Keeps the burns that are new. They are numbered, so none can be missed.
+/// Keeps the burns that are new. They are numbered, so none can be missed. `release` reads them again.
 async fn burns(app: &App, d: &Deployment, count: u64) -> anyhow::Result<()> {
     let escrow = &d.contracts.escrow;
     let known: i64 = sqlx::query_scalar(
@@ -139,27 +139,39 @@ async fn burns(app: &App, d: &Deployment, count: u64) -> anyhow::Result<()> {
         // In order, or the next pass would start behind a gap.
         let burn = app.chains.thruput_burned(u64::try_from(number)?).await?;
         let burn = burn.ok_or_else(|| anyhow::anyhow!("no burn {number} of {count}"))?;
-        sqlx::query(
-            "INSERT INTO thruput_burns (escrow, number, owner, recipient, units, burned_at) \
-             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
-        )
-        .bind(escrow)
-        .bind(number)
-        .bind(burn.owner.as_slice())
-        .bind(burn.recipient)
-        .bind(i64::try_from(burn.units)?)
-        .bind(at(burn.at)?)
-        .execute(&app.db)
-        .await?;
+        keep(app, escrow, number, &burn).await?;
     }
     Ok(())
 }
 
-#[derive(sqlx::FromRow)]
-struct Open {
-    number: i64,
-    recipient: String,
-    units: i64,
+/// Stores a burn. If it was known and is another one now, the signatures for what it was go away with that, in one step.
+async fn keep(app: &App, escrow: &str, number: i64, burn: &Burn) -> anyhow::Result<()> {
+    let mut db = app.db.begin().await?;
+    let changed = sqlx::query(
+        "INSERT INTO thruput_burns AS b (escrow, number, owner, recipient, units, burned_at) \
+         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (escrow, number) DO UPDATE \
+         SET owner = EXCLUDED.owner, recipient = EXCLUDED.recipient, units = EXCLUDED.units, \
+         burned_at = EXCLUDED.burned_at, reason = NULL, offered_at = NULL \
+         WHERE NOT b.released AND (b.owner, b.recipient, b.units, b.burned_at) \
+         IS DISTINCT FROM (EXCLUDED.owner, EXCLUDED.recipient, EXCLUDED.units, EXCLUDED.burned_at)",
+    )
+    .bind(escrow)
+    .bind(number)
+    .bind(burn.owner.as_slice())
+    .bind(&burn.recipient)
+    .bind(i64::try_from(burn.units)?)
+    .bind(at(burn.at)?)
+    .execute(&mut *db)
+    .await?;
+    if changed.rows_affected() == 1 {
+        sqlx::query("DELETE FROM thruput_attestations WHERE escrow = $1 AND number = $2")
+            .bind(escrow)
+            .bind(number)
+            .execute(&mut *db)
+            .await?;
+    }
+    db.commit().await?;
+    Ok(())
 }
 
 /// What the escrow lets through in this pass.
@@ -170,8 +182,8 @@ struct Gate {
 
 async fn releases(app: &App, d: &Deployment, read: &Snapshot) -> anyhow::Result<()> {
     let escrow = &d.contracts.escrow;
-    let open: Vec<Open> = sqlx::query_as(
-        "SELECT number, recipient, units FROM thruput_burns WHERE escrow = $1 AND NOT released \
+    let open: Vec<i64> = sqlx::query_scalar(
+        "SELECT number FROM thruput_burns WHERE escrow = $1 AND NOT released \
          AND (wait_until IS NULL OR wait_until < now()) ORDER BY looked_at NULLS FIRST, number LIMIT $2",
     )
     .bind(escrow)
@@ -184,8 +196,8 @@ async fn releases(app: &App, d: &Deployment, read: &Snapshot) -> anyhow::Result<
         available: read.escrow.available.min(read.escrow.locked),
     };
     let mut failed = None;
-    for burn in open {
-        let done = release(app, d, &burn, &mut gate).await;
+    for number in open {
+        let done = release(app, d, number, &mut gate).await;
         let refused = |e: &anyhow::Error| {
             matches!(e.downcast_ref::<ChainError>(), Some(ChainError::Refused(_)))
         };
@@ -200,14 +212,14 @@ async fn releases(app: &App, d: &Deployment, read: &Snapshot) -> anyhow::Result<
              wait_until = now() + $5 * interval '1 second' WHERE escrow = $1 AND number = $2",
         )
         .bind(escrow)
-        .bind(burn.number)
+        .bind(number)
         .bind(released)
         .bind(reason)
         .bind(pause)
         .execute(&app.db)
         .await?;
         if let Err(error) = done {
-            failed = Some(error.context(format!("burn {}", burn.number)));
+            failed = Some(error.context(format!("burn {number}")));
         }
     }
     failed.map_or(Ok(()), Err)
@@ -219,30 +231,37 @@ enum Step {
     Waits(Option<&'static str>),
 }
 
-async fn release(app: &App, d: &Deployment, burn: &Open, gate: &mut Gate) -> anyhow::Result<Step> {
+async fn release(app: &App, d: &Deployment, number: i64, gate: &mut Gate) -> anyhow::Result<Step> {
     let escrow = &d.contracts.escrow;
-    let id = burn_id(u64::try_from(burn.number)?);
-    let purpose = format!("release:{escrow}:{}", burn.number);
+    let on_chain = u64::try_from(number)?;
+    let id = burn_id(on_chain);
+    let purpose = format!("release:{escrow}:{number}");
     // Ours, if it is applied, needs no answer from a server that may not have seen it yet.
     if submit::applied(app, &purpose).await?.is_some() || app.chains.thruput_released(&id).await? {
         return Ok(Step::Released);
     }
+    // One wrong answer of a server must not stay. Guardians would sign for what the burn is, and none of it would fit.
+    let Some(burn) = app.chains.thruput_burned(on_chain).await? else {
+        // It never happened. The next burn there gets this number.
+        return Ok(Step::Waits(None));
+    };
+    keep(app, escrow, number, &burn).await?;
     if gate.stopped {
         return Ok(Step::Waits(Some("stopped")));
     }
-    let units = u64::try_from(burn.units)?;
+    let units = burn.units;
     if gate.available < units {
         return Ok(Step::Waits(Some("limit_reached")));
     }
-    let operators = quorum(app, d, burn.number, false).await?;
-    let cosigners = quorum(app, d, burn.number, true).await?;
+    let operators = quorum(app, d, number, false).await?;
+    let cosigners = quorum(app, d, number, true).await?;
     let (Some(operators), Some(cosigners)) = (operators, cosigners) else {
         return Ok(Step::Waits(None));
     };
     let call = Call::Release {
         escrow: escrow.clone(),
         id,
-        to: burn.recipient.clone(),
+        to: burn.recipient,
         units,
         operators,
         cosigners,

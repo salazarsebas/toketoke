@@ -43,6 +43,21 @@ pub struct Settings {
     pub burst: i128,
     pub per_day: i128,
     pub ceiling: i128,
+    /// Least that an address holds, if it holds anything.
+    pub smallest: i128,
+    pub deposits: Deposits,
+}
+
+/// What a new entry costs who creates it, in the smallest unit of Thruput's coin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Deposits {
+    /// For a lock that is paid, and on top of it if the recipient has no tokens yet.
+    pub paid: u64,
+    pub balance: u64,
+    pub burn: u64,
+    /// For results in pieces, and for an allowance. Both are given back.
+    pub reading: u64,
+    pub allowance: u64,
 }
 
 /// Something the escrow owes. The tokens are gone.
@@ -264,6 +279,14 @@ fn settings(r: &mut Reader) -> Result<Settings> {
         burst: r.signed()?,
         per_day: r.signed()?,
         ceiling: r.signed()?,
+        smallest: r.signed()?,
+        deposits: Deposits {
+            paid: r.number()?,
+            balance: r.number()?,
+            burn: r.number()?,
+            reading: r.number()?,
+            allowance: r.number()?,
+        },
     })
 }
 
@@ -407,7 +430,8 @@ mod tests {
             "ac0ac58b390a28dca0e923e316f2ad4f072cc0c5bb2ca8104ce33d2874664055 \
              bf313eac35422a3a977be5e7cf10f33fa870f18de537edcd06855010285bce48 01 \
              0101010101010101010101010101010101010101010101010101010101010101 \
-             00bf002d3101 00ff00e40b5402000000 00ff00902f5009000000 00ff00a0db215d000000 00ff00409452a3030000",
+             00bf002d3101 00ff00e40b5402000000 00ff00902f5009000000 00ff00a0db215d000000 00ff00409452a3030000 \
+             00bf80969800 7fa861 7fa861 7f9065 7f4871 7fa861",
         );
         let read = whole(&data, settings).unwrap();
         assert_eq!(read.unpayable, [[1; 32]]);
@@ -427,6 +451,15 @@ mod tests {
                 4_000_000_000_000
             ]
         );
+        assert_eq!(read.smallest, 10_000_000);
+        let deposits = Deposits {
+            paid: 25_000,
+            balance: 25_000,
+            burn: 26_000,
+            reading: 29_000,
+            allowance: 25_000,
+        };
+        assert_eq!(read.deposits, deposits);
     }
 
     #[test]

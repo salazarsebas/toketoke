@@ -21,10 +21,11 @@ makes them, and `deploy/` makes all three contracts.
    Results that are too long go in with `begin`, `resume` and `mint_resumed`.
 
 Nobody can change who gets the tokens, so it does not matter who makes the calls. `link` reaches an older ledger from the
-one after it, without signatures.
+one after it, without signatures. Nothing that was signed for a time before `since` counts: a test network that starts again
+has the same passphrase and validators, and what they signed before is still signed.
 
 Tokens are made no faster than a bucket refills (`burst`, `per_day`), and never more than `ceiling`. A lock that does not
-fit now can be proven again later.
+fit now can be proven again later. The escrow takes in no more than its own `ceiling`, so what is locked can always be made.
 
 ## Thruput to Stellar, with guardians
 
@@ -67,7 +68,8 @@ One command does it, after `tools/deploy` made the guardians' registries:
 
 It compares the validators of the settings with what the validators say themselves, sends `set_up` in the transaction that
 deploys, or a stranger could do it first, reads everything back, and writes the `thruput` part of
-`deployments/<network>.json`. An interrupted run goes on where it stopped. The account that pays on Thruput is made in the
+`deployments/<network>.json`. An interrupted run goes on where it stopped. It does not if one of the networks was reset since
+it began: then everything has to be made again, with `--fresh`. The account that pays on Thruput is made in the
 folder of the keys.
 
 `set_up` checks what it can, but it cannot see the escrow. The command compares these:
@@ -78,8 +80,11 @@ folder of the keys.
 | `maximum`    | at most `maximum` and `burst`               |
 | `burst`      | at least `maximum`                          |
 | `unpayable`  | its token and both registries, ascending    |
+| `ceiling`    | at least `ceiling`                          |
+| `smallest`   | at most `minimum` less `fee_ceiling`        |
 
-`tools/watch` compares every day what the client was made with and what Stellar has: protocol, validators and quorum.
+`tools/watch` compares every day what the client was made with and what Stellar has: protocol, validators and quorum. It also
+says when one of our two contracts has few coins left.
 
 ## Costs
 
@@ -88,15 +93,52 @@ and the account that sends it has to hold as many of the smallest units of Thrup
 
 | Call                                                      | Gas                      |
 | --------------------------------------------------------- | ------------------------ |
-| `submit`, set of 15,856 bytes, 2 signatures               | 308,884                  |
-| the same with 3 signatures                                | 332,993                  |
-| largest set seen, 105,944 bytes, in 3 calls               | 9.1 million              |
-| `begin` and `resume`, results in two pieces               | 110,281 and 60,529       |
-| `mint_resumed`                                            | 216,581                  |
+| `submit`, set of 15,856 bytes, 2 signatures               | 388,990                  |
+| the same with 3, after the ledger was stored              | 333,618                  |
+| largest set seen, 105,944 bytes, in 3 calls               | 9.4 million              |
+| `begin` and `resume`, results in two pieces               | 231,131 and 63,369       |
+| `mint_resumed`                                            | 335,016                  |
+| `submit` with the two calls for its deposit, by the relay | 502,790                  |
+| `mint` with the same                                      | 379,382                  |
 
-What a contract stores takes a deposit, 12,000 units and 10 per byte for each entry, out of what it was funded with. After
-a day anybody may delete a ledger (`forget`) or a proof that was not finished (`abandon`), which gives it back. Both can be
-brought again. The ids that were paid stay for good.
+### Who pays for what is stored
+
+Thruput keeps a deposit for every entry, 12,000 of the coin's smallest units and 10 per byte, and takes it from the contract
+that holds the entry, never from the caller. So our contracts take a fixed amount from whoever creates one. It is final, about
+twice the deposit, and the other half is there for prices that go up:
+
+| Entry                            | Deposit | Costs  | Who pays                                     | Comes back                          |
+| -------------------------------- | ------- | ------ | -------------------------------------------- | ----------------------------------- |
+| a ledger                         | 13,050  | 26,000 | `submit`, `link` or the last `resume`        | `forget`, after a day, to anybody   |
+| a set that is not complete       | 14,430  | 29,000 | the first `submit`                           | last `resume`; `abandon`, as next   |
+| results in pieces                | 14,310  | 29,000 | `begin`, if the caller has none here         | `abandon`, after a day, to anybody  |
+| a lock that was paid             | 12,010  | 25,000 | `mint`                                       | never                               |
+| the recipient's first balance    | 12,080  | 25,000 | `mint`, on top                               | never                               |
+| a burn                           | 12,800  | 26,000 | `burn`                                       | never                               |
+| an allowance of tkXLM            | 12,000  | 25,000 | the first `adjust_allowance` for a spender   | `delete_allowance`, to the owner    |
+
+A coin has 10 million of these units. What comes back is exactly what was paid, and goes to whoever deletes the entry.
+So expect ledgers to be gone soon after a day; a later proof brings its ledger again. The amounts are in `settings()` of
+both contracts and in `deposits` of the deployment file.
+
+The contract takes the amount with an allowance, which has to be in the same transaction. `paying` in `relay/src/paying.ts`
+makes the three calls: allow exactly that amount, our call, delete the allowance. **The third one matters.** An allowance is
+an entry of the coin's own contract, which may have nothing left to pay for it, and then the transaction never gets into a
+block. What is made and deleted in one transaction needs no deposit. It also takes back what was not used. A wallet should
+have no other allowance for our contracts, because this one ends it. Of two such transactions of one account in one block,
+one has to be sent again.
+
+Transfers are free, so that every wallet works. They would be a way to make entries for nothing, so an address holds nothing
+or at least `smallest`, 1 tkXLM: a first credit below it and a transfer that leaves less fail with `TooSmall`. So does sending
+a whole balance that somebody added a little to meanwhile; then the new balance has to be sent. An emptied balance has no
+entry. `burn` may leave a remainder, because it is paid for and nobody should have to stay for one.
+
+**Known limit.** A holder can still open one balance for each tkXLM, and each keeps about 12,080 units of the bridge's coins.
+So 1,000 tkXLM on 1,000 addresses keep 1.2 coins. They stay the holder's, and come free when the balances end. A burn of a whole
+balance less one unit leaves an entry for nothing, but costs at least 2 tkXLM that leave, the fee of the release, and 26,000
+units, which is more than both entries need. If the bridge runs out, transfers to new addresses and refunds of allowances
+stop. Locks and burns go on, because they pay for themselves. Anybody can send the contract coins, and then all of it works
+again.
 
 One call holds 65,536 bytes, and its memory holds less: about 47,000 bytes of a set. The builder cuts at 40,000.
 
@@ -118,11 +160,13 @@ another network than the test network.
     bun relay/src/cli.ts --key FILE
 
 It looks for locks of the escrow on Stellar and proves each on Thruput, after the public archive has the ledger, which takes up
-to five minutes or so. It keeps nothing: the bridge says what was paid. So anybody can run another one, and it does not matter
-who is first. Its key, a file as `deploy/` makes it, pays for the calls and can do nothing else.
+to five minutes or so. The bridge says what was paid, so anybody can run another one, and it does not matter who is first. Its
+key, a file as `deploy/` makes it, pays for the calls and can do nothing else.
 
-Stellar's RPC forgets events after about a week. An older lock that nobody proved is still good: `--transaction HASH` proves
-it with an RPC that remembers the transaction.
+Stellar's RPC forgets events and transactions after about a week, and a lock may have to wait longer. So the relay writes what
+a transaction returned into a file as soon as it sees a lock, and a restart goes on from there. The file is beside the key
+(`FILE-locks-` and the start of the bridge's id), or where `--waiting` says. A lock that no relay saw in that week is still
+good: `--transaction HASH` proves it with an RPC that remembers the transaction.
 
 ## Could the way back work without guardians?
 

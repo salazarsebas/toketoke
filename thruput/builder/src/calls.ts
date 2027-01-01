@@ -10,6 +10,13 @@ export type Call = {
   entrypoint: string;
   /** Hex. */
   calldata: string;
+  /**
+   * What the call stores, which the caller has to pay for if it is not there yet. The last piece of a set stores a ledger
+   * and gives back what the first one cost. A lock also stores a balance, if the recipient has none.
+   */
+  stores: "ledger" | "reading" | "lock";
+  /** Who gets the tokens of a lock, 32 bytes, hex. */
+  recipient?: string;
 };
 
 /** The most that one piece of a transaction set or of results may have. See the README for what was measured. */
@@ -20,6 +27,7 @@ const INTERFACE = { client: "Stellar::0.1", bridge: "Bridge::0.1" };
 function call(
   contract: Call["contract"],
   method: string,
+  stores: Call["stores"],
   ...args: Uint8Array[]
 ): Call {
   const entrypoint = createHash("sha256")
@@ -31,6 +39,7 @@ function call(
     method,
     entrypoint: `0x${entrypoint}`,
     calldata: `0x${Buffer.concat(args).toString("hex")}`,
+    stores,
   };
 }
 
@@ -50,6 +59,7 @@ export function bringLedger(
     call(
       "client",
       "submit",
+      set.length <= first ? "ledger" : "reading",
       bytes(header),
       list(statements),
       bytes(set.subarray(0, first)),
@@ -61,6 +71,7 @@ export function bringLedger(
       call(
         "client",
         "resume",
+        at + piece >= set.length ? "ledger" : "reading",
         number(sequence),
         number(at),
         bytes(set.subarray(at, at + piece)),
@@ -89,6 +100,7 @@ export function mint(proof: Proof, piece = PIECE): Call[] {
       call(
         "bridge",
         "mint",
+        "lock",
         number(sequence),
         transaction,
         bytes(results),
@@ -106,12 +118,30 @@ export function mint(proof: Proof, piece = PIECE): Call[] {
     const last = flag(end === results.length);
     calls.push(
       at === 0
-        ? call("bridge", "begin", number(sequence), transaction, part, last)
-        : call("bridge", "resume", number(sequence), number(at), part, last),
+        ? call(
+            "bridge",
+            "begin",
+            "reading",
+            number(sequence),
+            transaction,
+            part,
+            last,
+          )
+        : call(
+            "bridge",
+            "resume",
+            "reading",
+            number(sequence),
+            number(at),
+            part,
+            last,
+          ),
     );
     at = end;
   }
   for (const index of indexes)
-    calls.push(call("bridge", "mint_resumed", bytes(outcome), number(index)));
+    calls.push(
+      call("bridge", "mint_resumed", "lock", bytes(outcome), number(index)),
+    );
   return calls;
 }

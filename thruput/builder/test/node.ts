@@ -21,6 +21,7 @@ import { Address, StrKey, xdr } from "@stellar/stellar-sdk";
 import { spawn, spawnSync, type Subprocess } from "bun";
 
 import { bringLedger, type Call, mint } from "../src/calls.ts";
+import { number } from "../src/cxs.ts";
 import { cuts, findLocks, sha256 } from "../src/stellar.ts";
 
 const root = resolve(import.meta.dir, "../..");
@@ -70,7 +71,11 @@ function read(stdout: string, stderr: string): Receipt {
 }
 
 function thruput(...parts: string[]): Receipt {
-  const done = spawnSync(command(...parts), { cwd: folder, env: environment });
+  return runAs(environment, ...parts);
+}
+
+function runAs(env: NodeJS.ProcessEnv, ...parts: string[]): Receipt {
+  const done = spawnSync(command(...parts), { cwd: folder, env });
   return read(done.stdout.toString(), done.stderr.toString());
 }
 
@@ -99,6 +104,8 @@ function check(ok: boolean, what: string) {
   console.log(`ok: ${what}`);
 }
 
+/** Of the client. */
+const PRICES = { since: "0", ledger: "26000", reading: "29000" };
 const GAS = ["--gas-limit", "900000000"];
 const address: Record<Call["contract"], string> = { client: "", bridge: "" };
 
@@ -132,6 +139,23 @@ function deploy(name: Call["contract"], settings: object): string {
     `deployed and set up ${name} in one transaction`,
   );
   return receipt.address!;
+}
+
+/** Thruput's coin, a contract with the number 1. */
+const COIN = `${"1".repeat(31)}2`;
+/**
+ * Our contracts take what an entry costs from who creates it. A test of many calls allows enough for all of them. What the
+ * relay does, in `relay/src/paying.ts`, would need its wallet here.
+ */
+function allow(contract: string, wallet = "anna", env = environment) {
+  const entrypoint = sha256(Buffer.from("ERC20::0.1::adjust_allowance"));
+  const receipt = runAs(
+    env,
+    ...["call", COIN, `0x${entrypoint.subarray(0, 8).toString("hex")}`],
+    `0x${Buffer.concat([base58(contract), number(0), number(10_000_000)]).toString("hex")}`,
+    ...["--wallet", wallet, ...GAS],
+  );
+  check(returned(receipt), "an allowance of the coin");
 }
 
 const returned = (receipt: Receipt) => receipt.execution.result === "return";
@@ -182,7 +206,11 @@ try {
     validators: statements("real")
       .map((s) => hex(s.subarray(4, 36)))
       .sort(),
+    ...PRICES,
   });
+  // The coin's own contract pays for allowances that stay, and has nothing on a new node.
+  thruput("transfer", COIN, "0.1");
+  allow(address.client);
   for (const [name, signatures] of [
     ["real", 2],
     ["real", 3],
@@ -227,7 +255,9 @@ try {
     network: `0x${ours.network}`,
     quorum: ours.quorum,
     validators: ours.validators.map((key) => `0x${key}`),
+    ...PRICES,
   });
+  allow(address.client);
   const xlm = (amount: number) => String(amount * 10_000_000);
   address.bridge = deploy("bridge", {
     client: address.client,
@@ -238,7 +268,16 @@ try {
     burst: xlm(1000),
     per_day: xlm(2400),
     ceiling: xlm(10000),
+    smallest: xlm(1),
+    deposits: {
+      paid: "25000",
+      balance: "25000",
+      burn: "26000",
+      reading: "29000",
+      allowance: "25000",
+    },
   });
+  allow(address.bridge);
   const ledger = bringLedger(
     ours.sequence,
     bytes(ours.header!),
@@ -276,6 +315,7 @@ try {
     recursive: true,
   });
   spawnSync(["thruput", "keys", "use", "ben"], { cwd: folder, env: bens });
+  allow(address.bridge, "ben", bens);
   await rpc("dev_setBlockDriver", { mode: "manual" });
   const both = ["anna", "ben"].map((wallet) => {
     const call = ["call", address.bridge, first!.entrypoint, first!.calldata];

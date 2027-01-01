@@ -35,7 +35,8 @@ transaction into each ledger, about ten a minute.
 ## Thruput
 
 For XLM on Thruput the server only watches locks. Proving them is the work of `thruput/relay`, which anybody can run. Burns
-there are numbered, so none is missed. Guardians get `{escrow, number}` in `burns` of their work, hand in to
+there are numbered, so none is missed, and each is read again until it is paid. If it is another one then, because a server
+of Thruput was wrong, the signatures for it are dropped. Guardians get `{escrow, number}` in `burns` of their work, hand in to
 `/relay/v1/burn-attestations`, and with both quorums the server calls `release`. A burn that the escrow refuses is tried
 again after 10 minutes, one above the limit as soon as there is room.
 

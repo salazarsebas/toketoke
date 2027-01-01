@@ -15,6 +15,8 @@ use stellar_xdr::{
 pub type Bytes32 = [u8; 32];
 
 pub const ESCROW: Bytes32 = [0xe5; 32];
+/// When our ledgers close.
+pub const CLOSED: u64 = 1_800_000_000;
 
 pub fn sha256(bytes: &[u8]) -> Bytes32 {
     Sha256::digest(bytes).into()
@@ -54,9 +56,13 @@ fn signature() -> LedgerCloseValueSignature {
 
 /// A value that names a set, as most do.
 pub fn value(set: Bytes32) -> StellarValue {
+    closed(set, CLOSED)
+}
+
+pub fn closed(set: Bytes32, at: u64) -> StellarValue {
     StellarValue {
         tx_set_hash: Hash(set),
-        close_time: TimePoint(1_800_000_000),
+        close_time: TimePoint(at),
         upgrades: Default::default(),
         ext: StellarValueExt::Signed(signature()),
     }

@@ -1,9 +1,11 @@
 /** Our contracts on Thruput, and an account there that pays for calls. */
 import {
   addressFromHex,
+  assertTransactionSuccess,
   calldata,
   type ContractAddress,
   contractEntrypointID,
+  createDefaultWalletBatchInvocation,
   createInvocation,
   createPubkeyAccount,
   createThruputClient,
@@ -11,14 +13,16 @@ import {
   Ed25519Signer,
   fromHex0x,
   gasAmount,
+  type Invocation,
   isThruputError,
   toHex0x,
   type TransactionReceipt,
 } from "@thruputchain/client";
 
 import type { Call } from "../../builder/src/calls.ts";
-import { Bridge } from "./bindings/bridge.ts";
+import { Bridge, ERC20 } from "./bindings/bridge.ts";
 import { Stellar } from "./bindings/client.ts";
+import { COIN_GAS, paying } from "./paying.ts";
 
 export type Client = Awaited<ReturnType<typeof connect>>;
 export type Wallet = ReturnType<typeof wallet>;
@@ -28,8 +32,8 @@ export type Wallet = ReturnType<typeof wallet>;
  * as many of the smallest units of its coin, free, as the transaction may use.
  */
 export const GAS = gasAmount(10_000_000n);
-/** With the wallet around the call. */
-export const WITH_WALLET = gasAmount(GAS + 2_000_000n);
+/** With the wallet around the call, and the two calls that allow what it costs. */
+export const WITH_WALLET = gasAmount(GAS + 2n * COIN_GAS + 2_000_000n);
 const PATIENCE = 90_000;
 
 export const connect = (rpc: string) =>
@@ -51,24 +55,71 @@ export const hex = (bytes: Uint8Array): string => toHex0x(bytes).slice(2);
 export const address = (text: string): ContractAddress =>
   addressFromHex(`0x${text}`);
 
-/** Sends one of the builder's calls, and waits until it is in a block. Fails if the contract refuses. */
-export async function send(
+export type Settings = Awaited<ReturnType<typeof settings>>;
+
+/** What one of the builder's calls takes from `who` now, in the smallest unit of Thruput's coin. */
+export async function cost(
+  client: Client,
+  contracts: Record<Call["contract"], ContractAddress>,
+  { rules, trust }: Settings,
+  who: ContractAddress,
+  call: Call,
+): Promise<bigint> {
+  const at = { client, address: contracts[call.contract], args: { who } };
+  switch (call.stores) {
+    case "ledger":
+      return trust.ledger;
+    case "reading": {
+      const ofClient = call.contract === "client";
+      const { value } = ofClient
+        ? await Stellar.v0_1.progress.view(at)
+        : await Bridge.v0_1.progress.view(at);
+      if (value !== null) return 0n;
+      return ofClient ? trust.reading : rules.deposits.reading;
+    }
+    case "lock": {
+      const held = await ERC20.v0_1.getBalanceOf.view({
+        client,
+        address: contracts.bridge,
+        args: { addr: address(call.recipient!) },
+      });
+      const { paid, balance } = rules.deposits;
+      return held.value === 0n ? paid + balance : paid;
+    }
+  }
+}
+
+/** Sends a call that costs `units`, and waits until it is in a block. Fails if the contract refuses. */
+export async function pay(
   from: Wallet,
+  contract: ContractAddress,
+  units: bigint,
+  call: Invocation,
+): Promise<TransactionReceipt> {
+  const hash = await from.sendInvocation({
+    invocation: createDefaultWalletBatchInvocation(from.account.address, {
+      invocations: paying(contract, units, call),
+      gasLimit: WITH_WALLET,
+    }),
+  });
+  const receipt = await from.waitForTransactionReceipt(hash, {
+    timeoutMs: PATIENCE,
+  });
+  assertTransactionSuccess(receipt);
+  return receipt;
+}
+
+/** One of the builder's calls. */
+export const invocation = (
   contracts: Record<Call["contract"], ContractAddress>,
   call: Call,
-): Promise<TransactionReceipt> {
-  const invocation = createInvocation({
+): Invocation =>
+  createInvocation({
     invoked_address: contracts[call.contract],
     entrypoint: contractEntrypointID(fromHex0x(call.entrypoint)),
     gas_limit: GAS,
     calldata: calldata(fromHex0x(call.calldata)),
   });
-  const { receipt } = await from.executeAndWait(
-    { invocation, gasLimit: WITH_WALLET },
-    { timeoutMs: PATIENCE },
-  );
-  return receipt;
-}
 
 /** What the bridge and its client say about themselves. Everything else follows from the address of the bridge. */
 export async function settings(client: Client, bridge: ContractAddress) {

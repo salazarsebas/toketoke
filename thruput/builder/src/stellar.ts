@@ -183,6 +183,45 @@ export function findStatements(
   return found;
 }
 
+/**
+ * When ledger `sequence` closed, in seconds, or nothing if neither the RPC nor the archive has it. `latest` is the newest one.
+ * The RPC has the last week, the archive everything but the last minutes.
+ */
+export async function closedAt(
+  network: Network,
+  sequence: number,
+  latest: number,
+): Promise<string | undefined> {
+  if (sequence > latest) return undefined;
+  const { result } = await ask<{
+    ledgers: { sequence: number; ledgerCloseTime: string }[];
+  }>(network, "getLedgers", {
+    startLedger: sequence,
+    pagination: { limit: 1 },
+  });
+  const [ledger] = result?.ledgers ?? [];
+  if (ledger?.sequence === sequence) return ledger.ledgerCloseTime;
+  const header = findHeader(
+    await readArchive(network, "ledger", sequence),
+    sequence,
+  );
+  return String(xdr.LedgerHeader.fromXDR(header).scpValue.closeTime);
+}
+
+async function ask<T>(
+  network: Network,
+  method: string,
+  params: object,
+): Promise<{ result?: T; status: number }> {
+  const response = await fetch(network.rpc, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  const { result } = (await response.json()) as { result?: T };
+  return { result, status: response.status };
+}
+
 export type Transaction = { sequence: number; outcome: Buffer };
 
 /** In which ledger a transaction is, and what it returned and announced, as its result has the hash of. */
@@ -190,22 +229,14 @@ export async function readTransaction(
   network: Network,
   hash: string,
 ): Promise<Transaction> {
-  const response = await fetch(network.rpc, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "getTransaction",
-      params: { hash },
-    }),
-  });
-  const { result } = (await response.json()) as {
-    result?: { status: string; ledger: number; resultMetaXdr: string };
-  };
+  const { result, status } = await ask<{
+    status: string;
+    ledger: number;
+    resultMetaXdr: string;
+  }>(network, "getTransaction", { hash });
   if (result?.status !== "SUCCESS")
     throw new Error(
-      `${hash}: ${result?.status ?? response.status}. An RPC forgets transactions after some days`,
+      `${hash}: ${result?.status ?? status}. An RPC forgets transactions after some days`,
     );
   return {
     sequence: result.ledger,

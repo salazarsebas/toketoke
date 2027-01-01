@@ -22,9 +22,11 @@ bench = false
 entrypoints = []
 dev = [
     "thruput-sdk/dev",
+    "thruput-erc20-if/dev",
 ]
 
 [dependencies]
+thruput-erc20-if.workspace = true
 toketoke-stellar-proof.workspace = true
 
 # The SDK needs std on the host and cannot have it in the guest.

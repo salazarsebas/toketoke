@@ -7,12 +7,14 @@
 pub mod stellar;
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::panic::UnwindSafe;
 use std::path::PathBuf;
 use stellar::{Bytes32, Decision, ESCROW};
 use thruput_erc20_if::ERC20Client;
+use thruput_sdk::genesis_addresses::ADDRESS_NATIVE_TOKEN;
 use thruput_sdk::*;
-use toketoke_thruput_bridge::{BridgeClient, Settings as BridgeSettings};
+use toketoke_thruput_bridge::{BridgeClient, Deposits, Settings as BridgeSettings};
 use toketoke_thruput_client::{Settings as ClientSettings, StellarClient};
 
 pub const DAY: u64 = 86_400_000_000_000;
@@ -38,6 +40,8 @@ pub struct World {
     pub client: ContractAddress,
     pub bridge: ContractAddress,
     now: RefCell<u64>,
+    /// Who has coins already.
+    funded: RefCell<HashSet<String>>,
 }
 
 pub fn client_settings() -> ClientSettings {
@@ -45,6 +49,9 @@ pub fn client_settings() -> ClientSettings {
         network: stellar::network(),
         quorum: 2,
         validators: stellar::validators().iter().map(stellar::public).collect(),
+        since: stellar::CLOSED,
+        ledger: 26_000,
+        reading: 29_000,
     }
 }
 
@@ -58,7 +65,22 @@ pub fn bridge_settings(client: ContractAddress) -> BridgeSettings {
         burst: 1_000 * XLM,
         per_day: 2_400 * XLM,
         ceiling: 10_000 * XLM,
+        smallest: XLM,
+        deposits: Deposits {
+            paid: 25_000,
+            balance: 25_001,
+            burn: 26_000,
+            reading: 29_000,
+            allowance: 25_002,
+        },
     }
+}
+
+/// What everybody has of Thruput's coin.
+pub const COINS: i64 = 1_000_000_000;
+
+pub fn coin() -> ERC20Client {
+    ERC20Client::new(&ADDRESS_NATIVE_TOKEN)
 }
 
 pub fn who(name: &str) -> ContractAddress {
@@ -68,7 +90,10 @@ pub fn who(name: &str) -> ContractAddress {
 impl World {
     /// Both codes are there, no contract is.
     pub fn empty() -> Self {
-        let env = TestEnvironment::no_cost();
+        Self::on(TestEnvironment::no_cost())
+    }
+
+    fn on(env: TestEnvironmentHandle) -> Self {
         let (client_code, bridge_code) = if guest() {
             (
                 env.setup_create_contract(&load_rv32_contract(artifact(
@@ -93,6 +118,7 @@ impl World {
             client: nobody,
             bridge: nobody,
             now: RefCell::new(START),
+            funded: RefCell::default(),
         }
     }
 
@@ -102,35 +128,126 @@ impl World {
     }
 
     pub fn with(client: ClientSettings, change: impl FnOnce(&mut BridgeSettings)) -> Self {
-        let mut world = Self::empty();
-        let code = world.client_code;
-        let result = world.run("deployer", move || {
+        Self::empty().set_up(client, change, 0)
+    }
+
+    fn set_up(
+        mut self,
+        client: ClientSettings,
+        change: impl FnOnce(&mut BridgeSettings),
+        coins: i128,
+    ) -> Self {
+        self.fund("deployer");
+        let code = self.client_code;
+        let result = self.exactly("deployer", move || {
             let address = deploy_contract(&SHA256Hash::new([1; 32]), &code);
+            coin().transfer(&address, coins);
             StellarClient::new(&address).set_up(&client);
             address
         });
         result.assert_success();
-        world.client = result.assert_return_as();
-        let mut settings = bridge_settings(world.client);
+        self.client = result.assert_return_as();
+        let mut settings = bridge_settings(self.client);
         change(&mut settings);
-        let code = world.bridge_code;
-        let result = world.run("deployer", move || {
+        let code = self.bridge_code;
+        let result = self.exactly("deployer", move || {
             let address = deploy_contract(&SHA256Hash::new([2; 32]), &code);
+            coin().transfer(&address, coins);
             BridgeClient::new(&address).set_up(&settings);
             address
         });
         result.assert_success();
-        world.bridge = result.assert_return_as();
+        self.bridge = result.assert_return_as();
+        self.pass(0);
+        self
+    }
+
+    /// Both contracts on a network with Futurenet's prices. Each has enough for its settings and this much more.
+    pub fn priced(more: i64) -> Self {
+        let model = StorageCostModelXdr {
+            ext: ExtensionPoint::_0,
+            base_data_item_cost: 12_000,
+            bytestring_cost_per_byte: 10,
+            base_contract_deployment_cost: 0,
+            contract_deployment_cost_per_byte: 0,
+            auth_per_key_cost: 0,
+            rcq_cost_per_entry: 0,
+            replay_cache_cost_per_entry: 0,
+            balance_cost: 1_234,
+        };
+        let world = Self::on(TestEnvironment::new(Some(&StorageCostModel::new(model))));
+        let world = world.set_up(client_settings(), |_| {}, 10_000_000);
+        for (name, address) in [("client", world.client), ("bridge", world.bridge)] {
+            let free = world.coins(address) - i128::from(more);
+            assert!(free >= 0, "{name} misses {free}");
+            world
+                .run_as(address, move || coin().transfer(&who("nobody"), free))
+                .assert_success();
+        }
         world.pass(0);
         world
     }
 
-    /// One transaction of `name` in the block that is open.
+    /// As everybody should do it: allows the contract exactly this much, calls it, and takes the allowance away again. The
+    /// coin's own contract then needs no deposit for it.
+    pub fn paying<R>(
+        &self,
+        name: &str,
+        contract: ContractAddress,
+        units: i64,
+        body: impl FnOnce() -> R + UnwindSafe,
+    ) -> TransactResult
+    where
+        R: WriteXDR + 'static,
+    {
+        self.fund(name);
+        self.exactly(name, move || {
+            coin().adjust_allowance(&contract, units.into());
+            let result = body();
+            coin().delete_allowance(&contract);
+            result
+        })
+    }
+
+    fn fund(&self, name: &str) {
+        if self.funded.borrow_mut().insert(name.to_owned()) {
+            self.env.setup_grant_storage_tokens(&who(name), COINS);
+        }
+    }
+
+    /// One transaction of `name` in the block that is open. It allows both contracts more than they take, and `name` has
+    /// enough.
     pub fn run<R>(&self, name: &str, body: impl FnOnce() -> R + UnwindSafe) -> TransactResult
     where
         R: WriteXDR + 'static,
     {
-        self.env.transact(|tx| tx.call(&who(name)).run(body))
+        self.fund(name);
+        let contracts = [self.client, self.bridge];
+        self.exactly(name, move || {
+            for contract in contracts {
+                coin().adjust_allowance(&contract, 1_000_000);
+            }
+            body()
+        })
+    }
+
+    /// Like `run`, without the allowance and the coins.
+    pub fn exactly<R>(&self, name: &str, body: impl FnOnce() -> R + UnwindSafe) -> TransactResult
+    where
+        R: WriteXDR + 'static,
+    {
+        self.run_as(who(name), body)
+    }
+
+    fn run_as<R>(
+        &self,
+        who: ContractAddress,
+        body: impl FnOnce() -> R + UnwindSafe,
+    ) -> TransactResult
+    where
+        R: WriteXDR + 'static,
+    {
+        self.env.transact(|tx| tx.call(&who).run(body))
     }
 
     /// Like `run`, and ends the block.
@@ -179,9 +296,13 @@ impl World {
     where
         R: WriteXDR + ReadXDROwned + 'static,
     {
-        let result = self.run("reader", body);
+        let result = self.exactly("reader", body);
         result.assert_success();
         result.assert_return_as()
+    }
+
+    pub fn coins(&self, owner: ContractAddress) -> i128 {
+        self.view(move || coin().get_balance_of(&owner))
     }
 
     pub fn balance(&self, owner: ContractAddress) -> i128 {
@@ -229,12 +350,17 @@ impl Locked {
         recipient: ContractAddress,
         units: i128,
     ) -> Self {
-        let locked = Self::new(
-            sequence,
-            &[stellar::lock(ESCROW, [id; 32], *recipient, units)],
-        );
+        let locked = Self::one_of(sequence, id, recipient, units);
         world.know(sequence, &locked.results);
         locked
+    }
+
+    /// One lock that no client knows yet.
+    pub fn one_of(sequence: u32, id: u8, recipient: ContractAddress, units: i128) -> Self {
+        Self::new(
+            sequence,
+            &[stellar::lock(ESCROW, [id; 32], *recipient, units)],
+        )
     }
 
     pub fn mint(&self, bridge: &BridgeClient, index: u32) {

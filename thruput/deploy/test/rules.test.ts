@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { assetId } from "../src/asset.ts";
-import { misfits, RULES, type Sides } from "../src/rules.ts";
+import { misfits, reset, RULES, type Sides, SMALLEST } from "../src/rules.ts";
 
 const good: Sides = {
   bridge: {
@@ -12,6 +12,8 @@ const good: Sides = {
     minimum: RULES.minimum,
     maximum: RULES.maximum,
     burst: RULES.burst,
+    ceiling: RULES.ceiling,
+    smallest: SMALLEST,
   },
   escrow: {
     address: "escrow",
@@ -24,6 +26,7 @@ const good: Sides = {
     minimum: RULES.minimum,
     maximum: RULES.maximum,
     burst: RULES.burst,
+    ceiling: RULES.ceiling,
     fee_ceiling: RULES.fee_ceiling,
   },
   network: "network",
@@ -49,6 +52,9 @@ test("everything that does not fit is found, and only that", () => {
       [{}, { burst: RULES.maximum - 1n }, "never be released"],
       [{ maximum: RULES.maximum + 1n }, {}, "larger than any lock"],
       [{ burst: RULES.maximum - 1n }, {}, "never be paid on Thruput"],
+      [{ ceiling: RULES.ceiling - 1n }, {}, "more could be locked"],
+      // The largest fee taken off the smallest lock.
+      [{ smallest: SMALLEST + 1n }, {}, "less than an address may hold"],
     ];
   for (const [bridge, escrow, what] of wrong) {
     const found = misfits({
@@ -59,6 +65,32 @@ test("everything that does not fit is found, and only that", () => {
     expect(found).toHaveLength(1);
     expect(found[0]).toContain(what);
   }
+});
+
+test("a run does not go on over a reset", () => {
+  const start = {
+    stellar: 1000,
+    since: "1798000000",
+    thruput: "500",
+    network: "a",
+  };
+  const now = {
+    stellar: 1000,
+    closed: start.since,
+    thruput: 500n,
+    network: "a",
+  };
+  expect(reset(start, now)).toBeUndefined();
+  expect(reset(start, { ...now, stellar: 9000 })).toBeUndefined();
+  for (const changed of [
+    { stellar: 999, closed: undefined },
+    // The new network is longer than the old one was.
+    { stellar: 9000, closed: "1799000000" },
+    { stellar: 9000, closed: undefined },
+  ])
+    expect(reset(start, { ...now, ...changed })).toContain("Stellar");
+  for (const changed of [{ network: "b" }, { thruput: 499n }])
+    expect(reset(start, { ...now, ...changed })).toContain("Thruput");
 });
 
 test("the asset has the id that guardians sign", () => {

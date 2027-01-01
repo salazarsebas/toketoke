@@ -131,7 +131,9 @@ server names that and the escrow, and everything else is read. Both roles sign, 
 3. It is no more than the limit for one payout.
 4. Both Stellar servers say that the escrow is set up for this network, contract and asset.
 5. No watcher has stopped releases, and the escrow has not paid for this burn.
-6. The escrow holds XLM for this burn and for all tokens that there still are. If it does not, somebody made tokens that
+6. The escrow holds XLM for this burn, for the other burns that it has not paid, and for all tokens that there still are. Of
+   the others the newest 32 count. What is locked for an unpaid burn that is older than those could pay for one that never
+   happened, up to its amount, so a burn should not wait that long. If the XLM does not suffice, somebody made tokens that
    nobody locked anything for, and no burn is signed until people have looked at it.
 7. The registries of the escrow ask for at least 5 and 2 signatures, and this key is in the one of its role.
 8. The key never signed the same burn with another recipient or amount, and stays within the limit per day. This is

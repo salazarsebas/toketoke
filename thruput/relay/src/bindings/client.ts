@@ -45,7 +45,7 @@ const __gh_entrypoints = {
 export namespace toketoke_thruput_client {
   export namespace v0_1 {
     export type Error =
-      1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n | 13n;
+      1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n | 13n | 14n;
 
     export interface Ledger {
       hash: __gh_client_contract.FixedBytes<32>;
@@ -58,6 +58,9 @@ export namespace toketoke_thruput_client {
       network: __gh_client_contract.FixedBytes<32>;
       quorum: bigint;
       validators: __gh_client_contract.FixedBytes<32>[];
+      since: bigint;
+      ledger: bigint;
+      reading: bigint;
     }
   }
 }
@@ -363,6 +366,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("WrongPiece"), value: 11n },
           { name: __gh_s("UnknownLedger"), value: 12n },
           { name: __gh_s("TooEarly"), value: 13n },
+          { name: __gh_s("TooOld"), value: 14n },
         ],
       },
     },
@@ -452,6 +456,18 @@ export const spec: __gh_client_contract.ContractSpec = {
                 max_len: 4294967295n,
               },
             },
+          },
+          {
+            name: __gh_s("since"),
+            ty: { v: __gh_contract_spec.ContractTypeKind.U64 },
+          },
+          {
+            name: __gh_s("ledger"),
+            ty: { v: __gh_contract_spec.ContractTypeKind.I64 },
+          },
+          {
+            name: __gh_s("reading"),
+            ty: { v: __gh_contract_spec.ContractTypeKind.I64 },
           },
         ],
       },
@@ -770,6 +786,7 @@ export const toketoke_thruput_client = {
       WrongPiece: 11n,
       UnknownLedger: 12n,
       TooEarly: 13n,
+      TooOld: 14n,
     },
   },
 } as const;

@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 use thruput_erc20_if::{MintEvent, TransferEvent};
 use thruput_sdk::block::get_block_timepoint;
 use thruput_sdk::crypto::sha256;
-use thruput_sdk::storage::{Balance, Map, Value};
+use thruput_sdk::storage::{Balance, Deletable, Map, NNInt, Value};
 use thruput_sdk::{
     ContractAddress, Event, NoneIfMissing, OrThrow, contract, contract_exception, contract_type,
     ensure, get_caller, log_event, storage, throw,
@@ -22,7 +22,7 @@ use toketoke_stellar_proof::event::{self, Lock};
 use toketoke_stellar_proof::hash::Hash;
 use toketoke_stellar_proof::results::{Outcome, PACKED, Walk};
 use toketoke_stellar_proof::{Bytes32, Malformed};
-use toketoke_thruput_client::StellarClient;
+use toketoke_thruput_client::{StellarClient, deposit};
 
 mod token;
 
@@ -67,6 +67,25 @@ pub enum Error {
     /// Nothing was begun, the piece is not the next one, or pieces are missing.
     WrongPiece = 14,
     TooEarly = 15,
+    /// An address holds nothing or at least `smallest`, after receiving and after sending.
+    TooSmall = 16,
+}
+
+/// What a new entry costs its caller, in the smallest unit of Thruput's coin. Each has to be more than Thruput's deposit for
+/// it.
+#[contract_type]
+#[cfg_attr(feature = "dev", derive(Debug, Clone, PartialEq, Eq))]
+pub struct Deposits {
+    /// For each `mint`, for good.
+    pub paid: i64,
+    /// On top of it, if the recipient has no tokens yet.
+    pub balance: i64,
+    /// For each `burn`, for good.
+    pub burn: i64,
+    /// For results in pieces, if the caller has none here. Whoever deletes them gets it back.
+    pub reading: i64,
+    /// For the first allowance of an owner for a spender. The owner gets it back with `delete_allowance`.
+    pub allowance: i64,
 }
 
 /// Final. Amounts are in the token's smallest unit, which is the asset's on Stellar.
@@ -89,6 +108,10 @@ pub struct Settings {
     pub per_day: i128,
     /// Most that may exist.
     pub ceiling: i128,
+    /// Least that an address holds, if it holds anything, and not more than `minimum`. Transfers create entries that nobody
+    /// pays for, so this is what an entry costs there. `mint` and `burn` are paid for and do not have to keep to it.
+    pub smallest: i128,
+    pub deposits: Deposits,
 }
 
 /// What could be created at `at`.
@@ -170,8 +193,10 @@ pub struct Bridge {
     burns: Map<u64, Value<Burn>>,
     /// One for each caller, so that nobody can spoil what another one began.
     readings: Map<ContractAddress, Value<Reading>>,
-    balances: Map<ContractAddress, Balance>,
-    allowances: Map<ContractAddress, Map<ContractAddress, Balance>>,
+    /// What is above `smallest`. So transfers of one block add up, and together they cannot leave less than that either. Only
+    /// `mint` and `burn` leave a negative number. Who holds nothing has no entry.
+    balances: Map<ContractAddress, NNInt>,
+    allowances: Map<ContractAddress, Map<ContractAddress, NNInt>>,
     supply: Balance,
 }
 
@@ -194,6 +219,9 @@ impl Bridge {
             && s.ceiling <= i128::from(i64::MAX)
             && s.per_day > 0
             && s.per_day <= i128::from(i64::MAX)
+            && s.smallest > 0
+            && s.smallest <= s.minimum
+            && s.deposits.all().iter().all(|units| *units > 0)
             && s.escrow != [0; 32]
             && s.unpayable.len() <= MOST_UNPAYABLE
             && s.unpayable.is_sorted_by(|a, b| a < b);
@@ -207,7 +235,8 @@ impl Bridge {
         self.count.set_exclusive(&0);
     }
 
-    /// Pays one lock to its recipient, once. Anybody may call it.
+    /// Pays one lock to its recipient, once. Anybody may call it, and pays `deposits.paid`, and `deposits.balance` if the
+    /// recipient has no tokens yet.
     ///
     /// `results` are all results of the ledger `sequence`, which the client has to know. `outcome` is what the Stellar
     /// transaction `transaction` returned, with all events, and `index` the place of the lock's event among them.
@@ -285,11 +314,13 @@ impl Bridge {
             .none_if_missing()
             .or_throw(Error::WrongPiece);
         ensure(now() >= reading.at.saturating_add(KEPT), Error::TooEarly);
-        self.readings.delete_at(who);
+        // Exclusive, so that of two in one block only one is paid back.
+        self.readings.at_mut(who).delete_exclusive();
+        deposit::give_back(self.settings.get().deposits.reading);
     }
 
     /// Destroys the caller's tokens, so that the escrow on Stellar owes `units` to `recipient`. Gives the number of the
-    /// record. What happens next depends on guardians.
+    /// record. What happens next depends on guardians. Costs `deposits.burn`.
     #[contract(effect = "stateChanging")]
     pub fn burn(&mut self, units: i128, recipient: &StellarAddress) -> u64 {
         let settings = self.settings.get();
@@ -299,7 +330,8 @@ impl Bridge {
         );
         ensure(settings.can_pay(recipient), Error::BadRecipient);
         let owner = get_caller();
-        self.destroy(&owner, units);
+        self.destroy(&settings, &owner, units);
+        deposit::take(settings.deposits.burn);
         let number = self.count.get();
         // Exclusive, so that no two burns of one block get the same number.
         self.count.set_exclusive(&(number + 1));
@@ -356,6 +388,18 @@ impl Bridge {
     #[contract(effect = "readOnly")]
     pub fn settings(&self) -> Settings {
         self.settings.get()
+    }
+}
+
+impl Deposits {
+    fn all(&self) -> [i64; 5] {
+        [
+            self.paid,
+            self.balance,
+            self.burn,
+            self.reading,
+            self.allowance,
+        ]
     }
 }
 
@@ -416,7 +460,11 @@ impl Bridge {
             done: last,
             at: now(),
         };
-        self.readings.at_mut(&get_caller()).set(&reading);
+        let caller = get_caller();
+        if self.progress(&caller).is_none() {
+            deposit::take(self.settings.get().deposits.reading);
+        }
+        self.readings.at_mut(&caller).set(&reading);
     }
 
     /// The walk has read the true results of a ledger.
@@ -455,7 +503,12 @@ impl Bridge {
 
         let recipient = ContractAddress::new(recipient);
         self.supply.increase(units);
-        self.balances.at_mut(&recipient).lazy_increase(units);
+        let mut cost = settings.deposits.paid;
+        if self.held(&settings, &recipient).is_none() {
+            cost += settings.deposits.balance;
+        }
+        self.credit(&settings, &recipient, units);
+        deposit::take(cost);
         MintEvent::new(&recipient, units).log();
         log_event(&Minted {
             id,

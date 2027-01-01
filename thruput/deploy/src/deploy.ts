@@ -37,7 +37,11 @@ import {
 import { type Keys, writePrivate } from "../../../tools/deploy/src/keys.ts";
 import type { Chain } from "../../../tools/deploy/src/stellar.ts";
 import type { Wasm } from "../../../tools/deploy/src/wasm.ts";
-import { type Network, readQuorum } from "../../builder/src/stellar.ts";
+import {
+  closedAt,
+  type Network,
+  readQuorum,
+} from "../../builder/src/stellar.ts";
 import { Bridge } from "../../relay/src/bindings/bridge.ts";
 import { Stellar } from "../../relay/src/bindings/client.ts";
 import {
@@ -49,9 +53,21 @@ import {
   wallet as openWallet,
 } from "../../relay/src/thruput.ts";
 import { assetId } from "./asset.ts";
-import { misfits, QUORUM, RULES, VALIDATORS } from "./rules.ts";
+import {
+  DEPOSITS,
+  misfits,
+  QUORUM,
+  reset,
+  RULES,
+  SMALLEST,
+  type Start,
+  VALIDATORS,
+} from "./rules.ts";
 
-/** Coins for what each contract stores, about 0.0013 for every ledger and lock. Anybody can send them more later. */
+/**
+ * Coins for each contract. Who stores something pays for it, so this is for its settings and for balances that transfers
+ * open. Anybody can send more later.
+ */
 const DEPOSIT = parseUnits("2", 7);
 /** What the account has to have before it deploys. The faucet gives 10. */
 const NEEDED = 3n * DEPOSIT;
@@ -80,7 +96,7 @@ interface State {
   nonce: string;
   transactions: Record<string, string>;
   /** Where the relay, the guardians and the server start to read. */
-  start?: { stellar: number; thruput: string };
+  start?: Start;
 }
 
 export function loadEscrow(path: string): Wasm {
@@ -111,7 +127,7 @@ export async function deploy(o: Options) {
   const salt = (name: string) => sha256(`toketoke/${state.nonce}/${name}`);
 
   // The client can never learn of other validators, so a mistake here would be found out too late.
-  const { sequence } = await chain.server.getLatestLedger();
+  const { sequence, closeTime } = await chain.server.getLatestLedger();
   const stellar: Network = {
     passphrase: chain.network.passphrase,
     rpc: chain.network.rpcUrl,
@@ -125,9 +141,24 @@ export async function deploy(o: Options) {
 
   const wallet = openWallet(client, relayerKey(keys));
   const account = wallet.account.address;
-  if (!state.start) {
-    const { blockHeight } = await client.getChainTip();
-    state.start = { stellar: sequence, thruput: String(blockHeight) };
+  const { blockHeight } = await client.getChainTip();
+  const network = Buffer.from(client.network.networkHash);
+  if (state.start) {
+    const broken = reset(state.start, {
+      stellar: sequence,
+      closed: await closedAt(stellar, state.start.stellar, sequence),
+      thruput: blockHeight,
+      network: hex(network),
+    });
+    if (broken)
+      throw new Error(`${broken}. Use --fresh to make everything again`);
+  } else {
+    state.start = {
+      stellar: sequence,
+      since: closeTime,
+      thruput: String(blockHeight),
+      network: hex(network),
+    };
     save();
   }
 
@@ -144,7 +175,6 @@ export async function deploy(o: Options) {
   const deployer = keys.stellar("deployer");
   const escrow = chain.contractId(deployer.publicKey(), salt("escrow"));
   const token = Asset.native().contractId(chain.network.passphrase);
-  const network = Buffer.from(client.network.networkHash);
   const asset = assetId(network, made.bridge.address);
   const id = (contractId: string) =>
     Buffer.from(StrKey.decodeContract(contractId));
@@ -158,6 +188,8 @@ export async function deploy(o: Options) {
     validators: VALIDATORS.map((key) =>
       Buffer.from(StrKey.decodeEd25519PublicKey(key)),
     ).sort((a, b) => Buffer.compare(a, b)),
+    since: BigInt(state.start.since),
+    ...DEPOSITS.client,
   };
   const rules = {
     client: made.client.address,
@@ -168,6 +200,8 @@ export async function deploy(o: Options) {
     burst: RULES.burst,
     per_day: RULES.per_day,
     ceiling: RULES.ceiling,
+    smallest: SMALLEST,
+    deposits: DEPOSITS.bridge,
   };
   const config = {
     network,
@@ -181,6 +215,7 @@ export async function deploy(o: Options) {
     watchers: base.watchers,
     minimum: RULES.minimum,
     maximum: RULES.maximum,
+    ceiling: RULES.ceiling,
     burst: RULES.burst,
     per_day: RULES.per_day,
     fee_ppm: RULES.fee_ppm,
@@ -337,12 +372,21 @@ export async function deploy(o: Options) {
       quorum: QUORUM,
       validators: VALIDATORS,
     },
-    rules: Object.fromEntries(
-      Object.entries(RULES).map(([name, value]) => [name, String(value)]),
-    ),
+    rules: texts({ ...RULES, smallest: SMALLEST }),
+    /** What a new entry costs who creates it, in the smallest unit of Thruput's coin. `bridge.burn` is for a user's burn. */
+    deposits: {
+      client: texts(DEPOSITS.client),
+      bridge: texts(DEPOSITS.bridge),
+    },
     transactions: state.transactions,
   };
 }
+
+/** JSON has no large numbers. */
+const texts = <K extends string>(amounts: Record<K, bigint>) =>
+  Object.fromEntries(
+    Object.entries(amounts).map(([name, value]) => [name, String(value)]),
+  ) as Record<K, string>;
 
 /** Asks the faucet if the account cannot pay for both contracts. */
 async function fund(wallet: Wallet) {

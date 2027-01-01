@@ -38,6 +38,7 @@ impl Escrow {
             && config.maximum >= config.minimum
             // Whatever can be locked at once can come back at once.
             && config.burst >= config.maximum
+            && config.ceiling >= config.burst
             && config.per_day > 0
             && (0..PPM).contains(&config.fee_ppm)
             && config.fee_delay > 0
@@ -88,6 +89,10 @@ impl Escrow {
         demand(&env, units >= cfg.minimum + fee, Error::AmountTooSmall);
         let sent = units - fee;
         demand(&env, sent <= cfg.maximum, Error::AmountTooLarge);
+        let mut state = Self::state(env.clone());
+        // Without the fee, which nobody makes tokens for.
+        state.locked += sent;
+        demand(&env, state.locked <= cfg.ceiling, Error::TooMuch);
         demand(
             &env,
             recipient != nobody(&env) && recipient != cfg.thruput,
@@ -95,8 +100,6 @@ impl Escrow {
         );
 
         TokenClient::new(&env, &cfg.token).transfer(&owner, env.current_contract_address(), &units);
-        let mut state = Self::state(env.clone());
-        state.locked += sent;
         env.storage().instance().set(&Key::State, &state);
         let record = Lock {
             owner,

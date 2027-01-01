@@ -153,6 +153,54 @@ async fn only_signatures_of_this_burn_are_taken() {
     }
 }
 
+/// A burn is read again until it is paid. If it is another one then, signatures for what it was count no more.
+#[tokio::test]
+async fn one_wrong_answer_about_a_burn_does_not_stay() {
+    let Some(t) = serving("thruput_wrong_once").await else {
+        return;
+    };
+    let wrong = contract(5);
+    burn(&t, 20 * XLM, &wrong);
+    t.run("thruput").await;
+    for (group, n) in &ALL[..3] {
+        let body = attestation(0, 20 * XLM, &wrong, *group, *n, expiry(2));
+        assert_eq!(post(&t, body).await, 204);
+    }
+    let count = async || -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM thruput_attestations")
+            .fetch_one(&t.app.db)
+            .await
+            .expect("a count")
+    };
+    t.run("thruput").await;
+    assert_eq!(count().await, 3, "the same answer changes nothing");
+
+    // The last signature is there when it turns out that there is no such burn.
+    let last = attestation(0, 20 * XLM, &wrong, 1, 12, expiry(2));
+    assert_eq!(post(&t, last).await, 204);
+    let mut burned = t.chains.state().thruput.burns.pop().expect("the burn");
+    t.run("thruput").await;
+    assert!(t.chains.state().thruput.releases.is_empty());
+
+    burned.recipient = ACCOUNT.into();
+    t.chains.state().thruput.burns.push(burned);
+    t.run("thruput").await;
+    assert_eq!(count().await, 0);
+    assert_eq!(of(&t, 0).await["recipient"], ACCOUNT);
+    let late = attestation(0, 20 * XLM, &wrong, 1, 12, expiry(2));
+    assert_eq!(post(&t, late).await, 403);
+    assert_eq!(asked(&t).await, [0]);
+    sign(&t, 0, 20 * XLM, &ALL).await;
+    for _ in 0..3 {
+        t.run("thruput").await;
+    }
+    let s = t.chains.state();
+    let [Call::Release { to, .. }] = &s.thruput.releases[..] else {
+        panic!("one release: {:?}", s.thruput.releases);
+    };
+    assert_eq!(to, ACCOUNT);
+}
+
 #[tokio::test]
 async fn signatures_that_end_apart_are_no_quorum() {
     let Some(t) = serving("thruput_apart").await else {

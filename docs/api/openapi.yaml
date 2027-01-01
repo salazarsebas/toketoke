@@ -491,7 +491,7 @@ components:
         status: { type: string, enum: [open, stopped, unavailable] }
         reason: { type: ['string', 'null'], description: '`stopped` or `chain_unread`.' }
         until: { type: ['string', 'null'], format: date-time, description: When a stop ends by itself. }
-        available: { $ref: '#/components/schemas/Amount', description: 'What can arrive, or be paid for, right now. What is above waits and is not lost.' }
+        available: { $ref: '#/components/schemas/Amount', description: 'What can be locked, or released, right now. Never more than `limits.ceiling` less `locked` on the way to Thruput, because the escrow takes no more. A burn above it waits and is not lost.' }
         minimum_fee: { $ref: '#/components/schemas/Amount' }
         next_minimum_fee:
           description: An announced change, else null.

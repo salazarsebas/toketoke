@@ -245,6 +245,8 @@ pub trait Burns: Send + Sync {
     /// The id of the escrow that pays.
     fn escrow(&self) -> impl Future<Output = Answer<[u8; 32]>> + Send;
     fn burned(&self, number: u64) -> impl Future<Output = Answer<Option<Burn>>> + Send;
+    /// How many burns there are.
+    fn burns(&self) -> impl Future<Output = Answer<u64>> + Send;
     /// The tokens that exist.
     fn supply(&self) -> impl Future<Output = Answer<i128>> + Send;
 }
@@ -259,6 +261,9 @@ impl Burns for thruput::Bridge {
     }
     async fn burned(&self, number: u64) -> Answer<Option<Burn>> {
         self.burned(number).await.map_err(|e| e.to_string())
+    }
+    async fn burns(&self) -> Answer<u64> {
+        self.burns().await.map_err(|e| e.to_string())
     }
     async fn supply(&self) -> Answer<i128> {
         self.supply().await.map_err(|e| e.to_string())

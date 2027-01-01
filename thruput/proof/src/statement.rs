@@ -21,6 +21,8 @@ pub struct Envelope<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Decided {
     pub sequence: u32,
+    /// The close time, in seconds since 1970.
+    pub closed: u64,
     pub before: Before,
 }
 
@@ -41,7 +43,7 @@ impl<'a> Envelope<'a> {
         r.exactly(EXTERNALIZE)?;
         r.u32()?; // the ballot's number
         let mut value = Reader::new(r.opaque(LONGEST)?);
-        let before = read_value(&mut value)?;
+        let (closed, before) = read_value(&mut value)?;
         value.end()?;
         r.u32()?; // the highest ballot
         r.hash()?; // the quorum set
@@ -54,7 +56,11 @@ impl<'a> Envelope<'a> {
         Ok(Self {
             validator,
             signature,
-            decided: Decided { sequence, before },
+            decided: Decided {
+                sequence,
+                closed,
+                before,
+            },
             statement,
         })
     }
@@ -69,10 +75,10 @@ impl<'a> Envelope<'a> {
     }
 }
 
-/// `StellarValue`, in a statement and in a header.
-pub fn read_value(r: &mut Reader) -> Result<Before> {
+/// `StellarValue`, in a statement and in a header. Gives its close time too.
+pub fn read_value(r: &mut Reader) -> Result<(u64, Before)> {
     let set = *r.hash()?;
-    r.u64()?; // the close time
+    let closed = r.u64()?;
     let upgrades = r.count()?;
     demand(upgrades <= 6)?;
     for _ in 0..upgrades {
@@ -95,5 +101,5 @@ pub fn read_value(r: &mut Reader) -> Result<Before> {
     };
     r.account()?;
     demand(r.opaque(64)?.len() == 64)?;
-    Ok(before)
+    Ok((closed, before))
 }

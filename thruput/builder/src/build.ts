@@ -11,6 +11,7 @@ import {
   readArchive,
   readTransaction,
   sha256,
+  type Transaction,
 } from "./stellar.ts";
 
 export type Parts = {
@@ -57,8 +58,10 @@ export async function build(
   network: Network,
   hash: string,
   wanted: Wanted,
+  /** What the RPC said about it. It is asked if this is not given, and forgets a transaction after about a week. */
+  seen?: Transaction,
 ): Promise<{ sequence: number; locks: Lock[]; calls: Call[] }> {
-  const { sequence, outcome } = await readTransaction(network, hash);
+  const { sequence, outcome } = seen ?? (await readTransaction(network, hash));
   const locks = findLocks(outcome, wanted.escrow);
   if (locks.length === 0)
     throw new Error(`${hash} locked nothing in ${wanted.escrow}`);
@@ -66,6 +69,18 @@ export async function build(
   // Found out here, for nothing, and not by a transaction that somebody pays for.
   if (!parts.results.includes(sha256(outcome)))
     throw new Error("the RPC and the archive do not agree about the outcome");
+  const mints = mint(
+    {
+      ...parts,
+      transaction: Buffer.from(hash, "hex"),
+      outcome,
+      indexes: locks.map((lock) => lock.index),
+    },
+    wanted.piece ?? PIECE,
+  );
+  let next = 0;
+  for (const call of mints)
+    if (call.stores === "lock") call.recipient = locks[next++]!.recipient;
   const calls = [
     ...bringLedger(
       sequence,
@@ -74,15 +89,7 @@ export async function build(
       parts.set,
       wanted.piece ?? PIECE,
     ),
-    ...mint(
-      {
-        ...parts,
-        transaction: Buffer.from(hash, "hex"),
-        outcome,
-        indexes: locks.map((lock) => lock.index),
-      },
-      wanted.piece ?? PIECE,
-    ),
+    ...mints,
   ];
   return { sequence, locks, calls };
 }

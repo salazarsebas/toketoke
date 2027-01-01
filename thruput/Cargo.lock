@@ -1071,6 +1071,7 @@ dependencies = [
 name = "toketoke-thruput-client"
 version = "0.1.0"
 dependencies = [
+ "thruput-erc20-if",
  "thruput-sdk",
  "toketoke-stellar-proof",
  "toketoke-thruput-client",

@@ -29,7 +29,8 @@ fn served(app: &App) -> Result<&Deployment, Problem> {
 }
 
 /// `into` is the way to Thruput. The escrow calls the fee of a lock the one for what leaves it.
-fn direction(read: &Read<Snapshot>, now: u64, into: bool) -> Value {
+/// `ceiling` is the most that the escrow takes.
+fn direction(read: &Read<Snapshot>, now: u64, into: bool, ceiling: u64) -> Value {
     let (bridge, escrow) = (&read.value.bridge, &read.value.escrow);
     let stopped = match into {
         true => escrow.locks_stopped,
@@ -41,7 +42,8 @@ fn direction(read: &Read<Snapshot>, now: u64, into: bool) -> Value {
         _ => ("open", None),
     };
     let available = match (status, into) {
-        ("open", true) => bridge.available,
+        // Both contracts have the same ceiling. Here it is less what waits for its proof, or for its release.
+        ("open", true) => bridge.available.min(ceiling.saturating_sub(escrow.locked)),
         ("open", false) => escrow.available.min(escrow.locked),
         _ => 0,
     };
@@ -69,6 +71,7 @@ pub async fn overview(State(app): State<App>) -> Result<Json<Value>, Problem> {
     let read = network::last::<Snapshot>(&app, JOB).await?;
     let now = u64::try_from(OffsetDateTime::now_utc().unix_timestamp()).unwrap_or(0);
     let ppm: u64 = d.rules.fee_ppm.parse().map_err(Problem::internal)?;
+    let ceiling = d.rules.ceiling.parse().map_err(Problem::internal)?;
     let c = &d.contracts;
     Ok(Json(json!({
         "stellar": { "chain": STELLAR, "escrow": c.escrow, "token": c.token,
@@ -84,8 +87,8 @@ pub async fn overview(State(app): State<App>) -> Result<Json<Value>, Problem> {
         "fee_basis_points": basis_points(ppm),
         "locked": units(read.value.escrow.locked),
         "supply": units(read.value.bridge.supply),
-        "to_thruput": direction(&read, now, true),
-        "to_stellar": direction(&read, now, false),
+        "to_thruput": direction(&read, now, true, ceiling),
+        "to_stellar": direction(&read, now, false, ceiling),
         "observed_at": rfc3339(read.observed_at),
     })))
 }
@@ -196,30 +199,34 @@ mod tests {
     #[test]
     fn what_can_move_is_what_both_contracts_let_through() {
         let open = read(0, |_| {});
-        assert_eq!(direction(&open, 9, true)["available"], units(70));
+        assert_eq!(direction(&open, 9, true, 1_000)["available"], units(70));
         // Nothing beyond what is locked can be released.
-        assert_eq!(direction(&open, 9, false)["available"], units(30));
+        assert_eq!(direction(&open, 9, false, 1_000)["available"], units(30));
+        // No more is taken in than can ever exist, though the bridge would have room for 70.
+        assert_eq!(direction(&open, 9, true, 90)["available"], units(60));
+        assert_eq!(direction(&open, 9, true, 30)["available"], units(0));
+        assert_eq!(direction(&open, 9, true, 20)["available"], units(0));
         let limited = read(0, |e| e.available = 20);
-        assert_eq!(direction(&limited, 9, false)["available"], units(20));
+        assert_eq!(direction(&limited, 9, false, 1_000)["available"], units(20));
     }
 
     #[test]
     fn a_stop_closes_one_direction_and_an_old_reading_both() {
         let stopped = read(0, |e| e.releases_until = 10);
-        let out = direction(&stopped, 9, false);
+        let out = direction(&stopped, 9, false, 1_000);
         assert_eq!(
             (&out["status"], &out["available"]),
             (&json!("stopped"), &units(0))
         );
         assert_eq!(out["until"], "1970-01-01T00:00:10Z");
-        assert_eq!(direction(&stopped, 9, true)["status"], "open");
-        assert_eq!(direction(&stopped, 10, false)["status"], "open");
+        assert_eq!(direction(&stopped, 9, true, 1_000)["status"], "open");
+        assert_eq!(direction(&stopped, 10, false, 1_000)["status"], "open");
         let locks = read(0, |e| e.locks_stopped = true);
-        assert_eq!(direction(&locks, 9, true)["status"], "stopped");
-        assert_eq!(direction(&locks, 9, false)["status"], "open");
+        assert_eq!(direction(&locks, 9, true, 1_000)["status"], "stopped");
+        assert_eq!(direction(&locks, 9, false, 1_000)["status"], "open");
         let old = read(601, |_| {});
         for into in [true, false] {
-            assert_eq!(direction(&old, 9, into)["status"], "unavailable");
+            assert_eq!(direction(&old, 9, into, 1_000)["status"], "unavailable");
         }
     }
 
@@ -239,10 +246,13 @@ mod tests {
             };
         });
         // What leaves the escrow's side of Stellar is what goes to Thruput.
-        let into = direction(&plan, 99, true);
+        let into = direction(&plan, 99, true, 1_000);
         assert_eq!(into["minimum_fee"], units(1));
         assert_eq!(into["next_minimum_fee"]["minimum"], units(5));
-        assert_eq!(direction(&plan, 100, true)["minimum_fee"], units(5));
-        assert_eq!(direction(&plan, 99, false)["next_minimum_fee"], Value::Null);
+        assert_eq!(direction(&plan, 100, true, 1_000)["minimum_fee"], units(5));
+        assert_eq!(
+            direction(&plan, 99, false, 1_000)["next_minimum_fee"],
+            Value::Null
+        );
     }
 }

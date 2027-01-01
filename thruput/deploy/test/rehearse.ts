@@ -29,9 +29,9 @@ import {
   connect,
   GAS,
   hex,
+  pay,
   reason,
   wallet,
-  WITH_WALLET,
 } from "../../relay/src/thruput.ts";
 import { deploy, loadEscrow, relayerKey } from "../src/deploy.ts";
 
@@ -184,6 +184,7 @@ try {
     wallet: relayer,
     bridge,
     stellar: { ...TESTNET },
+    file: join(folder, "locks"),
   });
   const started = Date.now();
   while ((await balance()) === before) {
@@ -192,7 +193,7 @@ try {
     await Bun.sleep(10_000);
     await relay.round();
   }
-  const fee = BigInt(record.rules.fee_min_out!);
+  const fee = BigInt(record.rules.fee_min_out);
   check(
     (await balance()) === before + sent - fee,
     `lock ${locked} is paid after ${Math.round((Date.now() - started) / 1000)} s`,
@@ -205,16 +206,19 @@ try {
 
   await reader.requestAirdrop();
   const burns = await Bridge.v0_1.burns.view({ client, address: bridge });
-  const { transactionHash } = await reader.executeAndWait({
-    invocation: Bridge.v0_1.burn.invocation(bridge, GAS, {
+  // The website does the same: the price is in the deployment file, and the three calls come from `paying`.
+  const { transactionHash } = await pay(
+    reader,
+    bridge,
+    BigInt(record.deposits.bridge.burn),
+    Bridge.v0_1.burn.invocation(bridge, GAS, {
       units: 2n * XLM,
       recipient: {
         kind: 0n,
         key: StrKey.decodeEd25519PublicKey(user.publicKey()) as never,
       },
     }),
-    gasLimit: WITH_WALLET,
-  });
+  );
   check(
     (await balance()) === before + sent - fee - 2n * XLM,
     `burn ${burns.value} in ${hex(transactionHash)}`,
