@@ -21,7 +21,7 @@ somebody has to look, or point an uptime checker at the two addresses below.
 | Issue `A network we use has changed` | GitHub, from the workflow `networks` | open | A network we use has new rules, or announced some. Read the table, adapt what has to be, then record it with `bun tools/watch/src/cli.ts --write` |
 | Workflow `networks` fails | GitHub | two days in a row | A network could not be read, so a change there would go unseen |
 | Container restarts | Docker or Railway | more than a few | Read the log before the next restart |
-| Memory of each service | Railway | near its limit (96, 96, 256 MB) | The next step is a kill |
+| Memory of each service | Railway | near its limit (server and guardians 96 MB, relay 128, PostgreSQL 256) | The next step is a kill |
 | Usage of the project | Railway | more than 1.20 USD in a week | The month will pass the included 5 USD |
 
 ## Set up on Railway, once it exists

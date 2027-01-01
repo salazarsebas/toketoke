@@ -8,7 +8,7 @@ export function signPanel(options: {
   reported?: [string, string][];
   button: string;
   /** For a signature by another wallet than the Stellar one: what to say below the button, and while it waits. */
-  other?: { waiting: string; help: string };
+  other?: { waiting: string; help: string; shown?: [string, string][] };
   /** Called when the person asks to sign. An error is shown and they can try again. */
   sign: () => Promise<void>;
 }): HTMLElement {
@@ -65,7 +65,10 @@ export function signPanel(options: {
     button,
     problem,
     options.other
-      ? h("p", { class: "hint soft" }, options.other.help)
+      ? [
+          h("p", { class: "hint soft" }, options.other.help),
+          options.other.shown ? rows(options.other.shown, "plain") : null,
+        ]
       : walletHelp(),
   );
 }

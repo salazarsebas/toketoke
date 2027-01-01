@@ -31,6 +31,12 @@ for asset in $routes; do
   }
 done
 
+thruput=$(bun -e 'console.log((await Bun.file("deployments/testnet.json").json()).thruput ? "yes" : "")')
+[ -z "$thruput" ] || [ -f "$keys/thruput-relayer.json" ] || {
+  echo "$keys/thruput-relayer.json is missing" >&2
+  exit 1
+}
+
 # field <file> <name>
 field() {
   bun -e 'const [f, n] = process.argv.slice(-2); process.stdout.write((await Bun.file(f).json())[n])' "$1" "$2"
@@ -54,8 +60,10 @@ for name in operator-{1..7} cosigner-{1..3}; do
   put guardians "GUARDIAN_IDENTITY_$n" < "$keys/$name.json"
   n=$((n + 1))
 done
+[ -z "$thruput" ] || put relay RELAY_KEY < "$keys/thruput-relayer.json"
 
 # The address first: the website is built with it.
 railway domain --service server --port 8080
 railway redeploy --service server --from-source --yes
 railway redeploy --service guardians --from-source --yes
+[ -z "$thruput" ] || railway redeploy --service relay --from-source --yes

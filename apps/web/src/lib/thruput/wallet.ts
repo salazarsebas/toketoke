@@ -48,6 +48,23 @@ function calls(
   );
 }
 
+/** The second of those calls as a wallet shows it that cannot name it, in hex. */
+export function burnCall(
+  pinned: ThruputSettings,
+  units: bigint,
+  recipient: { kind: bigint; key: Uint8Array },
+): { selector: string; calldata: string } {
+  const [, burn] = calls(pinned, units, recipient) as [
+    Invocation,
+    Invocation,
+    Invocation,
+  ];
+  return {
+    selector: toHex0x(burn.entrypoint),
+    calldata: toHex0x(burn.calldata),
+  };
+}
+
 /** The account has to hold as many of the smallest units of Thruput's coin, free, as the transaction may use. */
 export const HELD_FOR_GAS = GAS + 2n * COIN_GAS + WRAPPER;
 

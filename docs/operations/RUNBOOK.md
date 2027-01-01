@@ -107,6 +107,8 @@ Three programs take part, and each reads the `thruput` part of the deployment fi
 
 Keep the relay's file of waiting locks (`--waiting`). Stellar's RPC forgets a lock after about a week, and the file does not.
 
+**Wallets and contracts of different versions.** Since 1 January 2027 we know that Thruput Wallet 0.1.1 shows our `burn` as "Unknown call". It reads the description of a contract only in format 2. Our contracts have format 1, which is what the tools for Futurenet 0.1.38 write (CLI 0.48.0). We built them with SDK 0.67.1 and CLI 0.49.1, which write format 2, and Futurenet refused to deploy them (`ExecResultTxValidationFailure`), while it took the old ones in the same minute. So the page shows selector and calldata of the burn, to compare with the wallet. Once the workflow `networks` reports another version of Futurenet, build with the tools that go with it and deploy again.
+
 | What | What users see | What to do |
 | --- | --- | --- |
 | The relay is down or out of coins | Locks stay `proving` | Start it, or ask https://faucet.thruput.network for coins for its address. It goes on from its file |
@@ -129,8 +131,9 @@ ci/build-contracts.sh
 It builds in the pinned container image and takes about five minutes on an ARM
 Mac, where the image is emulated.
 
-Hosting on Railway is described in `.railway/railway.ts`. Nothing is deployed
-there until the owner of the account agrees.
+Hosting on Railway is described in `.railway/railway.ts`: server, guardians,
+relay and PostgreSQL. Nothing is deployed there until the owner of the account
+agrees.
 
 First stop everything else that runs with the same keys, and leave it stopped. A
 guardian keeps a journal so that it never signs two versions of one withdrawal,
@@ -148,7 +151,7 @@ Later changes of `main` build and deploy by themselves. A change to
 
 ## Roll back
 
-Server and guardians: revert the commit on `main`, or in the Railway dashboard
+Server, guardians and relay: revert the commit on `main`, or in the Railway dashboard
 redeploy the previous deployment of the service. Database migrations only go
 forward, so check that the older program can read the newer schema before going
 back across one.
@@ -204,7 +207,8 @@ These commands were tried on a lab deployment: both stops, both resumes.
 | Bitcoin fee wallet (`FEE_WALLET_SECRET`) | Set the variable to a new key, restart, send the old coins to the new address |
 | Database password | Change it in PostgreSQL (`ALTER ROLE`), then in the variable, restart the server |
 | A watcher's account | `appoint` with the new list of watchers |
-| Operator or co-signer keys, or the vault | Every operator and co-signer adds the new vault at the end of `vaults` in its settings and restarts. Then `rotate(keys)` on the bridge, signed by both councils, and the old holders sign the moves of the coins. No script does this yet |
+| Guardian keys of a vault on Ethereum, Solana or Starknet | [`keys propose` and `keys accept`](../../crates/guardian/README.md#changing-the-keys-of-a-vault-on-another-network). **Start the programs of the new guardians first**: from the moment of `accept` only they can release, and withdrawals wait for them. Afterwards put the new hash into `groups` (on Railway in `.railway/railway.ts`) |
+| Operator or co-signer keys of the Bitcoin vault, or that vault | Every operator and co-signer adds the new vault at the end of `vaults` in its settings and restarts. Then `rotate(keys)` on the bridge, signed by both councils, and the old holders sign the moves of the coins. No script does this yet |
 | Contract constants, councils | Not possible. New deployment |
 
 `appoint` is signed by the council like `resume_credits` above. It names the

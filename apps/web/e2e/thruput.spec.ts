@@ -167,7 +167,9 @@ for (const width of [390, 1440]) {
         .check();
       await review(page);
       await expect(page.locator(".sign")).toContainText(THRUPUT.bridge_address);
+      const shown = page.locator(".sign dl").last();
       await clean(page, "burn to sign");
+      const asShown = (await shown.textContent())!;
       await signBurn(page);
       await expect(page).toHaveURL(/\?burn=7$/);
       await expect(page.locator("#view h2")).toHaveText(
@@ -205,6 +207,12 @@ for (const width of [390, 1440]) {
           spender: bridge,
         }),
       ];
+      // A wallet that cannot name the burn shows these two, and the page showed them before.
+      for (const bytes of [
+        signed.calls[1]!.entrypoint,
+        signed.calls[1]!.calldata,
+      ])
+        expect(asShown).toContain(`0x${Buffer.from(bytes).toString("hex")}`);
       const plain = (target: Uint8Array, entry: Uint8Array, data: Uint8Array) =>
         [target, entry, data].map((b) => Buffer.from(b).toString("hex"));
       expect(
