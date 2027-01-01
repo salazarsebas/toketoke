@@ -15,7 +15,7 @@
     "bitcoin_client": "46ac5dbfe79997348bbce6768982e9657d4d7bf8970bb2fef41a0896118f4f15",
     "issuer": "17bc3c3f57222a678cd4b9ce6e7c782b881deaf30edf0b27bb3877d89422329b",
     "bridge": "7242ab48e5c96ec2c5c21c1a5dcb992f30db0a8f4ff72740d496033450c2aa02",
-    "gateway": "0b9c9ed836e2f7fbb9ca73eedc41bc556de9b3ac2c32c6fcba34a29d7aa5dc7c"
+    "gateway": "8f42af98625d6745610465be95505f49371e883029a140edf699b03331d3daa5"
   },
   "asset": {
     "code": "tkBTC",
@@ -234,19 +234,19 @@
       "symbol": "ETH",
       "decimals": 18,
       "network": "0000000000000000000000000000000000000000000000000000000000aa36a7",
-      "vault": "00000000000000000000000068ee953e22001ec08663cbe1f935fb83340493ea",
-      "vault_address": "0x68ee953E22001ec08663cBe1f935Fb83340493Ea",
+      "vault": "000000000000000000000000afd674eed24ba23bc9d89ecadec7ca2b579164a9",
+      "vault_address": "0xAfd674eED24bA23Bc9D89ECADeC7CA2b579164A9",
       "coin": "",
-      "start": 12451546,
+      "start": 12452993,
       "explorer": "https://sepolia.etherscan.io",
       "contracts": {
-        "gateway": "CBFNBDOUYNOO23C6DKW2A4LY5EXEZO4DUEW353CNEBRJ4BC3NLJ2YT7H",
-        "issuer": "CAFJNFSGV4KJ5WQ7KEK6SQTVQTXCNDXVT52YNZWBKXQ634S7ZY5O6SBD",
-        "token": "CAUFEWUS4B3O4IAH332SDE5MFSZYPBZX3RW4XBQYCSPE446OKGZ3QFHD",
+        "gateway": "CB5I3BUWMHOBHPAT4COQ3LYRVTKZIK54OMIV2A6S6LBPKUZ2H5ZZIS6U",
+        "issuer": "CCTVHUBQJZB3APFWTM6HF3P3PQKDJP4MM56LBHNBL24S2TKFYKRO62XR",
+        "token": "CALYF5P2PBIBXMW3NEUA3TFNH3ZMG6I2PFY3EDV7DD6TLV7J5LRMEAW4",
         "operators": "CAXX5DNUAOICOYVQU4ZYSARN5YYXFPKW7PLP5CDNFL6WMT3764QJ54U7",
         "cosigners": "CDKHWXMASJZ3IUJNQZLK2Q7UDKPWTAFHYHCY67DJSZTZE7WMSM5T3ODF"
       },
-      "token_asset": "tkETH:GDQF7H7P23NKWFIVNOC67YDUO65ZLFAZJHYUBKVCNTUWCEC6GX3EFKY3",
+      "token_asset": "tkETH:GC5UDH323ER67UUG4KECUTG2F5QFT3ANEOON5C5VACMHLXE3BIKFCBDQ",
       "guardians": {
         "operators": [
           "02ef2169ce2eb6227b47145fd2eeabd1c8bb0229",
@@ -263,16 +263,27 @@
           "307e662c2349955428954b0fe8eb47d3ec275831",
           "51bf0df34ff5c0120055b781d87acea8342e5565"
         ],
-        "cosigner_quorum": 2
+        "cosigner_quorum": 2,
+        "recovery": [
+          "76f6f5e433fa02908f16ff00ff8fc4c933ccb681",
+          "8935be66d3f5c358f458733bef97b5448b5035d5",
+          "8d5b5a494c9f83f9c7c757f963d3656126616299"
+        ],
+        "recovery_quorum": 2
       },
       "rules": {
-        "minimum": "10000",
+        "minimum": "50000",
         "maximum": "2500000",
         "burst": "10000000",
         "per_day": "100000000",
-        "fee_min": "1000",
+        "fee_min_in": "640",
+        "fee_min_out": "1200",
+        "fee_ceiling": "40000",
         "fee_ppm": "1000",
-        "withdrawal_minimum": "10000"
+        "fee_delay": "86400",
+        "quiet": "15724800",
+        "delay": "1209600",
+        "withdrawal_minimum": "50000"
       },
       "derivation": {}
     },
@@ -285,19 +296,19 @@
       "symbol": "SOL",
       "decimals": 9,
       "network": "ce59db5080fc2c6d3bcf7ca90712d3c2e5e6c28f27f0dfbb9953bdb0894c03ab",
-      "vault": "cef18ee30f76968609274430a3f2406b9e5c2b2bb14c2c2a9863ba0ea5256835",
-      "vault_address": "Evpd22DRcMoqsH1fchkhUcfAbiJ5jrguBC4Wq5oEKZdn",
+      "vault": "2fa187accac30d8335fce7555f8dd9b26d5dc2cf319ee6d9a3fa399071a6a2c0",
+      "vault_address": "4Cw29NDiSmLdbrsXLP9D2iDDBkj7FdfaygGmD4KEjkQX",
       "coin": "",
       "start": 0,
       "explorer": "https://explorer.solana.com",
       "contracts": {
-        "gateway": "CAAX5QWRKUOSJIK3BEM5HIETAWV3AD2KXH45XZ65C4TEBIEAKHYOCSMB",
-        "issuer": "CCRV7YJMMCV33BD2V4IQKU3XS2X3KCNGT5PFXOS5CZ3KOUILZ7XZRLBN",
-        "token": "CCRQJIZULEPJIYCCKBBSZCOYZ3IA47MC6WFESLA4CQ3M7LH4S65WYHCB",
+        "gateway": "CDB3ZPEQONEVRZ4EEOYOGJTFRXMIZT4E5XKSYZX2WNS4H4GY4U5QFVZM",
+        "issuer": "CDFASIABUX5T22MYVTVF73DST5TCMSW6YWXKUS2UDIG4JOOCOIY5GQLC",
+        "token": "CDXCUH55SC6W7TPBPZYQ3RTNX47JEGVLHD7TJ5LQYAZAHPBYYRMIOOXF",
         "operators": "CAXX5DNUAOICOYVQU4ZYSARN5YYXFPKW7PLP5CDNFL6WMT3764QJ54U7",
         "cosigners": "CDKHWXMASJZ3IUJNQZLK2Q7UDKPWTAFHYHCY67DJSZTZE7WMSM5T3ODF"
       },
-      "token_asset": "tkSOL:GDQTCHHK3MH53HTRQUNZB72HZMM26UBZZJVU3R2SQLRN6SRMA6OVIYGS",
+      "token_asset": "tkSOL:GC6J6VGIO76NIYIPQZFG6ZPHTS7FJ5Q5GWOWGPM64YIE5ZGEFXHATNJF",
       "guardians": {
         "operators": [
           "02ef2169ce2eb6227b47145fd2eeabd1c8bb0229",
@@ -314,19 +325,30 @@
           "307e662c2349955428954b0fe8eb47d3ec275831",
           "51bf0df34ff5c0120055b781d87acea8342e5565"
         ],
-        "cosigner_quorum": 2
+        "cosigner_quorum": 2,
+        "recovery": [
+          "0d14d2f58cea8925d9ba65a209ba107dcb983c5d",
+          "17ac06cae4fb4f7eb8f5e7327dc27c4b787f5315",
+          "4a7e5ddff6d54071e1e4cd01e487797e702d07cb"
+        ],
+        "recovery_quorum": 2
       },
       "rules": {
         "minimum": "100000",
         "maximum": "125000000",
         "burst": "500000000",
         "per_day": "5000000000",
-        "fee_min": "25000",
+        "fee_min_in": "16000",
+        "fee_min_out": "11000",
+        "fee_ceiling": "90000",
         "fee_ppm": "1000",
+        "fee_delay": "86400",
+        "quiet": "15724800",
+        "delay": "1209600",
         "withdrawal_minimum": "100000"
       },
       "derivation": {
-        "program": "Dft9afB6SAwRsXtWNzkZfA6WyTUH5EZjGxDrQF2jfTjv"
+        "program": "9EdKNU8V6hNYdzJT4f4HEwSQ6B9nC6Gau27MGfS7Qu6T"
       }
     },
     {
@@ -338,19 +360,19 @@
       "symbol": "STRK",
       "decimals": 18,
       "network": "00000000000000000000000000000000000000000000534e5f5345504f4c4941",
-      "vault": "037fcafae5d752fd43074ca3a443408d5d86ebfc085c5bc5728780b6792ac5a8",
-      "vault_address": "0x037fcafae5d752fd43074ca3a443408d5d86ebfc085c5bc5728780b6792ac5a8",
+      "vault": "073a887b9a808aeb78b7c46b08c79089800cfae207898909d089c8ff1da6c0a1",
+      "vault_address": "0x073a887b9a808aeb78b7c46b08c79089800cfae207898909d089c8ff1da6c0a1",
       "coin": "04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
-      "start": 20480536,
+      "start": 20493170,
       "explorer": "https://sepolia.voyager.online",
       "contracts": {
-        "gateway": "CDEVKWF6ABW5TXOQWV5WD3C6JWEWSTTVGHOWQ7MFRBZAWCMA5KTCASO2",
-        "issuer": "CDO6QTY3JTFOHQXSIB6LERAXNAYJVPKSMOGIYUTL45PXENO2X4BLCPWX",
-        "token": "CBE7V4RRP4NMX4L3S2DNQWX6CIKSINOVGPW7TOF6UBEGVU7BX24NHHPP",
+        "gateway": "CCKUO6UEF4WXI6COK2HXYPF7RARAIWZML475FLVS52MWOSUBCSNSONSX",
+        "issuer": "CCB3L47N74RWVTHZOHCVJGC2Y633DFQLT4HH255KZZX3KA7PD7UDGIR3",
+        "token": "CAYCLQCWVT6WWVX3VCOMJEHHR67FT6Z37GQAN3QMUEPYEAC7YERJB7VK",
         "operators": "CAXX5DNUAOICOYVQU4ZYSARN5YYXFPKW7PLP5CDNFL6WMT3764QJ54U7",
         "cosigners": "CDKHWXMASJZ3IUJNQZLK2Q7UDKPWTAFHYHCY67DJSZTZE7WMSM5T3ODF"
       },
-      "token_asset": "tkSTRK:GBJ3IJKZR4NE6NLIJAHSCYFKKX33Z7M2CHTI3YBWDH6ICCTNRR7G6MPZ",
+      "token_asset": "tkSTRK:GDT52P6CXEALXGBIU4SE7E6VHIQ23UIPWSM7VMGAFDV7MTNX2Y2AGQ7J",
       "guardians": {
         "operators": [
           "02ef2169ce2eb6227b47145fd2eeabd1c8bb0229",
@@ -367,16 +389,27 @@
           "307e662c2349955428954b0fe8eb47d3ec275831",
           "51bf0df34ff5c0120055b781d87acea8342e5565"
         ],
-        "cosigner_quorum": 2
+        "cosigner_quorum": 2,
+        "recovery": [
+          "23a67ab5aed72263330a3753534c66de68d01888",
+          "374236f215707edcd3017842ae39c9c518bb8c6f",
+          "ab31e73a2188ab3f7be32522c0a08d98c60a5f26"
+        ],
+        "recovery_quorum": 2
       },
       "rules": {
-        "minimum": "100000000",
+        "minimum": "250000000",
         "maximum": "250000000000",
         "burst": "1000000000000",
         "per_day": "10000000000000",
-        "fee_min": "5000000",
+        "fee_min_in": "62000000",
+        "fee_min_out": "62000000",
+        "fee_ceiling": "200000000",
         "fee_ppm": "1000",
-        "withdrawal_minimum": "100000000"
+        "fee_delay": "86400",
+        "quiet": "15724800",
+        "delay": "1209600",
+        "withdrawal_minimum": "250000000"
       },
       "derivation": {
         "class_hash": "0x06f423be542d86cb4ab99146c4095fcd3ba37ee42bc26d3bd7a53da1ca77de56",
@@ -400,29 +433,30 @@
     "extend bridge": "8ede9aa36c6fcf78e4a2dbb465740d42d258d2f2d2f5de1e3ede112e64bf1261",
     "create co-signers registry": "0ae519e9f80843eb97f16beb9536f7e0fde7c4334044d279af52552fe69e36c7",
     "extend co-signers registry": "ad74f1a7abf9492f55778ab8343c07c3d01288fd6c2068a4380dbe365035051b",
-    "strk: create the asset contract": "a36eeb519abd31dbc1c7f20d77e11cabcd327504ca0d76640e40e5de6d5f02cf",
-    "strk: treasury trusts the asset": "7cec4b323991df7771f9b285e8d5b4da2d882cdf5221a66b96480217e2016766",
-    "create strk issuer": "a33eeb061514b2b47fccc2fb3404751231e9969f12c9fe195e6a9e51142db7c4",
-    "create strk gateway": "6850647fb797705230de3442e581aa08fc441c060f9f825d1a3e6e1d85eadd94",
-    "strk: make the issuer contract admin of the asset": "761cd1b82e726e8273566fb76f249dcf70db6fa573312f46af60db8d2b7e791e",
-    "strk: lock the issuing account": "b0fcbf22cf9731f77a6eb0c33ac0e36d57b00d343dd1c02c42d653ba49246803",
+    "strk: create the asset contract": "a103cd11258d9b54259f7f2ea8ee26b14be572326769f0d098b006ec3ab33ba8",
+    "strk: treasury trusts the asset": "c6df2a4fc6d00cc169d383df63d09200e414cf89754c3dd3b3b85fde263cd428",
+    "create strk issuer": "0a6e3deb96b94a75b7f2ca30909f357d9c02f4190f7a900b5920d70b0243d67d",
+    "create strk gateway": "5f60e279fd654ee21fdf7df75e802042de157bf45512f406dc06116d6fbcd320",
+    "strk: make the issuer contract admin of the asset": "8fbbaa8f339369dac32efac3575efaf6d2d95277a7a2d2096143118746b2c6be",
+    "strk: lock the issuing account": "542818a87466a0fe067c1d213921c489b7a884c6bab4bab482040753b3666c70",
     "extend strk issuer": "7ccda3e2b291af4fb47eb9db103813268ab5c0c17b1439fe1d2f5ddf9088b618",
     "extend strk gateway": "ee9ff043d86d1eb0b78e47ebfa038d240d90fe4a0feb56fd82349f22eb67d439",
-    "eth: create the asset contract": "6d8073a88e5b22c882ea8b7610d04b0035b12b5f0c52064560419274c7d0068d",
-    "eth: treasury trusts the asset": "e50a045fbba2ac6a2d035980cfed78f013af6db9e0a6c5cf541667f78f8a53ef",
-    "create eth issuer": "9e50ec5643952b053b9357f817e8f1b16a437e36497445457c9a4805909e2bc3",
-    "create eth gateway": "d06bb2db776cb0aa62c08b58a286dc3571030af41100309af8ad6f17404fc075",
-    "eth: make the issuer contract admin of the asset": "15c9daea59a1db36ae71b275b2955d8dd0f5b813c19089aa8652ea77823a8bb0",
-    "eth: lock the issuing account": "494265d083d996deedae7b9a7a60fa6b806c03e210055af247de17217464297d",
+    "eth: create the asset contract": "fda05700d3876684c36b9db01b9bda96915521081002a86f9e7a57d316970efa",
+    "eth: treasury trusts the asset": "e4621de93ee7de51ecec7a1f4e95f4b1a944dc893c4e6077ea6b3ad454795484",
+    "create eth issuer": "472071b987aa3b75c8e561dfd0733d66a1c101cf7088acc9d0fd1fe462c8dd97",
+    "create eth gateway": "7ac30dcabb14946c122f551f7c2d51a7e0bc02fecb8a72010954cd1490323e6f",
+    "eth: make the issuer contract admin of the asset": "6ac4081aa8494099d3c70a45e993c4d5970a941a9111bab92b75797dd1d953a5",
+    "eth: lock the issuing account": "613f412bbb8654666f6594deb55e6934f993c5f0c9d2f31ab175a2728eb7b966",
     "extend eth issuer": "bb86739fc89268ecb3ede19b040dd24d4c84e446f362725e2f027e8d4ddb1bc8",
     "extend eth gateway": "aee982956c66c37de2ee7a24bee1c525b56e8cddc687f216da9816dfebd5700c",
-    "sol: create the asset contract": "7f6bfc33e89a4623a5c19703e8a859151e74a3d813370f35658dd5a09516da89",
-    "sol: treasury trusts the asset": "17e0a951a3ba67cfe274d41690d567d9138c62dfff2e3769bc4587f8a1d69145",
-    "create sol issuer": "3820c87b895a53dba8a7cfb00f1eab8ad66f11f9d5a1b0d30d88edb8e9af1b9c",
-    "create sol gateway": "00d4f2d9e6b2b5f5d27eb362921834497bff71caac12250d178bec2ccbb07c31",
-    "sol: make the issuer contract admin of the asset": "3122bcdd8c114cf2c745cb7e2290b40abfc44423967225ee790f080e7ffc08dd",
-    "sol: lock the issuing account": "5f4b92d2a5983b50632647f21ffc0b32f32be317557e9ff8af6f1ecdc17d5a97",
+    "sol: create the asset contract": "953f5ae8e1aa422385e60ed2934a1a9d07a91df4626f6a81625d6bc73915a5ac",
+    "sol: treasury trusts the asset": "46c767a5d305e552b2df5a7a2d1b9922bec81061fcd90bf6d866e1938530c7a4",
+    "create sol issuer": "820febd374dcb5a7b2215876f38981fb31492cd95f4f4709369bbc1423cbf6a7",
+    "create sol gateway": "9ec3437c372b6095965244d34121ba01d71243cab979ff0d1d5099fe449c79cb",
+    "sol: make the issuer contract admin of the asset": "aab4e8ff767ac0e75b9d1c59da2fd8a48a415d8e4a24784cb7d7f1b0e16acd25",
+    "sol: lock the issuing account": "831d537a027b3895bc2acccbb9e0a26c81fb774470e4ed3cfcedc522726742bf",
     "extend sol issuer": "a165f1adeaf5f5edb72836731aff47464fc3fcfbeb2c261855e2cca0dc77ca2e",
-    "extend sol gateway": "33a810ea1f4244535b72f77df7c027f21e7bb71da9626d9771e413282610bf7b"
+    "extend sol gateway": "33a810ea1f4244535b72f77df7c027f21e7bb71da9626d9771e413282610bf7b",
+    "upload eth gateway": "65250dbc8d90833d65797de8f10ebeb9a6abbbad04a7edd59836435f8bec7720"
   }
 }

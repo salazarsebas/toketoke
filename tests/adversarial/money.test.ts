@@ -75,7 +75,7 @@ test("a credit sent again, or changed, mints nothing", async () => {
   // The server may learn of the credit before it has read which transaction did it.
   let done: { destination_transaction: { hash: string } | null };
   for (let i = 0; ; i++) {
-    done = (await user.transfer(d.id)) as unknown as typeof done;
+    done = await user.transfer(d.id);
     if (done.destination_transaction || i > 40) break;
     await Bun.sleep(3000);
   }
