@@ -1,8 +1,9 @@
 -- Vaults whose guardians change, deposits that their depositor can take back, and memos.
 --
--- The rows that are here belong to vaults and gateways of earlier deployments. Nothing is deleted: they stay as they
--- are or are marked 'retired', and this server does nothing with them any more. An address without `refund` is such a
--- one. Coins and tokens that are still under way on the old contracts are for the tools of that deployment.
+-- The rows that are here belong to vaults and gateways of earlier deployments. Nothing is deleted: they are marked
+-- 'retired' and get the asset 'retired:<asset>', and this server does nothing with them any more. New vaults number
+-- their deposits from the start again, so an old row with the same number would hide a new deposit. Coins and tokens
+-- that are still under way on the old contracts are for the tools of that deployment.
 
 ALTER TABLE route_addresses
   ADD refund         bytea,         -- the 32 bytes that may take back what was not swept. Null: retired
@@ -36,6 +37,22 @@ UPDATE route_withdrawals SET state = 'retired' WHERE state = 'open';
 ALTER TABLE route_txs DROP CONSTRAINT route_txs_state_check,
   ADD CHECK (state IN ('open','applied','failed','dead','retired'));
 UPDATE route_txs SET state = 'retired' WHERE state = 'open';
+
+ALTER TABLE route_deposits DROP CONSTRAINT route_deposits_asset_commit_fkey;
+UPDATE route_addresses SET asset = 'retired:' || asset;
+UPDATE route_deposits SET asset = 'retired:' || asset;
+UPDATE route_withdrawals SET asset = 'retired:' || asset;
+UPDATE route_attestations SET asset = 'retired:' || asset;
+UPDATE route_signatures SET asset = 'retired:' || asset;
+UPDATE route_txs SET asset = 'retired:' || asset;
+ALTER TABLE route_deposits ADD CONSTRAINT route_deposits_asset_commit_fkey
+  FOREIGN KEY (asset, commit) REFERENCES route_addresses (asset, commit);
+-- The same for what a transfer is found by. Client 0 stands for what was seen on a chain without a request here. The
+-- id of a withdrawal stays in `message_id`.
+UPDATE transfers SET idempotency_key = 'retired:' || idempotency_key WHERE asset <> 'btc' AND client_id = 0;
+UPDATE transfers SET message_id = COALESCE(message_id, withdrawal_id), withdrawal_id = NULL
+WHERE asset <> 'btc' AND withdrawal_id IS NOT NULL;
+
 -- A new vault is read from its first block.
 UPDATE cursors SET name = 'retired:' || name WHERE name LIKE 'route-deposits:%' OR name LIKE 'route-events:%';
 

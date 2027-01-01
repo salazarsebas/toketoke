@@ -10,8 +10,8 @@ mod routes;
 
 use common::{ACCOUNT, Test};
 use routes::{
-    Network, REFUND, address, burn, groups, guardians, order_expiry, read, settle, start_routes,
-    sweeps, take_in,
+    MAXIMUM, Network, REFUND, address, burn, groups, guardians, order_expiry, read, settle,
+    start_routes, sweeps, take_in,
 };
 use serde_json::{Value, json};
 use toketoke_server::routes::{FeePlan, Least};
@@ -272,6 +272,24 @@ async fn no_sweep_for_a_recipient_who_cannot_be_credited() {
     assert_eq!(read(&t, &deposit).await["status"], "completed");
 }
 
+/// The vault would take it in parts, and the last ones might never be credited.
+#[tokio::test]
+async fn no_sweep_of_more_than_can_ever_be_issued() {
+    let Some((t, networks)) = start_routes("vault_ceiling", &["eth"]).await else {
+        return;
+    };
+    let eth = &networks[0];
+    let deposit = eth.deposit(&t, "in", ACCOUNT, MAXIMUM).await;
+    eth.vault.pay(address(&deposit), 2 * MAXIMUM);
+    t.chains.state().room = Some(2 * MAXIMUM - 1);
+    t.run("route:eth").await;
+    assert_eq!(read(&t, &deposit).await["reason"], "limit_reached");
+    assert_eq!(asked(&t).await["sweeps"], json!([]));
+    t.chains.state().room = Some(2 * MAXIMUM);
+    t.run("route:eth").await;
+    assert_eq!(asked(&t).await["sweeps"].as_array().map(Vec::len), Some(1));
+}
+
 #[tokio::test]
 async fn a_new_set_of_guardians_signs_again() {
     let Some((t, networks)) = start_routes("vault_rotate", &["eth"]).await else {
@@ -382,6 +400,26 @@ async fn a_sign_of_life_is_sent_when_both_groups_signed_one() {
     t.run("route:eth").await;
     t.run("route:eth").await;
     assert_eq!(eth.vault.net().effects, ["propose", "propose"]);
+}
+
+#[tokio::test]
+async fn a_short_quiet_time_brings_the_sign_of_life_forward() {
+    let Some((t, networks)) = start_routes("vault_short_quiet", &["eth"]).await else {
+        return;
+    };
+    let eth = &networks[0];
+    for n in [1, 2, 11, 12] {
+        let body = eth.life(n, order_expiry());
+        assert_eq!(post(&t, "/relay/v1/route-lives", body).await, 204);
+    }
+    {
+        // The recovery holders may act after an hour, long before a day has passed.
+        let mut net = eth.vault.net();
+        net.quiet = 3_600;
+        net.active -= 1_800;
+    }
+    t.run("route:eth").await;
+    assert_eq!(eth.vault.net().effects, ["propose"]);
 }
 
 #[tokio::test]
@@ -536,12 +574,24 @@ async fn the_migration_retires_what_earlier_deployments_left() {
          INSERT INTO route_addresses (asset, commit, address, recipient, salt) VALUES ('eth', '\\x01', 'a', 'G', 1); \
          INSERT INTO route_deposits (asset, id, commit, units, tx, transfer_id) VALUES \
          ('eth', '\\x02', '\\x01', 1, '', '00000000-0000-0000-0000-000000000002')").await;
+    // What was seen on the chains without a request: a deposit with the number 2, and a withdrawal.
+    let seen = "INSERT INTO transfers (id, client_id, idempotency_key, request_hash, direction, status, amount, fee, \
+         stellar_address, source_chain_name, asset, withdrawal_id, route_commit) VALUES \
+         (gen_random_uuid(), 0, 'eth:02', '', 'deposit', 'completed', 1, 0, 'G', 'eth', 'eth', NULL, '\\x01'), \
+         (gen_random_uuid(), 0, 'stellar:eth:03', '', 'withdrawal', 'completed', 1, 0, 'G', 'stellar', 'eth', '\\x03', NULL); \
+         INSERT INTO route_withdrawals (asset, id, recipient, units, transfer_id) \
+         SELECT 'eth', withdrawal_id, '\\x05', 1, id FROM transfers WHERE withdrawal_id = '\\x03'; \
+         INSERT INTO route_txs (asset, tx, purpose, envelope) VALUES ('eth', 't', 'release:03', ''); \
+         INSERT INTO route_signatures (asset, id, guardian, signature) VALUES ('eth', '\\x03', '', ''); \
+         INSERT INTO route_attestations (asset, id, cosigner, guardian_set, expiry, key, signature) \
+         VALUES ('eth', '\\x02', false, 1, 1, '', '')";
+    run(seen).await;
     run(include_str!(
         "../migrations/0005_vaults_with_a_way_back.sql"
     ))
     .await;
     let states: Vec<(String, Option<String>)> =
-        sqlx::query_as("SELECT status, reason FROM transfers ORDER BY id")
+        sqlx::query_as("SELECT status, reason FROM transfers WHERE client_id = 1 ORDER BY id")
             .fetch_all(&db)
             .await
             .expect("transfers");
@@ -555,4 +605,18 @@ async fn the_migration_retires_what_earlier_deployments_left() {
         .await
         .expect("a deposit");
     assert_eq!(kept, (1, "retired".to_owned()));
+    // New vaults count from the start again. The same numbers and ids are free for them.
+    run("INSERT INTO route_addresses (asset, commit, address, recipient, salt) VALUES ('eth', '\\x01', 'b', 'G', 1); \
+         INSERT INTO route_deposits (asset, id, commit, units, tx, transfer_id) VALUES \
+         ('eth', '\\x02', '\\x01', 1, '', '00000000-0000-0000-0000-000000000002')").await;
+    run(seen).await;
+    let shown: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT address FROM route_addresses WHERE asset = 'retired:eth' UNION ALL \
+         SELECT route_address FROM ({} WHERE t.idempotency_key = 'retired:eth:02') AS old",
+        toketoke_server::model::SELECT
+    )))
+    .fetch_all(&db)
+    .await
+    .expect("the address of an old transfer");
+    assert_eq!(shown[0], "a");
 }

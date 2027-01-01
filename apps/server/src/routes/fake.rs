@@ -34,6 +34,7 @@ pub struct Net {
     pub groups: Groups,
     pub pending: Option<Pending>,
     pub active: u64,
+    pub quiet: u64,
     pub waiting: BTreeMap<Word, u64>,
     /// Addresses that take no coins.
     pub closed: BTreeSet<Word>,
@@ -75,6 +76,7 @@ impl FakeVault {
             set: 1,
             groups,
             active: now(),
+            quiet: QUIET,
             ..Net::default()
         };
         Self {
@@ -297,7 +299,7 @@ impl Vault for FakeVault {
             guardians,
             pending: net.pending.clone(),
             active: net.active,
-            quiet: QUIET,
+            quiet: net.quiet,
             delay: DELAY,
         })
     }

@@ -451,7 +451,7 @@ pub async fn list(
              (SELECT x.id FROM transfers x JOIN deposit_addresses d ON d.id = x.deposit_address_id \
               WHERE (d.address = $3 OR d.refund_address = $3) AND x.source_tx IS NOT NULL AND x.id < $1 \
               ORDER BY x.id DESC LIMIT $2) UNION \
-             (SELECT x.id FROM transfers x JOIN route_addresses d ON d.asset = x.asset AND d.commit = x.route_commit \
+             (SELECT x.id FROM transfers x JOIN route_addresses d ON d.asset IN (x.asset, 'retired:' || x.asset) AND d.commit = x.route_commit \
               WHERE (d.address = $3 OR d.refund_address = $3) AND x.source_tx IS NOT NULL AND x.id < $1 ORDER BY x.id DESC LIMIT $2))"
         }
         Some(_) => return Err(Problem::invalid("That is not an address.")),

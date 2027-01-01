@@ -59,7 +59,7 @@ fn served() -> Served {
             coin: Vec::new(),
         },
         limits: Limits::new(Kind::Ethereum, Overrides::default()),
-        groups: vec![groups().hash().unwrap()],
+        groups: groups().hash(),
         recovery: Vec::new(),
     }
 }
@@ -958,9 +958,33 @@ fn signs_of_life_that_are_refused() {
     assert_eq!(life(&expecting, &recovery), expected);
     // Known to the operator, and this key is in none of them.
     let mut knowing = served();
-    knowing.groups.push(strangers().1.hash().unwrap());
+    knowing.groups = strangers().1.hash();
     let not_mine = Some(Refusal::NotMyKey("operators"));
     assert_eq!(life(&knowing, &others), not_mine);
+}
+
+/// The keys of the first groups may be stolen. Servers that lie could say that the vault still has them.
+#[test]
+fn groups_that_were_replaced_get_no_sign_of_life() {
+    let before = silent(|k| k.guardians.set = 5);
+    let mut after = served();
+    after.groups = strangers().1.hash();
+    let refused = keys::sign_life(&operator(), &after, &before, NOW).map(|_| ());
+    let hash = hex(&groups().hash().unwrap());
+    assert_eq!(refused, Err(Refusal::UnknownGroups(hash)));
+}
+
+/// Nobody would attest the deposit afterwards, and inside the vault its owner cannot take it back.
+#[tokio::test]
+async fn nothing_goes_into_a_vault_that_is_short() {
+    let to = address(9);
+    let commit = commit(&Party::Contract([9; 32]), None);
+    let held = async |issued| {
+        let w = changed(|w| (w.issued, w.held, w.waiting) = (issued, 6_000_000, 2_000_000));
+        coins(&w, &w, commit, terms(&to, None)).await.map(|_| ())
+    };
+    assert_eq!(held(6_000_000).await, Ok(()));
+    assert_eq!(held(6_000_001).await, Err(Refusal::Uncovered));
 }
 
 #[test]

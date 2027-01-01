@@ -173,14 +173,14 @@ With vaults on other networks:
       "coin": "",
       "start": 123,
       "rpc": ["https://one.example", "https://two.example"],
-      "groups": ["<64 hex>"]
+      "groups": "<64 hex>"
     }
   ]
 }
 ```
 
-`groups` holds the hashes of the groups of guardians that this operator has compared. Without the right one the guardian
-signs everything but the sign of life, and says so. Before the keys change, add the hash of the next groups.
+`groups` is the hash of the groups of guardians that this operator has compared. Without the right one the guardian signs
+everything but the sign of life, and says so. After the keys changed, replace it with the hash of the new groups.
 `expected_recovery` holds the hashes of groups that the recovery holders are expected to name. The guardian neither warns
 of those nor stops them.
 
