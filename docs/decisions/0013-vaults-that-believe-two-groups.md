@@ -13,4 +13,4 @@
 
 **What it costs us.** These three routes are weaker than the Bitcoin one: both groups together can create tokens or take coins, limited only by the buckets and, for tokens, a total. A vault's keys cannot be changed. There is no way back that does not need the guardians.
 
-**What would change our mind.** A light client or a proof of one of these chains that a Stellar contract can afford to check. Real value at stake, which would ask for keys that can be changed and a way back.
+**What would change our mind.** A light client or a proof of one of these chains that a Stellar contract can afford to check. Keys that can be changed and a way back came with [0014](0014-keys-that-change-and-a-way-back.md).

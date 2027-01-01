@@ -15,7 +15,7 @@ Bitcoin signet and Stellar testnet, both directions: contracts, guardians, serve
 | Ending a payout whose deposit a very deep reorganization has erased | Its payees would wait for ever. The contract would need a proof that the deposit cannot come back |
 | Contract upgrades and successors | A bug can only be fixed by a new deployment |
 | A second light client on mainnet headers | Shows what real proof of work costs and protects |
-| Exchange memos (muxed Stellar recipients) | Deposits to exchanges |
+| Exchange memos for bitcoin | Deposits of bitcoin to exchanges. The other three routes have them |
 | A script for changing signer or vault keys | The contracts allow it, operators would do it by hand |
 
 ## The routes of Ethereum, Solana and Starknet
@@ -24,9 +24,8 @@ They run on the public test networks, with [addresses and the first transfers](d
 
 | Missing | Why it matters |
 | --- | --- |
-| Fees that follow the price of gas | The smallest fee of a STRK withdrawal pays for a quarter of [what the payout costs](vaults/starknet/README.md#costs), and so would that of an Ether withdrawal to a new address with gas at 1 gwei. Fees are fixed when a gateway is made |
-| Changing the guardian keys of a vault | A leaked or lost key stays one of its keys for good |
-| A way back | A deposit that is never credited stays in the vault, and so does everything if the guardians are gone |
+| A way back after the sweep | Until the vault takes the coins, their depositor can take them back alone. Afterwards they depend on the guardians, or on the recovery holders who can name new ones |
+| Finality on Ethereum for Starknet | A Starknet deposit counts hours before Ethereum has it |
 | Stellar checking those chains | Today it believes signatures. A light client, or a proof, would replace that trust |
 | Tokens other than the native coins | Only Ether, SOL and STRK move |
 

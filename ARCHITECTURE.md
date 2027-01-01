@@ -40,20 +40,20 @@ No contract can be upgraded and there is no administrator. A new version is a ne
 
 | Part | What it does |
 | --- | --- |
-| Vault, one per network | Holds the coins: [a contract on Ethereum](vaults/ethereum/README.md), [a program on Solana](vaults/solana/README.md), [a contract on Starknet](vaults/starknet/README.md). No owner, no upgrade, no pause. Its guardians and limits are fixed when it is made |
+| Vault, one per network | Holds the coins: [a contract on Ethereum](vaults/ethereum/README.md), [a program on Solana](vaults/solana/README.md), [a contract on Starknet](vaults/starknet/README.md). No owner, no upgrade, no pause. Its limits are fixed when it is made. Its two groups can name the next ones, and recovery holders can do it if they are gone ([decision](docs/decisions/0014-keys-that-change-and-a-way-back.md)) |
 | `gateway`, one per vault | A Stellar contract. `credit` creates tokens for a deposit that both groups attest. `withdraw` burns them and records what the vault has to pay |
 | `issuer`, one per token | The same contract as for tkBTC, with the gateway as its bridge |
 | `guardian-registry`, two | The operators' registry is the one the bridge uses. A second one holds the co-signers' keys, so that every gateway can ask for two quorums |
-| Message keys | Each operator and co-signer has a secp256k1 key that signs releases. The vaults know these keys and cannot be told new ones |
+| Message keys | Each operator and co-signer has a secp256k1 key that signs what a vault does: sweeps, releases and changes of its groups |
 | `crates/chains` | What server and guardians know of a vault: deposits, releases and whether something is final |
 
-**The deposit address needs no wallet.** It follows from the vault and 32 bytes that stand for the Stellar network, the gateway, your account and a number. The SDK computes it again from your own account and compares. Any wallet or exchange of that network can pay it. Coins sent there can only move into the vault, under those 32 bytes.
+**The deposit address needs no wallet.** It follows from the vault and 32 bytes that stand for the Stellar network, the gateway, your account with a memo if there is one, a refund address and a number. The SDK computes it again from your own account and compares. Any wallet or exchange of that network can pay it. Coins sent there can only move into the vault, under those 32 bytes, or back to the refund address.
 
-**Anybody can do the two calls on the other network.** `sweep` moves what waits at a deposit address into the vault and records a deposit. `release` pays a withdrawal when it is given the signatures of both groups. Our server makes both calls and pays for them.
+**Anybody can bring what the guardians signed.** With the signatures of both groups, `sweep` moves what waits at a deposit address into the vault and records a deposit, and `release` pays a withdrawal. Our server makes both calls and pays for them. `refund` needs no guardian: the holder of the refund address takes everything back that was not swept yet.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/into-stellar-dark.svg">
-  <img src="docs/diagrams/into-stellar.svg" alt="Sequence into Stellar. You ask for a deposit address and compute it again. You pay it from any wallet. The server, or anybody, calls sweep and the vault records a deposit. Guardians read it when it is final, and 5 of 7 operators and 2 of 3 co-signers sign. The gateway checks both groups, and the issuer creates the tokens once.">
+  <img src="docs/diagrams/into-stellar.svg" alt="Sequence into Stellar. You ask for a deposit address and compute it again. You pay it from any wallet. The guardians check it and sign the sweep, the server, or anybody, brings it, and the vault records a deposit. Guardians read it when it is final, and 5 of 7 operators and 2 of 3 co-signers sign. The gateway checks both groups, and the issuer creates the tokens once.">
 </picture>
 
 Both directions, step by step, are in [cross-chain flows](docs/architecture/CROSS_CHAIN_FLOWS.md).

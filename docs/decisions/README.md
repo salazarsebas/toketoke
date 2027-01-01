@@ -17,3 +17,5 @@ One record per decision: the context, what was decided, what else was possible, 
 | [0011](0011-postgresql-no-cache.md) | PostgreSQL and no cache |
 | [0012](0012-one-small-server.md) | One small server |
 | [0013](0013-vaults-that-believe-two-groups.md) | Vaults for Ethereum, Solana and Starknet, and Stellar believes both groups |
+| [0014](0014-keys-that-change-and-a-way-back.md) | Vaults whose guardians can change, and coins that go back without them |
+| [0015](0015-fees-that-follow-costs.md) | Smallest fees that follow costs, and memos for exchanges |

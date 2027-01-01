@@ -4,7 +4,7 @@ import type { Diagram } from "../draw.ts";
 export const solanaAccounts: Diagram = {
   name: "solana-accounts",
   title: "The accounts of the vault on Solana",
-  desc: 'Anybody pays a deposit address, a program address made of the word "deposit", the vault and the commit. Sweep moves the coins into the vault account, whose address comes from its settings, and writes a record whose address is the id of the deposit. Release pays the recipient from the vault and makes a paid mark for the id of the withdrawal, so that no id is paid twice.',
+  desc: 'Anybody pays a deposit address, a program address made of the word "deposit", the vault and the commit. Sweep moves the coins into the vault account, whose address comes from its settings, and writes a record whose address is the id of the deposit. Release pays the recipient from the vault and makes a paid mark for the id of the withdrawal, so that no id is paid twice. Until the sweep, refund sends what a deposit address holds to the refund address it stands for.',
   draw(c) {
     c.box({
       x: 24,
@@ -24,7 +24,7 @@ export const solanaAccounts: Diagram = {
       tone: "accent",
       tag: "HOLDS THE COINS",
       title: "Vault",
-      mono: ['"vault",', "hash of its settings"],
+      mono: ['"vault",', "hash of first settings"],
     });
     c.box({
       x: 724,
@@ -86,7 +86,7 @@ export const solanaAccounts: Diagram = {
     );
     c.sentence(420, [
       "The address of a record is the id of its deposit. An id with a paid mark is never paid again.",
-      "No private key exists for these addresses. Only the program can move what they hold.",
+      "No private key exists for these addresses. Until the sweep, a refund pays the refund address.",
     ]);
     c.legend(474, [
       { swatch: "accent", text: "The vault" },

@@ -45,7 +45,7 @@ const ROWS: [string, string | undefined, ...Cell[]][] = [
   [
     "Take coins",
     "ETH SOL STRK vaults",
-    no,
+    limited("Own deposit", "until swept"),
     no,
     no,
     main("Yes", "rate limited"),
@@ -93,7 +93,17 @@ const ROWS: [string, string | undefined, ...Cell[]][] = [
     down,
   ],
   ["Change a contract", undefined, no, no, no, no, no, no],
-  ["Change the fee", undefined, no, no, no, no, no, no],
+  ["Raise the fee", "above its ceiling", no, no, no, no, no, no],
+  [
+    "Replace guardians",
+    "ETH SOL STRK vaults",
+    no,
+    no,
+    no,
+    main("Yes", "both sign"),
+    no,
+    no,
+  ],
   [
     "Redirect coins",
     "where yours go",
@@ -109,7 +119,7 @@ const ROWS: [string, string | undefined, ...Cell[]][] = [
 export const whoCanDoWhat: Diagram = {
   name: "who-can-do-what",
   title: "Who can do what",
-  desc: "A table of what you, 5 of 7 operators, 2 of 3 co-signers, both groups together, one watcher and the server can do. Only both groups together can take coins from a vault: from the Bitcoin vault all of it, from the Ethereum, Solana and Starknet vaults at most the burst and then so much a day. Only both together can create unbacked tkETH, tkSOL and tkSTRK, within the issuer's limits; unbacked tkBTC needs a proof of a Bitcoin block, except that a depositor can take back a deposit that the signers never moved. A group can stop deposits and withdrawals by not signing; one watcher can stop deposits until the council resumes them and withdrawals for 24 hours. Nobody can change a contract or a fee. The server can show a wrong address to somebody who does not check it.",
+  desc: "A table of what you, 5 of 7 operators, 2 of 3 co-signers, both groups together, one watcher and the server can do. Only both groups together can take coins from a vault: from the Bitcoin vault all of it, from the Ethereum, Solana and Starknet vaults at most the burst and then so much a day. Only both together can create unbacked tkETH, tkSOL and tkSTRK, within the issuer's limits; unbacked tkBTC needs a proof of a Bitcoin block, except that a depositor can take back a deposit that the signers never moved. A group can stop deposits and withdrawals by not signing; one watcher can stop deposits until the council resumes them and withdrawals for 24 hours. Nobody can change a contract or raise a fee above its ceiling. Both groups together can name the next guardians of the Ethereum, Solana and Starknet vaults. You can take back your own deposit: on Bitcoin after 30 days, elsewhere until the vault takes it. The server can show a wrong address to somebody who does not check it.",
   draw(c) {
     HEADS.forEach(([title, sub], i) =>
       c.cell(220 + i * 126, 28, 120, 64, { kind: "head", title, sub }),
@@ -119,16 +129,16 @@ export const whoCanDoWhat: Diagram = {
       c.cell(24, y, 190, 56, { kind: "row", title, sub });
       cells.forEach((cell, i) => c.cell(220 + i * 126, y, 120, 56, cell));
     });
-    c.sentence(690, [
+    c.sentence(752, [
       "Neither group alone can take coins or create unbacked tokens. Both together can.",
       "Not shown: 2 of 3 recovery holders, for coins and guardians that have gone quiet.",
     ]);
-    c.legend(744, [
+    c.legend(806, [
       { swatch: "accent", text: "The trust that is left" },
       { swatch: "can", text: "Can" },
       { swatch: "plain", text: "Within limits" },
       { swatch: "no", text: "Cannot" },
     ]);
-    return 800;
+    return 862;
   },
 };

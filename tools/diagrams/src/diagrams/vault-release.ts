@@ -3,9 +3,9 @@
 import type { Diagram } from "../draw.ts";
 
 const CHECKS: [string, string][] = [
-  ["Operators signed", "5 of the 7 names in the vault"],
-  ["Co-signers signed", "2 of the 3 names in the vault"],
-  ["Meant for this vault", "the message names it"],
+  ["Operators signed", "5 of the 7 of the current set"],
+  ["Co-signers signed", "2 of the 3 of the current set"],
+  ["For this vault and set", "the message names both"],
   ["This id was never paid", "each withdrawal counts once"],
   ["Enough may leave now", "a burst, then so much a day"],
 ];
@@ -19,7 +19,7 @@ const LIMITS = [
 export const vaultRelease: Diagram = {
   name: "vault-release",
   title: "What a vault checks before it pays",
-  desc: "Anybody may call release with the signatures of a withdrawal. The vault pays only if 5 of 7 operators and 2 of 3 co-signers signed, the message names this vault on this network, this id was never paid, and enough may leave now. At once at most 1 ETH, 50 SOL or 100,000 STRK leave, and ten times that a day. There is no owner, no pause and no upgrade.",
+  desc: "Anybody may call release with the signatures of a withdrawal. The vault pays only if 5 of 7 operators and 2 of 3 co-signers signed, the message names this vault on this network and its current set of guardians, this id was never paid, and enough may leave now. At once at most 1 ETH, 50 SOL or 100,000 STRK leave, and ten times that a day. There is no owner, no pause and no upgrade.",
   draw(c) {
     c.box({
       x: 24,
@@ -75,7 +75,7 @@ export const vaultRelease: Diagram = {
       c.mark(mark, x + 16, 460, 20);
     });
     c.sentence(580, [
-      "A vault has no owner, no pause and no upgrade. The two groups are fixed when it is made.",
+      "A vault has no owner, no pause and no upgrade. The two groups together can name the next ones.",
     ]);
     c.legend(610, [
       { swatch: "accent", text: "Coins leave" },

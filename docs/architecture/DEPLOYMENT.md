@@ -10,7 +10,7 @@
 
 Public addresses of the deployment are in [`deployments/`](../../deployments/). The API is described in [`docs/api/`](../api/README.md), the server's settings in [its README](../../apps/server/README.md), the guardian's in [its README](../../crates/guardian/README.md), and running it all in the [runbook](../operations/RUNBOOK.md).
 
-With the routes of Ethereum, Solana and Starknet there are also, per network, a vault there and on Stellar a gateway, an issuer and a token, plus one registry of co-signers for all gateways. The server has an account on each network that pays for `sweep` and `release` (`<ASSET>_RPC_URL`, `<ASSET>_KEY`). That account holds no coins of the reserve and has no rights on a vault. Each guardian holds a message key besides its other keys.
+With the routes of Ethereum, Solana and Starknet there are also, per network, a vault there and on Stellar a gateway, an issuer and a token, plus one registry of co-signers for all gateways. The server has an account on each network that pays for `sweep` and `release` (`<ASSET>_RPC_URL`, `<ASSET>_KEY`). That account holds no coins of the reserve and has no rights on a vault. Each guardian holds a message key besides its other keys. Three recovery keys per vault belong to people who run no guardian, kept offline.
 
 All three are deployed on their public test networks, and `deployments/testnet.json` names the routes. The lab of `infrastructure/up.sh` has a node and a vault of each.
 
