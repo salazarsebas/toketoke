@@ -129,9 +129,12 @@ have no other allowance for our contracts, because this one ends it. Of two such
 one has to be sent again.
 
 Transfers are free, so that every wallet works. They would be a way to make entries for nothing, so an address holds nothing
-or at least `smallest`, 1 tkXLM: a first credit below it and a transfer that leaves less fail with `TooSmall`. So does sending
-a whole balance that somebody added a little to meanwhile; then the new balance has to be sent. An emptied balance has no
-entry. `burn` may leave a remainder, because it is paid for and nobody should have to stay for one.
+or at least `smallest`, 1 tkXLM: a transfer after which the sender has less, or the receiver, fails with `TooSmall`. An emptied
+balance has no entry. `burn` may leave a remainder, because it is paid for and nobody should have to stay for one.
+
+Whoever empties a balance, by a transfer or a burn, can be held up: if somebody sends a unit in the same block, one of the two
+has to come again, and then the balance is another one. This goes on for as long as somebody pays for it in each block. It
+does not stop who leaves at least 1 tkXLM behind, but a burn is at least 2, so a holder of less than 3 cannot burn that way.
 
 **Known limit.** A holder can still open one balance for each tkXLM, and each keeps about 12,080 units of the bridge's coins.
 So 1,000 tkXLM on 1,000 addresses keep 1.2 coins. They stay the holder's, and come free when the balances end. A burn of a whole
@@ -143,8 +146,8 @@ again.
 One call holds 65,536 bytes, and its memory holds less: about 47,000 bytes of a set. The builder cuts at 40,000.
 
 All calls of a block see the state before it. Two that write the same entry cannot both happen: the second gets the
-status `retry` and has to be sent again. So there is one mint and one burn per block, and a proof that is sent twice in
-one block pays once.
+status `retry` and has to be sent again. So there is one mint and one burn per block, and of two relays
+with the same ledger or lock in one block only one pays and the other looks again.
 
 ## The builder
 

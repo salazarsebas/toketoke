@@ -413,7 +413,11 @@ fn a_burn_can_leave_a_remainder() {
     world.pass(0);
     assert_eq!(world.balance(who("bob")), 3);
     too_small(&send(&world, "bob", who("alice"), 1));
-    for (amount, balance) in [(4, 7), (XLM - 8, XLM - 1), (1, XLM), (5, XLM + 5)] {
+    // Whoever sends something has to make it enough, in one transfer.
+    for amount in [1, XLM - 4] {
+        too_small(&send(&world, "alice", who("bob"), amount));
+    }
+    for (amount, balance) in [(XLM - 3, XLM), (5, XLM + 5)] {
         send(&world, "alice", who("bob"), amount).assert_success();
         world.pass(0);
         assert_eq!(world.balance(who("bob")), balance);
@@ -435,6 +439,53 @@ fn a_burn_can_leave_a_remainder() {
     let token = ERC20Client::new(&world.bridge);
     let supply = world.view(move || token.total_supply());
     assert_eq!(world.balance(who("alice")), supply);
+}
+
+/// Credits to a remainder do not add up in one block. So a stranger must not be able to send one unit in each.
+#[test]
+fn nobody_keeps_a_lock_from_a_holder_with_a_remainder() {
+    let world = rich(World::new());
+    send(&world, "alice", who("bob"), 2 * XLM + 3).assert_success();
+    world.pass(0);
+    let prices = bridge_settings(world.client).deposits;
+    burn(&world, "bob", prices.burn, 2 * XLM).assert_success();
+    world.pass(0);
+    let locked = Locked::one_of(20, 2, who("bob"), 5 * XLM);
+    let decision = decide(20, header(20, [6; 32], &locked.results));
+    submit(&world, client_settings().ledger, &decision, true).assert_success();
+    world.pass(0);
+    too_small(&send(&world, "alice", who("bob"), 1));
+    mint(&world, prices.paid, &locked).assert_success();
+    world.pass(0);
+    assert_eq!(world.balance(who("bob")), 5 * XLM + 3);
+}
+
+/// Two relays that bring one ledger in the same block. One entry, which is paid once and comes back once.
+#[test]
+fn one_relay_pays_for_a_ledger() {
+    let world = World::priced(0);
+    let price = client_settings().ledger;
+    let ten = decide(10, header(10, [6; 32], b"ten"));
+    let bring = |name: &str| {
+        let (client, d) = (world.stellar(), ten.clone());
+        world.paying(name, world.client, price, move || {
+            let statements: Vec<&[u8]> = d.statements.iter().map(Vec::as_slice).collect();
+            client.submit(&d.header, &statements, &d.set, true);
+        })
+    };
+    // So that it has a balance to compare.
+    world
+        .paying("late", world.bridge, 1, || ())
+        .assert_success();
+    world.pass(0);
+    let before = world.coins(who("late"));
+    bring("first").assert_success();
+    bring("late").assert_commit_failed_nondeterministically();
+    world.pass(0);
+    // Again it works, and costs nothing because the ledger is there.
+    bring("late").assert_success();
+    world.pass(0);
+    assert_eq!(world.coins(who("late")), before);
 }
 
 /// A lock that is smaller than `smallest` is paid too, because nobody could change it any more.

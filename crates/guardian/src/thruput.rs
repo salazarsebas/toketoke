@@ -63,12 +63,30 @@ pub struct Owed {
     pub cosigners: Registry,
 }
 
-/// The burn, the others that are not older than `LOOK_BACK`, and how many tokens there still are.
+/// What one source on Thruput says about all that the escrow may owe.
+struct Books {
+    /// Units of the other burns that are not older than `LOOK_BACK`, by their number.
+    others: BTreeMap<u64, i128>,
+    /// Tokens that there still are.
+    supply: i128,
+}
+
+impl Books {
+    /// Tokens and burns, without those that were `paid`.
+    fn owed(&self, paid: &BTreeMap<u64, bool>) -> i128 {
+        let open = self.others.iter().filter(|(n, _)| !paid[*n]);
+        open.fold(self.supply, |sum, (_, units)| {
+            sum.saturating_add((*units).max(0))
+        })
+    }
+}
+
+/// The burn, and what else is owed.
 async fn burn<B: Burns>(
     source: &B,
     served: &Served,
     number: u64,
-) -> Result<(u64, ScAddress, BTreeMap<u64, i128>, i128), Refusal> {
+) -> Result<(u64, ScAddress, Books), Refusal> {
     if source.network().await.map_err(unreachable)? != served.route.network {
         return Err(Refusal::WrongThruput);
     }
@@ -98,17 +116,17 @@ async fn burn<B: Burns>(
         }
     }
     let supply = source.supply().await.map_err(unreachable)?;
-    Ok((units, burn.recipient, others, supply))
+    Ok((units, burn.recipient, Books { others, supply }))
 }
 
-/// Both registries and the time of the ledger, if the escrow has `needed` and what it owes for `others`.
+/// Both registries and the time of the ledger, if the escrow has `units` and what it owes according to each of `books`.
 async fn escrow<H: Hold>(
     hold: &H,
     served: &Served,
     policy: &Policy,
     number: u64,
-    others: &BTreeMap<u64, i128>,
-    mut needed: i128,
+    units: u64,
+    books: &[Books],
 ) -> Result<(Registry, Registry, u64), Refusal> {
     let config = hold.config().await.map_err(unreachable)?;
     let route = &served.route;
@@ -125,12 +143,17 @@ async fn escrow<H: Hold>(
     if paid.map_err(unreachable)? {
         return Err(Refusal::BurnPaid);
     }
-    for (other, units) in others {
-        let paid = hold.released(&burn_id(*other)).await;
-        if !paid.map_err(unreachable)? {
-            needed = needed.saturating_add((*units).max(0));
+    let mut paid = BTreeMap::new();
+    for other in books.iter().flat_map(|b| b.others.keys()) {
+        if !paid.contains_key(other) {
+            let released = hold.released(&burn_id(*other)).await;
+            paid.insert(*other, released.map_err(unreachable)?);
         }
     }
+    // Added up for each source, and then the highest. A source that is a block behind still counts as tokens what another
+    // one has as a burn, and the two together would count it twice.
+    let most = books.iter().map(|b| b.owed(&paid)).max().unwrap_or(0);
+    let needed = most.saturating_add(units.into());
     // Every token was locked first, and only a release unlocks. So this can only be short if somebody made tokens that
     // nobody locked XLM for, and then this burn may be one of those.
     if hold.state().await.map_err(unreachable)?.locked < needed {
@@ -159,27 +182,20 @@ pub async fn owed<H: Hold, B: Burns>(
 ) -> Result<(Owed, u64), Refusal> {
     // Thruput first: a token that is counted here was locked before.
     let mut seen: Option<(u64, ScAddress)> = None;
-    let mut supply = 0;
-    // A source can be a block behind. What any of them knows of counts.
-    let mut others = BTreeMap::new();
+    let mut books = Vec::new();
     for source in sources {
-        let (units, recipient, found, tokens) = burn(source, served, number).await?;
-        for (other, units) in found {
-            let most = others.entry(other).or_insert(units);
-            *most = units.max(*most);
-        }
+        let (units, recipient, found) = burn(source, served, number).await?;
+        books.push(found);
         let same = (units, recipient);
         if seen.as_ref().is_some_and(|seen| *seen != same) {
             return Err(Refusal::SourcesDisagree);
         }
         seen = Some(same);
-        supply = tokens.max(supply);
     }
     let (units, recipient) = seen.ok_or_else(|| unreachable("no source of Thruput"))?;
-    let needed = supply.saturating_add(units.into());
     let (a, b) = tokio::join!(
-        escrow(&holds[0], served, policy, number, &others, needed),
-        escrow(&holds[1], served, policy, number, &others, needed)
+        escrow(&holds[0], served, policy, number, units, &books),
+        escrow(&holds[1], served, policy, number, units, &books)
     );
     let ((operators, cosigners, then), (o, c, now)) = (a?, b?);
     if (&operators, &cosigners) != (&o, &c) {

@@ -302,6 +302,41 @@ async fn burns_that_wait_need_what_is_locked_for_them() {
     }
 }
 
+/// One source still has as tokens what the other one has as a burn already. Nothing is missing.
+#[tokio::test]
+async fn a_source_that_is_a_block_behind_does_not_matter() {
+    let behind = world();
+    let ahead = changed(|w| {
+        w.others.insert(NUMBER + 1, (5_000_000_000, false));
+        w.supply -= 5_000_000_000;
+    });
+    for sources in [
+        [behind.clone(), ahead.clone()],
+        [ahead.clone(), behind.clone()],
+    ] {
+        look([&ahead, &ahead], &sources).await.unwrap();
+        // If one unit is missing it is, whichever of them says so.
+        let short = World {
+            locked: ahead.locked - 1,
+            ..ahead.clone()
+        };
+        assert_eq!(
+            look([&short, &short], &sources).await,
+            Err(Refusal::NotBacked)
+        );
+    }
+    let more = World {
+        supply: ahead.supply + 1,
+        ..ahead.clone()
+    };
+    for sources in [[behind.clone(), more.clone()], [more, behind]] {
+        assert_eq!(
+            look([&ahead, &ahead], &sources).await,
+            Err(Refusal::NotBacked)
+        );
+    }
+}
+
 /// The bound: a burn that waits is counted until `LOOK_BACK` newer ones came.
 #[tokio::test]
 async fn burns_are_counted_as_far_back_as_the_bound() {

@@ -179,19 +179,26 @@ try {
     [user],
   );
 
-  const relay = await Relay.open({
-    client,
-    wallet: relayer,
-    bridge,
-    stellar: { ...TESTNET },
-    file: join(folder, "locks"),
-  });
+  // Two that do not know of each other. Whoever comes second finds the work done.
+  await reader.requestAirdrop();
+  const [relay, other] = await Promise.all(
+    [relayer, reader].map((wallet, i) =>
+      Relay.open({
+        client,
+        wallet,
+        bridge,
+        stellar: { ...TESTNET },
+        file: join(folder, `locks-${i}`),
+        log: (line) => console.log(`relay ${i + 1}: ${line}`),
+      }),
+    ) as [Promise<Relay>, Promise<Relay>],
+  );
   const started = Date.now();
   while ((await balance()) === before) {
     if (Date.now() - started > 15 * 60_000)
       throw new Error("the relay did not prove the lock");
     await Bun.sleep(10_000);
-    await relay.round();
+    await Promise.all([relay.round(), other.round()]);
   }
   const fee = BigInt(record.rules.fee_min_out);
   check(
@@ -200,11 +207,11 @@ try {
   );
   check(
     (await relay.pay(locked)) === undefined &&
+      (await other.pay(locked)) === undefined &&
       (await balance()) === before + sent - fee,
     "and only once",
   );
 
-  await reader.requestAirdrop();
   const burns = await Bridge.v0_1.burns.view({ client, address: bridge });
   // The website does the same: the price is in the deployment file, and the three calls come from `paying`.
   const { transactionHash } = await pay(

@@ -461,20 +461,22 @@ fn a_fork_changes_nothing() {
     world.submit(&honest(10)).assert_success();
 }
 
-/// Two relayers can bring the same ledger in the same block.
+/// Of two relayers that bring the same ledger in the same block one has to come again. Both would pay for it otherwise.
 #[test]
 fn the_same_ledger_twice_in_one_block() {
     let world = World::new();
-    for name in ["alice", "bob"] {
+    let submit = |name: &str| {
         let (client, d) = (world.stellar(), honest(10));
-        let result = world.run(name, move || {
+        world.run(name, move || {
             let statements: Vec<&[u8]> = d.statements.iter().map(Vec::as_slice).collect();
             client.submit(&d.header, &statements, &d.set, true);
-        });
-        result.assert_success();
-    }
+        })
+    };
+    submit("alice").assert_success();
+    submit("bob").assert_commit_failed_nondeterministically();
     world.pass(0);
     assert!(known(&world, 10).is_some());
+    submit("bob").assert_success();
 }
 
 #[test]

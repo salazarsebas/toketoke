@@ -35,8 +35,10 @@ impl Bridge {
         if amount > 0 && from != to {
             let left = held - amount;
             ensure(left == 0 || left >= settings.smallest, Error::TooSmall);
-            let fits = amount >= settings.smallest || self.held(&settings, to).is_some();
-            ensure(fits, Error::TooSmall);
+            // Also if there is an entry. A credit to a remainder is exclusive, so whoever sends one unit in each block could
+            // keep a mint to that address from happening. This way one transfer ends the remainder.
+            let has = self.held(&settings, to).unwrap_or(0);
+            ensure(has + amount >= settings.smallest, Error::TooSmall);
             self.debit(&settings, from, held, amount);
             self.credit(&settings, to, amount);
         }

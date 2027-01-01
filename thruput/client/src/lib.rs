@@ -291,7 +291,8 @@ impl Stellar {
         match self.ledger(sequence) {
             Some(known) => ensure(known.hash == ledger.hash, Error::Conflict),
             None => {
-                self.ledgers.at_mut(&sequence).set(ledger);
+                // Exclusive, so that of two relays in one block only one pays.
+                self.ledgers.at_mut_exclusive(&sequence).set(ledger);
                 deposit::take(self.settings.get().ledger);
             }
         }
