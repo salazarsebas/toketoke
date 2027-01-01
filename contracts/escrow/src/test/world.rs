@@ -12,6 +12,8 @@ pub const FEE_MIN: i128 = 1_000;
 pub const FEE_CEILING: i128 = 5_000;
 pub const FEE_DELAY: u64 = 86_400;
 pub const BURST: i128 = 20_000_000;
+/// Above what a random history can lock.
+pub const CEILING: i128 = 1_000_000_000;
 pub const PER_DAY: i128 = 8_640_000;
 pub const STOP_LENGTH: u64 = 86_400;
 pub const STOP_PAUSE: u64 = 7 * 86_400;
@@ -51,6 +53,7 @@ pub fn config(env: &Env) -> Config {
         watchers: SVec::from_iter(env, (0..3).map(|_| a())),
         minimum: MIN,
         maximum: MAX,
+        ceiling: CEILING,
         burst: BURST,
         per_day: PER_DAY,
         fee_ppm: 1_000,
@@ -69,7 +72,12 @@ impl World {
     }
 
     pub fn with(env: Env, token: Address) -> Self {
+        Self::having(env, token, |_| {})
+    }
+
+    pub fn having(env: Env, token: Address, change: impl FnOnce(&mut Config)) -> Self {
         let mut config = config(&env);
+        change(&mut config);
         let operators = group(&env, &config.council, 1, 7, 5);
         let cosigners = group(&env, &config.council, 101, 3, 2);
         config.operators = operators.registry.address.clone();

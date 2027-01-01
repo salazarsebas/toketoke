@@ -95,6 +95,24 @@ A Bitcoin node of your own needs `txindex=1`. From version 32 on, Bitcoin Core a
 
 We limit the fees we pay: 20 gwei per gas on Ethereum and 10 STRK for one transaction on Starknet. While a network asks more, sweeps and releases wait.
 
+## XLM on Thruput
+
+Three programs take part, and each reads the `thruput` part of the deployment file:
+
+| Program | Setting | What it does |
+| --- | --- | --- |
+| The relay, `bun thruput/relay/src/cli.ts --key FILE` | A key with coins of Futurenet, as `thruput/deploy` makes it (`thruput-relayer`) | Proves each lock on Thruput. Anybody can run another one |
+| The server | `THRUPUT_RPC_URL`, and the same origin in `CONNECT_SOURCES`, because the website reads balances there | Shows locks and burns, collects the signatures and calls `release` |
+| The guardians | `thruput` in [their settings](../../crates/guardian/README.md#run-it) | Sign burns |
+
+Keep the relay's file of waiting locks (`--waiting`). Stellar's RPC forgets a lock after about a week, and the file does not.
+
+| What | What users see | What to do |
+| --- | --- | --- |
+| The relay is down or out of coins | Locks stay `proving` | Start it, or ask https://faucet.thruput.network for coins for its address. It goes on from its file |
+| Futurenet was reset | tkXLM is gone, and the XLM stays in the escrow | Stop locks with `stop_locks` on the escrow. Then deploy again with `--fresh`. Nothing gives the old XLM back |
+| Stellar changed its validators or its protocol | Locks can no longer be proven | The same. `tools/watch` says so when it is announced or has happened |
+
 ## Deploy
 
 Contracts: see `docs/architecture/DEPLOYMENT.md`. The tool is `tools/deploy`, and

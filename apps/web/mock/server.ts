@@ -4,6 +4,7 @@
 //
 //   bun run mock        build and serve on http://localhost:8788
 import { Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
+import { toBase58 as base58 } from "@thruputchain/client";
 
 import { ledgerEntry } from "../../../packages/sdk/test/mock.ts";
 import {
@@ -22,7 +23,18 @@ import {
   routes,
   seed,
   status,
+  USER,
 } from "./data.ts";
+import {
+  burn,
+  BURN_NUMBER,
+  lock,
+  node,
+  overview,
+  THRUPUT,
+  type ThruputFaults,
+  thruputFaults,
+} from "./thruput.ts";
 
 export const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
@@ -33,6 +45,7 @@ const X = xdr as any;
 const DIST = new URL("../dist-mock", import.meta.url).pathname;
 
 let faults: Faults = noFaults();
+let thruput: ThruputFaults = thruputFaults();
 const byKey = new Map<string, Json>();
 const byId = new Map<string, Json>();
 let lastSent = "";
@@ -108,6 +121,12 @@ async function rpc(request: Request): Promise<Response> {
     });
   }
   if (method === "simulateTransaction") {
+    if (thruput.tooMuch)
+      return reply({
+        error: "HostError: Error(Contract, #514)",
+        latestLedger: 2,
+        events: [],
+      });
     if (faults.simulate)
       return reply({
         error: "HostError: Error(Contract, #1)",
@@ -199,6 +218,7 @@ async function api(request: Request, url: URL): Promise<Response> {
       "chain_unavailable",
       "A chain cannot be read right now.",
     );
+  if (path.startsWith("/v1/thruput")) return thruputApi(path);
   if (route === "GET /v1/status") return json(status(faults));
   if (route === "GET /v1/assets") return json({ data: assets(faults) });
   if (route === "GET /v1/routes") {
@@ -292,6 +312,25 @@ async function api(request: Request, url: URL): Promise<Response> {
   return problem(404, "route_not_found", "The mock does not have this path.");
 }
 
+const THRUPUT_NETWORK = base58(Buffer.from(THRUPUT.network, "hex"));
+const THRUPUT_USER = THRUPUT.client_address;
+
+function thruputApi(path: string): Response {
+  const absent = () =>
+    problem(404, "route_not_found", "This server does not serve Thruput.");
+  if (thruput.absent) return absent();
+  if (path === "/v1/thruput") return json(overview(thruput));
+  const locked = /^\/v1\/thruput\/locks\/([0-9a-f]{64})$/.exec(path);
+  if (locked && thruput.lock !== "unknown")
+    return json(lock(locked[1]!, thruput, USER, THRUPUT_USER));
+  const burned = /^\/v1\/thruput\/burns\/(\d+)$/.exec(path);
+  if (burned && thruput.burn !== "unknown")
+    return json(
+      burn(Number(burned[1] ?? BURN_NUMBER), thruput, THRUPUT_USER, USER),
+    );
+  return absent();
+}
+
 /** Lets a test arrange what comes next. */
 async function control(request: Request, path: string): Promise<Response> {
   const body = (await request.json().catch(() => ({}))) as Json;
@@ -299,11 +338,14 @@ async function control(request: Request, path: string): Promise<Response> {
     for (const t of await seed()) byId.set(t.id, t);
   } else if (path === "/__mock/reset") {
     faults = noFaults();
+    thruput = thruputFaults();
     byKey.clear();
     byId.clear();
     lastSent = "";
   } else if (path === "/__mock/faults") {
     Object.assign(faults, body);
+  } else if (path === "/__mock/thruput") {
+    Object.assign(thruput, body);
   } else if (path === "/__mock/advance") {
     const t = byId.get(body.id);
     if (!t) return json({}, 404);
@@ -333,9 +375,11 @@ export function start(port = 8788) {
           ? await api(request, url)
           : path === "/rpc"
             ? await rpc(request)
-            : path.startsWith("/horizon/accounts/")
-              ? horizon()
-              : await file(path);
+            : path === "/thruput-rpc"
+              ? await node(request, thruput, THRUPUT_NETWORK)
+              : path.startsWith("/horizon/accounts/")
+                ? horizon()
+                : await file(path);
       response.headers.set("content-security-policy", CSP);
       return response;
     },

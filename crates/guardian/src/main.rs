@@ -20,18 +20,19 @@ use toketoke_chains::{
     },
     scval,
     stellar::{Network, xdr::ScAddress},
+    thruput::Bridge,
     vault::{self, Courier, Kind, Route},
 };
 use toketoke_guardian::{
-    Identity, Item, Journal, Live, LiveGate, Outcome, Pace, Policy, Refusal, Role,
+    Identity, Item, Journal, Live, LiveGate, LiveHold, Outcome, Pace, Policy, Refusal, Role,
     deposit::{self, Home},
     keys, payout,
     relay::{
-        self, Attestation, LifeSignature, RouteAttestation, RouteSignature, RouteTerms, Server,
-        Signatures, SweepSignature, Work,
+        self, Attestation, BurnAttestation, LifeSignature, RouteAttestation, RouteSignature,
+        RouteTerms, Server, Signatures, SweepSignature, Work,
     },
     route::{self, Limits, Overrides, Served, Terms, Wanted},
-    turns,
+    thruput, turns,
 };
 use tokio::{
     sync::{Mutex, watch},
@@ -74,6 +75,64 @@ struct Config {
     /// Vaults on other networks.
     #[serde(default)]
     routes: Vec<RouteConfig>,
+    /// The escrow for Thruput.
+    #[serde(default)]
+    thruput: Option<ThruputConfig>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ThruputConfig {
+    /// The escrow contract on Stellar, `C...`.
+    escrow: String,
+    /// 32 bytes in hex: the hash of the network, and our contract there.
+    network: String,
+    bridge: String,
+    /// Servers of Thruput, run by different people. All have to say the same. One is enough, because the test network
+    /// has no second public one.
+    rpc: Vec<String>,
+    #[serde(default)]
+    policy: thruput::Limits,
+}
+
+/// The escrow with all sources of its two chains.
+struct Crossing {
+    served: thruput::Served,
+    holds: [LiveHold; 2],
+    sources: Vec<Bridge>,
+}
+
+impl Crossing {
+    fn open(config: ThruputConfig, stellar: &Network, urls: [&String; 2]) -> Result<Self, String> {
+        let name = &config.escrow;
+        let Ok(ScAddress::Contract(escrow)) = scval::parse_address(name) else {
+            return Err(format!("{name} is not a contract address"));
+        };
+        let word = |text| relay::word(text).ok_or("network and bridge are 32 bytes in hex");
+        let route = toketoke_chains::thruput::Route {
+            stellar: stellar.0,
+            network: word(&config.network)?,
+            bridge: word(&config.bridge)?,
+        };
+        if config.rpc.is_empty() {
+            return Err("thruput needs at least one rpc".into());
+        }
+        if BTreeSet::from_iter(&config.rpc).len() < config.rpc.len() {
+            return Err("the sources of a chain have to be different ones".into());
+        }
+        let open =
+            |url: &String| Bridge::new(url, &route.bridge).map_err(|e| format!("{name}: {e}"));
+        Ok(Crossing {
+            holds: urls.map(|url| LiveHold::new(url, name)),
+            sources: config.rpc.iter().map(open).collect::<Result<_, _>>()?,
+            served: thruput::Served {
+                escrow: config.escrow,
+                id: escrow.0.0,
+                route,
+                limits: config.policy,
+            },
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -171,6 +230,7 @@ struct Guardian {
     bitcoins: [Source; 2],
     server: Server,
     ways: Vec<Arc<Way>>,
+    crossing: Option<Arc<Crossing>>,
     /// Locked to read the journals and to sign, and never while something waits for a server.
     keys: Mutex<Vec<(Identity, Journal)>>,
     /// Only operators attest deposits of Bitcoin.
@@ -210,6 +270,20 @@ impl Guardian {
                 Some(way) => self.vault(way, &work, &mut pace).await,
                 None => self.bitcoin(&work, &mut pace).await,
             }
+        }
+    }
+
+    /// The same for Thruput.
+    async fn cross(self: Arc<Self>, crossing: Arc<Crossing>, mut told: watch::Receiver<Arc<Work>>) {
+        let mut pace = Pace::new(self.longest);
+        while told.changed().await.is_ok() {
+            let work = Arc::clone(&told.borrow_and_update());
+            let ours = |b: &&relay::Burn| b.escrow == crossing.served.escrow;
+            let burns = work.burns.iter().filter(ours).map(|wanted| {
+                let name = format!("Thruput burn {}", wanted.number);
+                Item::new(&name, wanted, || self.burn(&crossing, wanted))
+            });
+            pace.round(burns.collect()).await;
         }
     }
 
@@ -301,9 +375,14 @@ impl Guardian {
         let sweeps = work.sweeps.iter().map(|w| &w.gateway);
         let unknown = |gateway: &&String| self.ways.iter().all(|w| w.served.gateway != **gateway);
         let named = credits.chain(releases).chain(sweeps).filter(unknown);
-        let named = named.map(|gateway| {
+        let named = named.map(|gateway| (format!("gateway {gateway}"), gateway));
+        let escrow = self.crossing.as_ref().map(|c| &c.served.escrow);
+        let burns = work.burns.iter().map(|b| &b.escrow);
+        let burns = burns.filter(|named| Some(*named) != escrow);
+        let burns = burns.map(|escrow| (format!("escrow {escrow}"), escrow));
+        let named = named.chain(burns).map(|(name, address)| {
             let refusal = || async { Err("refused: it is not in the settings".into()) };
-            Item::new(&format!("gateway {gateway}"), gateway, refusal)
+            Item::new(&name, address, refusal)
         });
         pace.round(named.collect()).await;
     }
@@ -432,6 +511,26 @@ impl Guardian {
         self.hand_in("route-signatures", "signed", signed).await
     }
 
+    async fn burn(&self, crossing: &Crossing, wanted: &relay::Burn) -> Outcome {
+        let (holds, sources) = (&crossing.holds, &crossing.sources);
+        let served = &crossing.served;
+        let owed = thruput::owed(holds, sources, served, &self.policy, wanted.number).await;
+        let (owed, now) = owed.and_then(on_time).map_err(refused)?;
+        let mut signed = Vec::new();
+        for (identity, journal) in self.keys.lock().await.iter_mut() {
+            let s = thruput::attest(identity, journal, served, &owed, now);
+            signed.push(s.map(|s| BurnAttestation {
+                escrow: &wanted.escrow,
+                number: wanted.number,
+                guardian_set: s.guardian_set,
+                expiry: s.expiry,
+                key: hex::encode(s.key),
+                signature: hex::encode(s.signature),
+            }));
+        }
+        self.hand_in("burn-attestations", "attested", signed).await
+    }
+
     /// Gives the server what the keys signed. Says what became of all of them, each thing once.
     async fn hand_in<T: Serialize>(
         &self,
@@ -534,6 +633,11 @@ async fn start() -> Result<Guardian, String> {
                 "{path}: with routes, every identity needs an attestation_key and a message_key"
             ));
         }
+        if config.thruput.is_some() && identity.attestation.is_none() {
+            return Err(format!(
+                "{path}: with thruput, every identity needs an attestation_key"
+            ));
+        }
         let file = config
             .state_dir
             .join(format!("{}.json", hex::encode(identity.bitcoin_public())));
@@ -564,6 +668,9 @@ async fn start() -> Result<Guardian, String> {
         .map(|route| Way::open(route, &stellar, urls).map(Arc::new))
         .collect::<Result<_, _>>()?;
 
+    let crossing = config.thruput.map(|c| Crossing::open(c, &stellar, urls));
+    let crossing = crossing.transpose()?.map(Arc::new);
+
     let home = Home {
         bridge: config.bridge,
         stellar,
@@ -578,6 +685,7 @@ async fn start() -> Result<Guardian, String> {
         bitcoins,
         server,
         ways,
+        crossing,
         has_operator: keys.iter().any(|(i, _)| i.role == Role::Operator),
         keys: Mutex::new(keys),
         longest: Duration::from_secs(config.interval_seconds.max(1)),
@@ -614,6 +722,9 @@ async fn main() -> std::process::ExitCode {
     }
     for way in guardian.ways.iter().cloned().map(Some).chain([None]) {
         loops.spawn(Arc::clone(&guardian).follow(way, told.clone()));
+    }
+    if let Some(crossing) = guardian.crossing.clone() {
+        loops.spawn(Arc::clone(&guardian).cross(crossing, told.clone()));
     }
     loops.spawn(guardian.ask(tell));
     // They go on for ever. If one breaks, all end and the machine starts them again: a guardian that has silently given

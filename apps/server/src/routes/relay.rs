@@ -24,7 +24,7 @@ use crate::relay::{RENEW_SECONDS, bytes, expiry, now, refused, wrong_signature};
 use crate::work::{ROUTE, queue};
 
 /// Rows offered of one kind and route, those never offered first, then the longest ago.
-const OFFERED: i64 = 100;
+pub(crate) const OFFERED: i64 = 100;
 /// A sweep whose signatures end sooner is offered again.
 const SWEEP_RENEW_SECONDS: i64 = 900;
 /// Guardians sign orders to a vault until the third half hour from now, so none ends later than this. With the halves
@@ -436,8 +436,15 @@ pub async fn attestation(
         .map_err(Problem::internal)?
         .to_xdr(Limits::none())
         .map_err(Problem::internal)?;
-    let attested = (recipient, memo);
-    let cosigner = whose(&app, route, &deposit, attested, &a, &key, &signature).await?;
+    let digest = |registry| {
+        let (to, set) = (recipient.clone(), a.guardian_set);
+        let credit = route.courier.route();
+        let credit = credit.credit(&deposit, to, memo, registry, set, a.expiry);
+        Ok(credit.digest())
+    };
+    let c = &route.deployment.contracts;
+    let registries = [&*c.operators, &*c.cosigners];
+    let cosigner = whose(&app, registries, a.guardian_set, digest, &key, &signature).await?;
     let cosigner =
         cosigner.ok_or_else(|| wrong_signature("Not a guardian's attestation of this deposit."))?;
     let stored = sqlx::query(
@@ -500,20 +507,18 @@ async fn wake(
     Ok(())
 }
 
-/// Which group's guardian signed, if `signature` is the attestation of one for this deposit. Each group signs for
-/// its own registry.
-async fn whose(
+/// Which group's guardian signed, if `signature` is the attestation of one over `digest`, which is given the registry:
+/// the operators' or the co-signers'. Each group signs for its own.
+pub(crate) async fn whose(
     app: &App,
-    route: &Route,
-    deposit: &Deposit,
-    (recipient, memo): (Vec<u8>, Option<u64>),
-    a: &Attestation,
+    registries: [&str; 2],
+    guardian_set: u32,
+    digest: impl Fn(Word) -> Result<Word, Problem>,
     key: &[u8],
     signature: &[u8],
 ) -> Result<Option<bool>, Problem> {
-    let c = &route.deployment.contracts;
-    for (cosigner, registry) in [(false, &c.operators), (true, &c.cosigners)] {
-        let set = app.chains.guardian_set(registry, a.guardian_set).await?;
+    for (cosigner, registry) in [false, true].into_iter().zip(registries) {
+        let set = app.chains.guardian_set(registry, guardian_set).await?;
         let member = (0u32..)
             .zip(&set.keys)
             .find(|(i, k)| k.as_slice() == key && set.revoked & (1 << i) == 0);
@@ -522,18 +527,7 @@ async fn whose(
         };
         let registry = stellar_strkey::Contract::from_string(registry)
             .map_err(|_| Problem::internal("a registry is not a contract address"))?;
-        let digest = route
-            .courier
-            .route()
-            .credit(
-                deposit,
-                recipient,
-                memo,
-                registry.0,
-                a.guardian_set,
-                a.expiry,
-            )
-            .digest();
+        let digest = digest(registry.0)?;
         let signed = VerifyingKey::from_bytes(member).is_ok_and(|key| {
             Ed25519::from_slice(signature)
                 .is_ok_and(|s| key.verify_strict(&ed25519_message(&digest), &s).is_ok())

@@ -14,4 +14,5 @@ ignorePatterns = ["*.*", "!*.ts", "!*.tsx", "!*.css"]
 # With types, it also finds a promise that nobody waits for.
 typeAware = true
 maxWarnings = 0
-ignorePatterns = [".*/"]
+# The bindings are generated.
+ignorePatterns = [".*/", "thruput/relay/src/bindings/"]

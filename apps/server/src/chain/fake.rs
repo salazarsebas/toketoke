@@ -92,6 +92,7 @@ pub struct State {
     pub trustless: BTreeSet<String>,
     /// The credits of routes that changed something.
     pub route_credits: Vec<Call>,
+    pub thruput: crate::thruput::fake::State,
 }
 
 impl State {
@@ -233,7 +234,7 @@ impl Fake {
     }
 
     /// Every call passes here first, which is where a test kills the process.
-    fn step(&self) -> MutexGuard<'_, State> {
+    pub(crate) fn step(&self) -> MutexGuard<'_, State> {
         let mut s = self.state();
         s.calls += 1;
         assert!(s.die_at != Some(s.calls), "killed by the test");
@@ -332,6 +333,13 @@ impl Fake {
 fn apply(s: &mut State, call: &Call) -> bool {
     match call {
         Call::Headers | Call::Relocate { .. } => false,
+        Call::Release { .. } => {
+            let done = s.thruput.release(call);
+            if done {
+                s.effects.push("release".into());
+            }
+            done
+        }
         Call::RouteCredit {
             gateway, id, units, ..
         } => {
@@ -807,6 +815,11 @@ impl Chains for Fake {
             && withdrawals.iter().any(|id| s.refused_ids.contains(id))
         {
             return Err(super::ChainError::Refused("a bad request".into()));
+        }
+        if let Call::Release { to, .. } = call
+            && s.thruput.missing.contains(to)
+        {
+            return Err(super::ChainError::Refused("no such account".into()));
         }
         s.nonce += 1;
         let hash: [u8; 32] = Sha256::digest(s.nonce.to_le_bytes()).into();

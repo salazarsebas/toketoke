@@ -4,6 +4,7 @@ import "../styles/toketoke.css";
 import "../styles/pages.css";
 import logo from "../lib/logo.json";
 import { LAB } from "../lib/network.ts";
+import { THRUPUT } from "../lib/thruput/pinned.ts";
 
 interface Props {
   title: string;
@@ -19,6 +20,9 @@ const { title, desc, here = "", noindex = false, data } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site).href;
 const image = new URL("/social.png", Astro.site).href;
 const nav = [["/transfer/", "Transfer"], ["/activity/", "Activity"], ["/transparency/", "Reserves"], ["/developers/", "Developers"]];
+// Hidden until the server says that it serves it: the script takes the attribute off.
+if (THRUPUT) nav.splice(1, 0, ["/thruput/", "Thruput"]);
+const waits = (href: string) => href === "/thruput/";
 const foot = [["/assets/", "Assets"], ["/activity/", "Find a transfer"], ["/developers/api/", "API reference"], ["https://github.com/salazarsebas/toketoke", "Source"]];
 const bar = [["/transfer/", "Deposit"], ["/withdraw/", "Withdraw"], ["/activity/", "Activity"]];
 const halfW = logo.width + logo.seam;
@@ -56,7 +60,7 @@ const structured = data ?? { "@type": "WebPage", name: title, description: desc,
   {LAB && <p class="quiet-line lab-line">Local lab: all networks but Stellar run on this machine.</p>}
   <div class="wide top-bar">
     <a class="wm" href="/" aria-label="toketoke, home"><svg viewBox={`0 0 ${2 * halfW} ${logo.box}`} fill="currentColor" aria-hidden="true"><path transform={`translate(0 ${logo.top})`} d={logo.toke}/><path class="second" transform={`translate(${logo.width + 2 * logo.seam} ${logo.top})`} d={logo.toke}/></svg></a>
-    <nav aria-label="Main">{nav.map(([h, t]) => <a href={h} aria-current={h === here ? "page" : undefined}>{t}</a>)}</nav>
+    <nav aria-label="Main">{nav.map(([h, t]) => <a href={h} aria-current={h === here ? "page" : undefined} hidden={waits(h)}>{t}</a>)}</nav>
     <button type="button" class="theme-toggle" id="theme" aria-label="Switch between light and dark"><svg class="i sun" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 6.500a3.500 3.500 0 1 1 0 7a3.500 3.500 0 1 1 0-7M10 2v1.500M10 16.500V18M2 10h1.500M16.500 10H18M4.3 4.3l1 1M14.700 14.700l1 1M4.300 15.700l1-1M14.700 5.300l1-1"/></svg><svg class="i moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.500 12A7 7 0 0 1 8 3.500a7 7 0 1 0 8.500 8.500z"/></svg></button>
     <button type="button" class="connect" id="connect">Connect</button>
     <button type="button" class="menu" popovertarget="menu" aria-label="Menu"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14"/></svg></button>
@@ -64,7 +68,7 @@ const structured = data ?? { "@type": "WebPage", name: title, description: desc,
 </header>
 <nav id="menu" class="sheet" popover aria-label="Menu">
   <button type="button" class="menu" popovertarget="menu" popovertargetaction="hide"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>Close</button>
-  {[["/", "Home"], ...nav, ["/assets/", "Assets"]].map(([h, t]) => <a href={h} aria-current={h === here ? "page" : undefined}>{t}</a>)}
+  {[["/", "Home"], ...nav, ["/assets/", "Assets"]].map(([h, t]) => <a href={h} aria-current={h === here ? "page" : undefined} hidden={waits(h)}>{t}</a>)}
 </nav>
 <main id="main">
   <div id="wallet-problem" class="wide" role="alert"></div>

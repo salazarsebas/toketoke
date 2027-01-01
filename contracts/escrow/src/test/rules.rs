@@ -83,6 +83,29 @@ fn locks_that_make_no_sense_are_refused() {
 }
 
 #[test]
+fn no_more_is_locked_than_can_be_made_on_thruput() {
+    let env = env();
+    let token = env.register_stellar_asset_contract_v2(Address::generate(&env));
+    let mut w = World::having(env, token.address(), |c| c.ceiling = 3 * MAX);
+    for _ in 0..3 {
+        w.lock(MAX);
+    }
+    // The fees are here too and take no room: what is locked is the ceiling to the unit.
+    assert_eq!(w.escrow.state().locked, 3 * MAX);
+    assert!(w.token.balance(&w.escrow.address) > 3 * MAX);
+    let paid = MIN + FEE_MIN;
+    let (owner, salt, payee) = (w.funded(paid), w.unused(), w.payee());
+    let full = w.escrow.try_lock(&owner, &salt, &paid, &payee, &paid);
+    assert_eq!(code(full), Error::TooMuch as u32);
+    assert_eq!(w.token.balance(&owner), paid);
+    // A release makes room for all of its units, also for those that stay as its fee.
+    let (user, id) = (w.user(), w.unused());
+    w.try_release(&id, &user, MIN).unwrap().unwrap();
+    w.escrow.lock(&owner, &salt, &paid, &payee, &paid);
+    assert_eq!(w.escrow.state().locked, 3 * MAX);
+}
+
+#[test]
 fn only_the_owner_can_lock_and_only_what_is_there() {
     let mut w = World::new();
     let owner = w.funded(UNITS);
@@ -371,10 +394,11 @@ fn a_higher_fee_waits_and_a_lower_one_does_not() {
 
 #[test]
 fn settings_that_break_a_rule_are_refused() {
-    let bad: [fn(&mut Config, &mut Fees); 14] = [
+    let bad: [fn(&mut Config, &mut Fees); 15] = [
         |c, _| c.minimum = c.fee_ceiling,
         |c, _| c.maximum = c.minimum - 1,
         |c, _| c.burst = c.maximum - 1,
+        |c, _| c.ceiling = c.burst - 1,
         |c, _| c.per_day = 0,
         |_, f| f.min_in = 0,
         |_, f| f.min_out = 0,

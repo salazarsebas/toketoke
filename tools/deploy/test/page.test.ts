@@ -20,10 +20,17 @@ test("the routes are in the order in which the website shows them", () => {
 });
 
 test("the page for people names the addresses that the programs use", () => {
-  const { contracts, asset, routes } = JSON.parse(read("testnet.json")) as {
+  const { contracts, asset, routes, thruput } = JSON.parse(
+    read("testnet.json"),
+  ) as {
     contracts: Record<string, string>;
     asset: Record<string, string>;
     routes: Pick<RouteRecord, "contracts" | "token_asset" | "vault_address">[];
+    thruput: {
+      contracts: Record<string, string>;
+      client_address: string;
+      bridge_address: string;
+    };
   };
   const current = read("README.md").split("## Earlier deployments")[0];
   for (const id of [
@@ -34,6 +41,9 @@ test("the page for people names the addresses that the programs use", () => {
       r.token_asset,
       r.vault_address,
     ]),
+    thruput.contracts.escrow!,
+    thruput.client_address,
+    thruput.bridge_address,
   ]) {
     expect(current).toContain(id);
   }

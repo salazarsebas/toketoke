@@ -7,6 +7,8 @@ export function signPanel(options: {
   /** What the server says will come of it. Shown apart, as it is not signed. */
   reported?: [string, string][];
   button: string;
+  /** For a signature by another wallet than the Stellar one: what to say below the button, and while it waits. */
+  other?: { waiting: string; help: string };
   /** Called when the person asks to sign. An error is shown and they can try again. */
   sign: () => Promise<void>;
 }): HTMLElement {
@@ -20,7 +22,8 @@ export function signPanel(options: {
     "click",
     task(async () => {
       button.disabled = true;
-      button.textContent = "Waiting for your wallet and for Stellar…";
+      button.textContent =
+        options.other?.waiting ?? "Waiting for your wallet and for Stellar…";
       problem.replaceChildren();
       say("Waiting for your wallet");
       try {
@@ -61,6 +64,8 @@ export function signPanel(options: {
       : null,
     button,
     problem,
-    walletHelp(),
+    options.other
+      ? h("p", { class: "hint soft" }, options.other.help)
+      : walletHelp(),
   );
 }

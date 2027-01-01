@@ -1,0 +1,147 @@
+---
+import Shell from "../layouts/Shell.astro";
+import { THRUPUT } from "../lib/thruput/pinned.ts";
+import "../styles/transfer.css";
+import { fixed } from "../lib/format.ts";
+
+// A deployment without a `thruput` part builds no page.
+export function getStaticPaths() {
+  return THRUPUT ? [{ params: { thruput: "thruput" } }] : [];
+}
+
+const pinned = THRUPUT!;
+// Thruput's coin has seven decimals and no name.
+const storage = THRUPUT
+  ? `${fixed({ units: BigInt(THRUPUT.storage), decimals: 7 })} of Thruput's native coin`
+  : "";
+const futurenet = pinned.rpc === "https://rpc.thruput.network";
+const chain = futurenet ? "Thruput Futurenet" : "a Thruput test network";
+---
+<Shell title="XLM on Thruput: to Thruput and back | toketoke" desc="Move test XLM from Stellar testnet to Project Thruput and back, and see what you rely on in each direction." here="/thruput/">
+  <div class="wide xf-page" id="thruput">
+    <div class="th-head">
+      <h1>XLM on Thruput</h1>
+      <p>tkXLM is test XLM that is held in a contract on Stellar testnet and used on {chain}, part of Project Thruput, the Stellar Development Foundation's experimental chain. toketoke is independent and not affiliated with the foundation.</p>
+      <p class="note warn" id="reset-note">
+        <svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.2L17.8 16.8H2.2zM10 8.2v4M10 14.4v.2" /></svg>
+        <span>{futurenet ? "Futurenet can be reset by its makers." : "This test network can be reset."} Then the tokens there are gone, and the test XLM stays in the escrow.</span>
+      </p>
+      <div id="server-note" role="alert"></div>
+    </div>
+
+    <div id="make">
+      <div class="xf">
+        <div class="card xf-main">
+          <nav class="tabs" aria-label="Direction">
+            <a class="tab" id="tab-to" href="/thruput/" aria-current="page">To Thruput<small>from Stellar</small></a>
+            <a class="tab" id="tab-back" href="/thruput/?to=stellar">Back<small>to Stellar</small></a>
+          </nav>
+
+          <form id="lock" novalidate>
+            <div class="field">
+              <label for="lock-amount">You lock</label>
+              <div class="box"><input id="lock-amount" name="amount" placeholder="0.00" inputmode="decimal" autocomplete="off" aria-describedby="lock-amount-note lock-limits"><span class="unit">XLM</span></div>
+              <p class="hint problem" id="lock-amount-note" role="status"></p>
+              <p class="hint soft" id="lock-limits"></p>
+            </div>
+            <div class="field">
+              <label for="lock-to">Recipient on Thruput</label>
+              <div class="box mono"><input id="lock-to" name="recipient" placeholder="Z… or base58" autocomplete="off" spellcheck="false" aria-describedby="lock-to-note lock-to-help"></div>
+              <p class="hint problem" id="lock-to-note" role="status"></p>
+              <p class="hint soft" id="lock-to-help">An account of yours on Thruput. Only the form that starts with Z carries a check against typing mistakes: in the other form, compare every character.</p>
+              <div id="lock-wallet"></div>
+            </div>
+            <dl class="rows terms">
+              <dt>You receive</dt><dd id="lock-gets">enter an amount</dd>
+              <dt>Fee</dt><dd id="lock-fee">…</dd>
+            </dl>
+            <p class="note mt-s">
+              <svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.8a7.2 7.2 0 1 1 0 14.4a7.2 7.2 0 1 1 0-14.4M10 9.4v4.4M10 6.3v.2" /></svg>
+              <span><strong>No guardian takes part.</strong> A contract on Thruput checks the signatures of Stellar's validators itself ({pinned.quorum} of the {pinned.validators} it knows have to have signed).</span>
+            </p>
+            <div id="lock-sign"></div>
+            <button type="submit" class="btn full" id="lock-go">Check and continue</button>
+            <div id="lock-problem" role="alert"></div>
+          </form>
+
+          <form id="burn" novalidate hidden>
+            <div class="field">
+              <p class="lab">Your Thruput wallet</p>
+              <div id="burn-wallet"></div>
+            </div>
+            <div class="field">
+              <label for="burn-amount">You burn</label>
+              <div class="box"><input id="burn-amount" name="amount" placeholder="0.00" inputmode="decimal" autocomplete="off" aria-describedby="burn-amount-note burn-limits"><span class="unit">tkXLM</span></div>
+              <p class="hint problem" id="burn-amount-note" role="status"></p>
+              <p class="hint soft" id="burn-limits"></p>
+            </div>
+            <div class="field">
+              <label for="burn-to">Recipient on Stellar</label>
+              <div class="box mono"><input id="burn-to" name="recipient" placeholder="G… or C…" autocomplete="off" spellcheck="false" aria-describedby="burn-to-note burn-to-help"></div>
+              <p class="hint problem" id="burn-to-note" role="status"></p>
+              <p class="hint soft" id="burn-to-help"><strong>It has to exist on Stellar already</strong>: a funded account or a deployed contract. The bridge on Thruput cannot look, so this page does. <button type="button" class="copy" id="burn-use-wallet">Use my Stellar wallet's account</button></p>
+            </div>
+            <dl class="rows terms">
+              <dt>You receive, about</dt><dd id="burn-gets">enter an amount</dd>
+              <dt>Fee, about</dt><dd id="burn-fee">…</dd>
+              <dt>Storage on Thruput</dt><dd>{storage}</dd>
+            </dl>
+            <p class="note warn mt-s">
+              <svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.2L17.8 16.8H2.2zM10 8.2v4M10 14.4v.2" /></svg>
+              <span><strong>A burn cannot be undone.</strong> The way back is the weaker one: Stellar cannot check Thruput, so a quorum of both guardian groups has to sign, and you rely on them.</span>
+            </p>
+            <label class="th-agree"><input type="checkbox" id="burn-agree"> I understand that a burn cannot be undone.</label>
+            <div id="burn-sign"></div>
+            <button type="submit" class="btn full" id="burn-go">Check and continue</button>
+            <div id="burn-problem" role="alert"></div>
+            <p class="hint soft" id="burn-coins">
+              The account that burns also needs Thruput's native coin: <span id="burn-coins-amount">enough for the gas of the calls</span> has to be free in it, and the storage on top.
+              {futurenet && <> If it has none, paste its address into <a href="https://faucet.thruput.network" rel="noreferrer">Futurenet's faucet</a>.</>}
+            </p>
+          </form>
+        </div>
+
+        <div class="xf-side">
+          <section class="card" aria-labelledby="next-title">
+            <h2 class="label" id="next-title">What happens next</h2>
+            <ol class="next" id="next-to">
+              <li><span>Your Stellar wallet signs <code>lock</code> on the escrow.</span></li>
+              <li><span>Stellar's validators close the ledger. The public archive has it after up to about five minutes.</span></li>
+              <li><span>A contract on Thruput checks their signatures. Anybody can bring it the ledger, and our relay does.</span></li>
+              <li><span>tkXLM appears in the recipient's balance.</span></li>
+            </ol>
+            <ol class="next" id="next-back" hidden>
+              <li><span>Your Thruput wallet signs <code>burn</code> on the token.</span></li>
+              <li><span>A quorum of both guardian groups signs the release.</span></li>
+              <li><span>The escrow on Stellar pays the XLM. If it cannot yet, it is tried again.</span></li>
+            </ol>
+          </section>
+          <section class="card" aria-labelledby="where-title">
+            <h2 class="label" id="where-title">The contracts</h2>
+            <p class="small soft">Built into this page from the deployment file. Your wallet shows the one you are about to call.</p>
+            <dl class="rows plain" id="contracts"></dl>
+          </section>
+          <section class="card" aria-labelledby="find-title">
+            <h2 class="label" id="find-title">Follow an earlier one</h2>
+            <form id="find" novalidate>
+              <div class="field">
+                <label for="find-what">Lock id or burn number</label>
+                <div class="box mono"><input id="find-what" autocomplete="off" spellcheck="false" aria-describedby="find-note"></div>
+                <p class="hint problem" id="find-note" role="status"></p>
+              </div>
+              <button type="submit" class="btn slim line">Show</button>
+            </form>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <div id="follow" hidden>
+      <div id="stale"></div>
+      <div class="card" id="view"><h2>Reading…</h2></div>
+    </div>
+  </div>
+  <script>
+    import "../scripts/thruput.ts";
+  </script>
+</Shell>

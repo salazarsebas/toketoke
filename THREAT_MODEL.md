@@ -94,6 +94,21 @@ This table is about Bitcoin.
 
 If our server disappears, nobody's coins are lost. Coins at a deposit address go back with the depositor's key alone. Anybody can bring a signed `sweep`, `credit` or `release`, but collecting the signatures needs a server, and anybody can run one.
 
+## XLM on Thruput
+
+An escrow on Stellar holds XLM, and tkXLM on Futurenet, the test network of Project Thruput, stands for it ([why this way](docs/decisions/0016-thruput-believes-stellars-validators.md)).
+
+| Who | Could | What limits it |
+| --- | --- | --- |
+| 2 of the 3 validators of Stellar's test network that the contract knows | Create tkXLM that no XLM stands for | A bucket and a ceiling. Guardians sign no way back while there are more tokens than locked XLM |
+| Both groups of guardians | Take XLM out of the escrow | The limits of the escrow, and never more than was locked |
+| Whoever runs the only public server of Futurenet | Show the guardians a burn that never happened | The limits of each guardian and of the escrow. A guardian with a node of its own is not fooled |
+| The makers of Futurenet | Reset it. Then tkXLM is gone, and the XLM stays in the escrow | Nothing |
+| Anybody | Bring a proof for somebody else, which only helps them. Use up what a contract on Thruput set aside for storage, by spreading tkXLM over many addresses | Each address costs them tkXLM that stays there. Anybody can refill, and `tools/watch` reads the balances |
+
+- **If Stellar changes its validators or its protocol**, no lock can be proven until there is a new contract. What is locked and not proven by then waits for the guardians' help, which the contracts do not provide for.
+- **A burn cannot be undone.** If the recipient does not exist on Stellar, it waits until it does.
+
 ## Also not covered
 
 No independent co-signer program, contract upgrades, second light client, or bond from signers. No privacy: every transfer is public on both chains. One server and public RPC and explorer services. Keys are files on servers, not hardware.

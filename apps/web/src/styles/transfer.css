@@ -504,3 +504,59 @@
       "mark min state";
   }
 }
+
+/* XLM on Thruput */
+.th-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 68ch;
+  margin: 16px 0 24px;
+}
+.th-head .note {
+  margin: 0;
+}
+#thruput form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+#find {
+  gap: 8px;
+}
+.th-agree {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  min-height: 24px;
+  font: var(--type-small);
+}
+.th-agree input {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+.th-wallets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.th-links {
+  margin-top: 16px;
+}
+.th-links li {
+  padding-block: 4px;
+}
+#thruput select {
+  max-width: 100%;
+  min-height: 40px;
+}
+#contracts {
+  margin-top: 8px;
+}
+#follow #view {
+  max-width: 720px;
+}
+#follow .note + .way {
+  margin-top: 16px;
+}

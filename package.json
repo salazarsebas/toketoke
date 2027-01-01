@@ -6,7 +6,8 @@
     "packages/*",
     "examples",
     "tools/*",
-    "tests"
+    "tests",
+    "thruput/*"
   ],
   "overrides": {
     "axios": "1.22.0",

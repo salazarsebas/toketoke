@@ -1,0 +1,27 @@
+[package]
+name = "toketoke-thruput-tests"
+description = "Both contracts together, as native code and as the guests that are deployed"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+test = false
+
+[dependencies]
+ed25519-dalek = "2.2"
+sha2 = "0.10"
+stellar-xdr = { version = "30.0.0", features = ["std"] }
+thruput-erc20-if = { workspace = true, features = ["dev"] }
+thruput-sdk = { workspace = true, features = ["dev", "std"] }
+toketoke-stellar-proof.workspace = true
+toketoke-thruput-bridge = { path = "../bridge", features = ["dev"] }
+toketoke-thruput-client = { path = "../client", features = ["dev"] }
+
+[dev-dependencies]
+thruput-erc20-metadata-if = { workspace = true, features = ["dev"] }
+
+[lints.rust]
+unsafe_code = "deny"

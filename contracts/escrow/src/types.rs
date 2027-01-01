@@ -31,6 +31,8 @@ pub enum Error {
     TooFast = 512,
     /// More than is locked for Thruput.
     NotHeld = 513,
+    /// More than the contract on Thruput could ever make.
+    TooMuch = 514,
 }
 
 /// Fixed for good, except the watchers. Amounts are units of the asset, times are seconds of the ledger.
@@ -58,6 +60,9 @@ pub struct Config {
     /// because what is above `burst` or not above the fee is never released.
     pub minimum: i128,
     pub maximum: i128,
+    /// Most that can be locked. The contract on Thruput never makes more than its own ceiling, which has to be at least
+    /// this. What is locked above it could never be proven, and there is no way to take it back.
+    pub ceiling: i128,
     /// Most that can be released at once.
     pub burst: i128,
     /// How much of that comes back per day, a little every second.

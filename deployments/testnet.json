@@ -458,5 +458,76 @@
     "extend sol issuer": "a165f1adeaf5f5edb72836731aff47464fc3fcfbeb2c261855e2cca0dc77ca2e",
     "extend sol gateway": "33a810ea1f4244535b72f77df7c027f21e7bb71da9626d9771e413282610bf7b",
     "upload eth gateway": "65250dbc8d90833d65797de8f10ebeb9a6abbbad04a7edd59836435f8bec7720"
+  },
+  "thruput": {
+    "rpc": "https://rpc.thruput.network",
+    "network": "b611daaded4a4533a1c92198ebb8815ad11997d8b2dad41e73689c1a9cf5f778",
+    "client": "b3937ceac680b5a4dd60525d792629279626de1af77d0060164e27af4e33e905",
+    "client_address": "D5zRBn1fHrYW8swLPtyfYhsnGdPDs6H6JVY6WdvtsEjE",
+    "bridge": "012204debf8625a72681d30315eb5d1e961ebaa1e0f2d095821eee8aab84af96",
+    "bridge_address": "5RVfosY5CpQq76U6DTy1Yy3vubc7dFVN4eKxPjmQhnm",
+    "code": {
+      "client": "32eb9e0daf96c46e0a7722b9fdfa604cf8b7d1a6ee0f3a1a66312d8e23aff544",
+      "bridge": "255900feb892d98ab6e15e22b0486960e25c270e30aaf7d27de2c0bcb9339a66",
+      "escrow": "1a9a52dcee6ec8c282038c7ac85edc637eb0e70d23f22c0c61f9fabae223afaa"
+    },
+    "contracts": {
+      "escrow": "CB4TGMLR7EXDGAUIH72SSP3Z4AWIXOKQ4EHHYD6Y2ID6Q3DXSOO4DJJB",
+      "token": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+      "operators": "CAXX5DNUAOICOYVQU4ZYSARN5YYXFPKW7PLP5CDNFL6WMT3764QJ54U7",
+      "cosigners": "CDKHWXMASJZ3IUJNQZLK2Q7UDKPWTAFHYHCY67DJSZTZE7WMSM5T3ODF"
+    },
+    "asset": "6b0b68962c62948d25fc4c3e102888e3e9c86af2e8af031d0e871f2184e20986",
+    "relayer": "DLnW7q3mq23BVxBk9v5pybBcG2Sct3dn3isEEKgdpoJD",
+    "start": {
+      "stellar": 6550353,
+      "since": "1798775428",
+      "thruput": "1952351",
+      "network": "b611daaded4a4533a1c92198ebb8815ad11997d8b2dad41e73689c1a9cf5f778"
+    },
+    "stellar": {
+      "protocol": 30,
+      "quorum": 2,
+      "validators": [
+        "GDKXE2OZMJIPOSLNA6N6F2BVCI3O777I2OOC4BV7VOYUEHYX7RTRYA7Y",
+        "GCUCJTIYXSOXKBSNFGNFWW5MUQ54HKRPGJUTQFJ5RQXZXNOLNXYDHRAP",
+        "GC2V2EFSXN6SQTWVYA5EPJPBWWIMSD2XQNKUOHGEKB535AQE2I6IXV2Z"
+      ]
+    },
+    "rules": {
+      "minimum": "20000000",
+      "maximum": "10000000000",
+      "burst": "40000000000",
+      "per_day": "400000000000",
+      "ceiling": "4000000000000",
+      "fee_min_in": "1000000",
+      "fee_min_out": "100000",
+      "fee_ceiling": "10000000",
+      "fee_ppm": "1000",
+      "fee_delay": "86400",
+      "stop_length": "86400",
+      "stop_pause": "604800",
+      "smallest": "10000000"
+    },
+    "deposits": {
+      "client": {
+        "ledger": "26000",
+        "reading": "29000"
+      },
+      "bridge": {
+        "paid": "25000",
+        "balance": "25000",
+        "burn": "26000",
+        "reading": "29000",
+        "allowance": "25000"
+      }
+    },
+    "transactions": {
+      "create client on Thruput": "ba931660f4f342916f02c84a5f2ed6b4b38787a8807a1efbc6fed43d59aa8a9b",
+      "create bridge on Thruput": "609a7c580c3523adc5ee115d4298856811747d2567ceb3f330e63bc9fc23a03c",
+      "upload escrow": "f0e7253434f6979d66032b39ea1d2d6242043555e18a797d1fb4d1bba2edcfe9",
+      "create escrow": "b01fcdc248655a65b150dfd31bb7daea411fdd02b4a4f02ef34cbfaf7c87784d",
+      "extend escrow": "dd6091af9d3c2db7bc53e739e5b1bfe5fa6c6404b4312c4d7432581e3a511621"
+    }
   }
 }

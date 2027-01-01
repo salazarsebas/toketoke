@@ -1,3 +1,5 @@
+import type { ThruputSettings } from "./thruput/pin.ts";
+
 /** One network beside Bitcoin, as `routes` of the deployment file lists it. */
 export interface RouteSettings {
   asset: "eth" | "sol" | "strk";
@@ -45,6 +47,7 @@ export interface RouteSettings {
 
 // Fixed when the site is built, from the deployment file. The server cannot change any of it.
 declare const __SETTINGS__: {
+  thruput: ThruputSettings | null;
   bitcoinNetwork: "signet" | "regtest";
   bridge: string;
   routes: RouteSettings[];

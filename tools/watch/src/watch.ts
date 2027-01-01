@@ -4,8 +4,8 @@ import { bitcoin } from "./networks/bitcoin.ts";
 import { ethereum } from "./networks/ethereum.ts";
 import { solana } from "./networks/solana.ts";
 import { starknet } from "./networks/starknet.ts";
-import { stellar } from "./networks/stellar.ts";
-import { thruput } from "./networks/thruput.ts";
+import { type Believed, stellar } from "./networks/stellar.ts";
+import { type Ours, thruput } from "./networks/thruput.ts";
 import { type Net, Reader, type Reading, type Value } from "./read.ts";
 
 /** What is read here of `deployments/testnet.json`. */
@@ -19,6 +19,8 @@ export interface Deployment {
     rules: { withdrawal_minimum: string; fee_min_out: string };
     derivation: Record<string, string>;
   }[];
+  /** Only once the route to Thruput was made. */
+  thruput?: { stellar: Believed } & Ours;
 }
 
 /** `deployments/networks.json`: where each network is asked, and what it said. */
@@ -109,8 +111,9 @@ export async function readNetwork(
       await stellar(
         read,
         net,
-        { rpc, horizon: urls.horizon! },
+        { rpc, horizon: urls.horizon!, archive: urls.archive! },
         deployment.contracts.bridge,
+        deployment.thruput?.stellar,
       );
       break;
     case "ethereum":
@@ -137,7 +140,7 @@ export async function readNetwork(
       break;
     }
     case "thruput":
-      await thruput(read, net, rpc);
+      await thruput(read, net, rpc, deployment.thruput);
       break;
     default:
       throw new Error(`no reader for ${String(id)}`);

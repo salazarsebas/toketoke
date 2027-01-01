@@ -10,6 +10,7 @@ pub mod payout;
 pub mod policy;
 pub mod relay;
 pub mod route;
+pub mod thruput;
 pub mod view;
 
 use toketoke_chains::btc;
@@ -18,7 +19,7 @@ pub use identity::{Identity, Role};
 pub use journal::Journal;
 pub use pace::{Item, Outcome, Pace, turns};
 pub use policy::Policy;
-pub use view::{Gate, Ledger, Live, LiveGate};
+pub use view::{Burns, Gate, Hold, Ledger, Live, LiveGate, LiveHold};
 
 /// Why nothing was signed.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -113,6 +114,18 @@ pub enum Refusal {
     Released,
     #[error("{units} units are more than this operator signs at once ({max})")]
     TooManyUnits { units: i128, max: u64 },
+
+    // Thruput
+    #[error("a source of Thruput is on another network")]
+    WrongThruput,
+    #[error("the escrow and the contract on Thruput are not those of this operator's settings")]
+    WrongEscrow,
+    #[error("Thruput has no burn with this number")]
+    NoBurn,
+    #[error("the escrow already paid for this burn")]
+    BurnPaid,
+    #[error("there are more tokens on Thruput than the escrow holds XLM for")]
+    NotBacked,
 
     // The keys of those vaults
     #[error("the vault's groups {0} are not in this operator's settings")]

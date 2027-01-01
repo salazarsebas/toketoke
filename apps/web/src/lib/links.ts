@@ -4,12 +4,16 @@ import { chains } from "toketoke";
 
 import { BITCOIN, LAB } from "./network.ts";
 import { explorerUrl, netOn, NETWORKS } from "./networks.ts";
+import { THRUPUT } from "./thruput/pinned.ts";
 
 const HOSTS = new Set([
   "stellar.expert",
   "mempool.space",
   "varialwallet.com",
   "github.com",
+  ...(THRUPUT?.explorer
+    ? [new URL(THRUPUT.explorer).host, "faucet.thruput.network"]
+    : []),
   ...NETWORKS.flatMap((n) =>
     n.route?.explorer ? [new URL(n.route.explorer).host] : [],
   ),

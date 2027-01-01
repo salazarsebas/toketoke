@@ -119,6 +119,26 @@ The guardian also looks at the keys of each vault, at least every 10 minutes:
 
 A co-signer attests deposits of these vaults and never a deposit of Bitcoin.
 
+## Burns on Thruput
+
+XLM that is locked in the escrow on Stellar is used on Thruput (`thruput/`). The way there needs no guardian. For the way
+back the escrow believes 5 operators and 2 co-signers, because it cannot check Thruput. A burn is known by its number. The
+server names that and the escrow, and everything else is read. Both roles sign, each for its own registry.
+
+1. Every source of Thruput serves the network of the settings, and the contract there belongs to the escrow of the
+   settings.
+2. Every one has the burn, with the same amount and recipient. A block of Thruput is final.
+3. It is no more than the limit for one payout.
+4. Both Stellar servers say that the escrow is set up for this network, contract and asset.
+5. No watcher has stopped releases, and the escrow has not paid for this burn.
+6. The escrow holds XLM for this burn, for the other burns that it has not paid, and for all tokens that there still are. Of
+   the others the newest 32 count. What is locked for an unpaid burn that is older than those could pay for one that never
+   happened, up to its amount, so a burn should not wait that long. If the XLM does not suffice, somebody made tokens that
+   nobody locked anything for, and no burn is signed until people have looked at it.
+7. The registries of the escrow ask for at least 5 and 2 signatures, and this key is in the one of its role.
+8. The key never signed the same burn with another recipient or amount, and stays within the limit per day. This is
+   written to the journal before the signature is made.
+
 ## What these checks do not cover
 
 - The withdrawals and their amounts are read from the bridge. The guardian does not trace each one back to the
@@ -193,6 +213,25 @@ units of the token (7 decimals), and `policy` of a route overrides them:
 | `solana` | 125,000,000 | 5,000,000,000 |
 | `starknet` | 250,000,000,000 | 10,000,000,000,000 |
 
+With the escrow for Thruput:
+
+```json
+{
+  "thruput": {
+    "escrow": "C...",
+    "network": "<64 hex>",
+    "bridge": "<64 hex>",
+    "rpc": ["https://rpc.thruput.network"]
+  }
+}
+```
+
+All are in the deployment's file, under `thruput` (`contracts.escrow`, `network` and `bridge`). All servers in `rpc` have
+to say the same. **One is allowed, because Futurenet has only one that is public, and then that one alone is believed
+about Thruput**: who runs it, or comes between, could have burns paid that never happened, up to the limits. Name more
+as soon as there are more. `policy` overrides `payout` (10,000,000,000 units, 1,000 XLM) and `payouts_per_day`
+(400,000,000,000).
+
 An identity file holds the keys of one signer, each 32 bytes in hex, and has to be readable by its owner only
 (`chmod 600`):
 
@@ -201,7 +240,7 @@ An identity file holds the keys of one signer, each 32 bytes in hex, and has to 
 ```
 
 `message_key` signs what the vaults of `routes` take and is needed only when there are some. The file of a recovery holder
-has nothing but `message_key`. A co-signer needs `attestation_key` only then.
+has nothing but `message_key`. A co-signer needs `attestation_key` only then, or with `thruput`.
 
 ## Changing the keys of a vault on another network
 

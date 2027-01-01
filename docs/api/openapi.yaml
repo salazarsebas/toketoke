@@ -53,6 +53,7 @@ tags:
   - name: Network
   - name: Transfers
   - name: Reserves
+  - name: Thruput
 
 paths:
   /v1/status:
@@ -293,6 +294,53 @@ paths:
                     items: { $ref: '#/components/schemas/Reserve' }
         default: { $ref: '#/components/responses/Error' }
 
+  /v1/thruput:
+    get:
+      operationId: getThruput
+      tags: [Thruput]
+      summary: XLM on Thruput
+      description: |
+        The contracts, what they let through now and what they hold. This route has no transfers,
+        quotes or webhooks: a lock or a burn is a call that the user makes, and no server is
+        needed for the way to Thruput. 404 if this server does not serve it.
+      responses:
+        '200':
+          description: As last read from both chains.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Thruput' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/thruput/locks/{id}:
+    get:
+      operationId: getThruputLock
+      tags: [Thruput]
+      summary: XLM locked on Stellar for Thruput
+      parameters:
+        - { name: id, in: path, required: true, description: What `lock` returned, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+      responses:
+        '200':
+          description: The lock.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ThruputLock' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/thruput/burns/{number}:
+    get:
+      operationId: getThruputBurn
+      tags: [Thruput]
+      summary: Tokens burned on Thruput for XLM on Stellar
+      parameters:
+        - { name: number, in: path, required: true, description: What `burn` returned, schema: { type: integer, minimum: 0 } }
+      responses:
+        '200':
+          description: The burn.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ThruputBurn' }
+        default: { $ref: '#/components/responses/Error' }
+
 components:
   responses:
     Error:
@@ -398,6 +446,100 @@ components:
                 minimum: { $ref: '#/components/schemas/Amount' }
                 from: { type: string, format: date-time }
             - { type: 'null' }
+
+    Thruput:
+      type: object
+      required: [stellar, thruput, limits, fee_basis_points, locked, supply, to_thruput, to_stellar, observed_at]
+      properties:
+        stellar:
+          type: object
+          required: [chain, escrow, token, operators, cosigners]
+          properties:
+            chain: { type: string }
+            escrow: { type: string, description: Holds the XLM. }
+            token: { type: string, description: The contract of XLM. }
+            operators: { type: string, description: Registry of guardians. }
+            cosigners: { type: string, description: Registry of guardians. }
+        thruput:
+          type: object
+          required: [network, bridge, client]
+          properties:
+            network: { type: string, description: 'Hash of the network, hex.' }
+            bridge: { type: string, description: The token. }
+            client: { type: string, description: Knows the ledgers of Stellar. }
+        limits:
+          type: object
+          description: '`minimum` and `maximum` are for one lock or burn. `burst` is the most that can go through at once, in either direction, and `per_day` how much of it comes back in a day. No more than `ceiling` can ever exist on Thruput.'
+          required: [minimum, maximum, burst, per_day, ceiling]
+          properties:
+            minimum: { $ref: '#/components/schemas/Amount' }
+            maximum: { $ref: '#/components/schemas/Amount' }
+            burst: { $ref: '#/components/schemas/Amount' }
+            per_day: { $ref: '#/components/schemas/Amount' }
+            ceiling: { $ref: '#/components/schemas/Amount' }
+        fee_basis_points: { type: number, minimum: 0, maximum: 10000, description: 'In both directions, but at least `minimum_fee`.' }
+        locked: { $ref: '#/components/schemas/Amount', description: XLM that belongs to the tokens on Thruput. }
+        supply: { $ref: '#/components/schemas/Amount', description: 'Tokens on Thruput. Less than `locked` while something is on its way.' }
+        to_thruput: { $ref: '#/components/schemas/ThruputDirection' }
+        to_stellar: { $ref: '#/components/schemas/ThruputDirection' }
+        observed_at: { type: string, format: date-time }
+
+    ThruputDirection:
+      type: object
+      required: [status, reason, until, available, minimum_fee, next_minimum_fee]
+      properties:
+        status: { type: string, enum: [open, stopped, unavailable] }
+        reason: { type: ['string', 'null'], description: '`stopped` or `chain_unread`.' }
+        until: { type: ['string', 'null'], format: date-time, description: When a stop ends by itself. }
+        available: { $ref: '#/components/schemas/Amount', description: 'What can be locked, or released, right now. Never more than `limits.ceiling` less `locked` on the way to Thruput, because the escrow takes no more. A burn above it waits and is not lost.' }
+        minimum_fee: { $ref: '#/components/schemas/Amount' }
+        next_minimum_fee:
+          description: An announced change, else null.
+          oneOf:
+            - type: object
+              required: [minimum, from]
+              properties:
+                minimum: { $ref: '#/components/schemas/Amount' }
+                from: { type: string, format: date-time }
+            - { type: 'null' }
+
+    ThruputLock:
+      type: object
+      required: [id, status, sender, recipient, sent, fee, received, created_at, transaction]
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [proving, completed], description: '`proving` until the tokens are made on Thruput. Anybody can prove it.' }
+        sender: { type: string, description: On Stellar. }
+        recipient: { type: string, description: On Thruput. }
+        sent: { $ref: '#/components/schemas/Amount' }
+        fee: { $ref: '#/components/schemas/Amount' }
+        received: { $ref: '#/components/schemas/Amount' }
+        created_at: { type: string, format: date-time }
+        transaction: { $ref: '#/components/schemas/ThruputTransaction' }
+
+    ThruputBurn:
+      type: object
+      required: [number, status, reason, sender, recipient, sent, fee, received, created_at, transaction]
+      properties:
+        number: { type: integer, minimum: 0 }
+        status: { type: string, enum: [authorizing, on_hold, completed], description: '`authorizing` while guardians sign and the release is sent.' }
+        reason: { type: ['string', 'null'], description: 'Why it is on hold: `stopped`, `limit_reached`, or `refused`, for example because the recipient does not exist on Stellar yet. It is tried again.' }
+        sender: { type: string, description: On Thruput. }
+        recipient: { type: string, description: On Stellar. }
+        sent: { $ref: '#/components/schemas/Amount' }
+        fee: { oneOf: [{ $ref: '#/components/schemas/Amount' }, { type: 'null' }], description: Null until the escrow said what it kept. }
+        received: { oneOf: [{ $ref: '#/components/schemas/Amount' }, { type: 'null' }] }
+        created_at: { type: string, format: date-time }
+        transaction: { oneOf: [{ $ref: '#/components/schemas/ThruputTransaction' }, { type: 'null' }], description: The release. }
+
+    ThruputTransaction:
+      type: object
+      description: On Stellar.
+      required: [chain, hash, url]
+      properties:
+        chain: { type: string }
+        hash: { type: string }
+        url: { type: ['string', 'null'] }
 
     Asset:
       type: object

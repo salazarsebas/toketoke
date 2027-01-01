@@ -209,7 +209,7 @@ pub fn routes(route: &Route, read: Option<&Read<Snapshot>>) -> Vec<Value> {
 }
 
 /// Parts per million in hundredths of a percent, as a whole number where it is one.
-fn basis_points(ppm: u64) -> Value {
+pub(crate) fn basis_points(ppm: u64) -> Value {
     if ppm.is_multiple_of(100) {
         json!(ppm / 100)
     } else {

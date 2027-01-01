@@ -11,7 +11,8 @@ export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$PWD/target}
 # Start from the crates and not from the workspaces. Nothing would ever build a
 # crate that its workspace does not list, and here Cargo refuses it.
 workspaces=$(
-  for manifest in $(git ls-files ':!.*' '*Cargo.toml'); do
+  # Not thruput/, which has a compiler of its own and ci/thruput.sh.
+  for manifest in $(git ls-files ':!.*' ':!thruput/' '*Cargo.toml'); do
     grep -q '^\[package\]' "$manifest" || continue
     cargo locate-project --workspace --message-format plain --manifest-path "$manifest" || exit
   done | sort -u

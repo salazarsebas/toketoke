@@ -24,3 +24,4 @@ solana-test-validator|https://github.com/anza-xyz/agave/releases/download/v4.4.2
 universal-sierra-compiler|https://github.com/software-mansion/universal-sierra-compiler/releases/download/v2.12.0/universal-sierra-compiler-v2.12.0-x86_64-unknown-linux-gnu.tar.gz|14a105dccd3abc1c542ba428cd3fd19824cc375b62fc3f213be925be7d21c042
 solana|https://github.com/anza-xyz/agave/releases/download/v4.4.2/solana-release-x86_64-unknown-linux-gnu.tar.bz2|165d29fa81f8a0bce57c647124e38b3e0f1a03fedbb29c2d197df1a780467b1b
 cargo-build-sbf|https://github.com/anza-xyz/agave/releases/download/v4.4.2/solana-release-x86_64-unknown-linux-gnu.tar.bz2|165d29fa81f8a0bce57c647124e38b3e0f1a03fedbb29c2d197df1a780467b1b
+thruput|https://github.com/thruputchain/thruput-tools/releases/download/v0.48.0/thruput-v0.48.0-x86_64-unknown-linux-gnu.tar.gz|6d5e0f19b2d6c0b8dbec7075cbb83b787a97fb1c479a0697305de9dcceedca00

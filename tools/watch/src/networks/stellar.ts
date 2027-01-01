@@ -7,6 +7,12 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 
+import {
+  archived,
+  archiveUrl,
+  findQuorum,
+  unpack,
+} from "../../../../thruput/builder/src/stellar.ts";
 import { must, type Net, type Reader, Unread, version } from "../read.ts";
 
 /** The network settings that bound what one of our calls may use. A vote can change them without a new protocol. */
@@ -37,11 +43,19 @@ interface VersionInfo {
   captiveCoreVersion?: string;
 }
 
+/** What the client on Thruput was made with. It can never learn of others. */
+export interface Believed {
+  protocol: number;
+  quorum: number;
+  validators: string[];
+}
+
 export async function stellar(
   read: Reader,
   net: Net,
-  urls: { rpc: string; horizon: string },
+  urls: { rpc: string; horizon: string; archive: string },
   bridge: string,
+  believed?: Believed,
 ): Promise<void> {
   await read.facts("network", async () => {
     const network = await net.rpc<NetworkInfo>(urls.rpc, "getNetwork");
@@ -50,6 +64,7 @@ export async function stellar(
       protocol: must(network.protocolVersion, "protocolVersion"),
     };
   });
+  await validators(read, net, urls, believed);
   await read.facts("rpc", async () => {
     const info = await net.rpc<VersionInfo>(urls.rpc, "getVersionInfo");
     return {
@@ -128,5 +143,39 @@ export async function stellar(
         ? `refused: ${result.error.split("\n")[0]}`
         : "works",
     };
+  });
+}
+
+/** Whom the validators trust, as they say it themselves, and whether the client on Thruput can still follow them. */
+export async function validators(
+  read: Reader,
+  net: Net,
+  urls: { rpc: string; archive: string },
+  believed?: Believed,
+): Promise<void> {
+  await read.facts("validators", async () => {
+    const { sequence, protocolVersion } = await net.rpc<{
+      sequence?: number;
+      protocolVersion?: number;
+    }>(urls.rpc, "getLatestLedger");
+    const ledger = archived(must(sequence, "sequence"));
+    const url = archiveUrl(urls.archive, "scp", ledger);
+    const set = findQuorum(unpack(await net.bytes(url)), ledger);
+    const facts: Record<string, string | number | string[]> = {
+      validators: set.validators,
+      "validators needed": set.threshold,
+    };
+    if (!believed) return facts;
+    const protocol = Number(must(protocolVersion, "protocolVersion"));
+    const other = [
+      protocol !== believed.protocol && "protocol",
+      set.threshold !== believed.quorum && "quorum",
+      set.validators.join() !== believed.validators.toSorted().join() &&
+        "validators",
+    ].filter(Boolean);
+    facts["client on Thruput"] = other.length
+      ? `made for other values: ${other.join(", ")}`
+      : "made for these";
+    return facts;
   });
 }
