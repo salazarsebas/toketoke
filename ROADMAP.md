@@ -4,9 +4,9 @@ No dates. An item is done when the code does it and somebody else can check it.
 
 ## The testnet release
 
-Bitcoin signet and Stellar testnet, both directions: contracts, guardians, server, website and TypeScript SDK. [The README](README.md) says what of it works today.
+Bitcoin signet and Stellar testnet came first, in both directions: contracts, guardians, server, website and TypeScript SDK. Ethereum, Solana, Starknet and an experiment with Thruput followed, and have their own lists below. [The README](README.md) says what of it works today.
 
-## Not in this release
+## Missing for Bitcoin and in general
 
 | Missing | Why it matters |
 | --- | --- |
@@ -16,7 +16,7 @@ Bitcoin signet and Stellar testnet, both directions: contracts, guardians, serve
 | Contract upgrades and successors | A bug can only be fixed by a new deployment |
 | A second light client on mainnet headers | Shows what real proof of work costs and protects |
 | Exchange memos for bitcoin | Deposits of bitcoin to exchanges. The other three routes have them |
-| A script for changing signer or vault keys | The contracts allow it, operators would do it by hand |
+| A script for changing the keys of the operators' registry or of the Bitcoin vault | The contracts allow it, operators would do it by hand |
 
 ## The routes of Ethereum, Solana and Starknet
 
@@ -49,6 +49,6 @@ All of these:
 - a review of the legal position
 - evidence that somebody wants to use it
 
-## Later, if the first route earns it
+## Later, if these routes earn it
 
 Routes that an issuer runs with its own operators and limits, and other networks where the same rules can be kept.

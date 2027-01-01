@@ -1,6 +1,6 @@
 # Quickstart
 
-From nothing to a first test transfer between Bitcoin signet and Stellar testnet. Test money only.
+From nothing to a first test transfer between Bitcoin signet and Stellar testnet. Test money only. ETH, SOL and STRK work through the same API and SDK, and [the SDK's page](../../packages/sdk/README.md) shows a transfer. XLM to Thruput has [paths of its own](openapi.yaml), under `/v1/thruput`.
 
 The contract is [openapi.yaml](openapi.yaml), the TypeScript client is [packages/sdk](../../packages/sdk/README.md), and the scripts used here are in [examples](../../examples).
 

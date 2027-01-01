@@ -1,6 +1,6 @@
 [package]
 name = "toketoke-chains"
-description = "Reads and writes Stellar and Bitcoin for the toketoke server and guardian"
+description = "Reads and writes Stellar, Bitcoin, Ethereum, Solana, Starknet and Thruput for the toketoke server and guardian"
 version = "0.0.0"
 publish = false
 edition.workspace = true

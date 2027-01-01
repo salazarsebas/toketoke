@@ -4,7 +4,7 @@ toketoke connects test networks with Stellar testnet. You send signet bitcoin to
 
 Bitcoin and the other three are not alike underneath. For Bitcoin a contract on Stellar checks the other chain itself. For Ethereum, Solana and Starknet it cannot: it believes 5 of 7 operators and 2 of 3 co-signers.
 
-**Where the routes run.** On public test networks: Bitcoin signet, Ethereum Sepolia, Solana devnet and Starknet Sepolia, with the contracts on Stellar testnet. The [addresses and the first transfers](deployments/README.md) are listed. The whole-system test moves all three newer coins in both directions, with local nodes of Ethereum, Solana and Starknet. The website, the API and the TypeScript SDK offer all four assets, and the lab (`infrastructure/up.sh`) runs a node of each network.
+**Where the routes run.** On public test networks: Bitcoin signet, Ethereum Sepolia, Solana devnet and Starknet Sepolia, with the contracts on Stellar testnet. The [addresses and the first transfers](deployments/README.md) are listed. The whole-system test moves all three newer coins in both directions, with local nodes of Ethereum, Solana and Starknet. The website, the API and the TypeScript SDK offer all four assets, and the lab (`infrastructure/up.sh`) runs a node of each network. Apart from them, an experiment takes test XLM to Thruput's Futurenet and back. The website and the API offer it, the SDK does not yet.
 
 This page is the way in. The details are in:
 
@@ -58,6 +58,17 @@ No contract can be upgraded and there is no administrator. A new version is a ne
 
 Both directions, step by step, are in [cross-chain flows](docs/architecture/CROSS_CHAIN_FLOWS.md).
 
+## The parts for XLM on Thruput
+
+| Part | What it does |
+| --- | --- |
+| `escrow` | A Stellar contract that holds the locked XLM. It pays a burn that 5 of 7 operators and 2 of 3 co-signers attest, within its limits |
+| `client`, on Thruput's Futurenet | Checks the signatures of Stellar's validators, 2 of the 3 it knows, on a ledger. No guardian takes part |
+| `bridge`, on Thruput's Futurenet | The tkXLM token. Creates it for a lock that the client can prove, and burns it for a payment on Stellar |
+| Relay | Brings the proof of a lock to Thruput. Anybody can do it instead |
+
+The [page of the route](thruput/README.md) explains it, and [decision 0016](docs/decisions/0016-thruput-believes-stellars-validators.md) says why it is built this way.
+
 ## Three rules
 
 For Bitcoin:
@@ -72,15 +83,23 @@ For Ethereum, Solana and Starknet:
 2. A vault pays when 5 of 7 operators **and** 2 of 3 co-signers sign, once per withdrawal, and no faster than its limit.
 3. What a vault holds and what was issued can be read from both chains.
 
+For XLM on Thruput:
+
+1. tkXLM is created when the signatures of Stellar's validators prove a lock, once per lock.
+2. XLM leaves the escrow when 5 of 7 operators **and** 2 of 3 co-signers attest a burn, once per burn.
+3. What is locked and what was created can be read from both chains.
+
 ## The repository
 
 | Folder | Content |
 | --- | --- |
-| `contracts/` | The five Stellar contracts |
+| `contracts/` | The six Stellar contracts |
 | `vaults/` | The vaults on Ethereum, Solana and Starknet |
+| [`thruput/`](thruput/README.md) | The route of XLM to Thruput: two contracts there, the relay and the tests |
 | [`crates/`](crates/README.md) | Rust libraries for Bitcoin proofs and scripts, attestations, chain access, and the guardian program |
 | `apps/server/`, `apps/web/` | Server and website |
 | `infrastructure/`, `tools/deploy/`, `tests/` | Running, deploying and testing the whole system |
+| `tools/watch/`, `tools/diagrams/` | A daily look at the rules of each network, and the program that draws the diagrams |
 | `packages/sdk/`, `examples/` | TypeScript SDK and examples |
 | `deployments/` | Public addresses of the testnet deployment |
 | `docs/` | Documentation, including the [API](docs/api/README.md) |

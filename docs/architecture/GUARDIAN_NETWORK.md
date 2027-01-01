@@ -4,8 +4,8 @@ A guardian is a program that holds keys and signs only what it has checked itsel
 
 | Group | Number | Needed | Signs |
 | --- | --- | --- | --- |
-| Operators | 7 | 5 | Deposit attestations, Bitcoin payouts, vault sweeps and releases |
-| Co-signers | 3 | 2 | Bitcoin payouts, vault sweeps and releases, and deposit attestations of Ethereum, Solana and Starknet |
+| Operators | 7 | 5 | Deposit attestations, Bitcoin payouts, vault sweeps and releases, and burns on Thruput |
+| Co-signers | 3 | 2 | Bitcoin payouts, vault sweeps and releases, deposit attestations of Ethereum, Solana and Starknet, and burns on Thruput |
 | Recovery holders | 3 | 2 | Nothing, unless the others are gone |
 | Watchers | the 10 operators and co-signers | 1 | Stops |
 
