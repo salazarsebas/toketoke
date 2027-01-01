@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { keccak_256 } from "@noble/hashes/sha3.js";
-import { Address, scValToNative, xdr } from "@stellar/stellar-sdk";
+import { Address, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 
 import {
   configDir,
@@ -139,7 +139,8 @@ export async function inTime(
 /** The account and muxed id that the token's transfer event of `hash` names. */
 export async function received(chain: Chain, token: string, hash: string) {
   const found = await chain.server.getTransaction(hash);
-  if (found.status !== "SUCCESS") throw new Error(`${hash}: ${found.status}`);
+  if (found.status !== rpc.Api.GetTransactionStatus.SUCCESS)
+    throw new Error(`${hash}: ${found.status}`);
   for (const event of found.events.contractEventsXdr.flat()) {
     if (!event.contractId) continue;
     const by = xdr.ScAddress.scAddressTypeContract(event.contractId);

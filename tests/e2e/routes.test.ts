@@ -361,17 +361,16 @@ describe("vaults", () => {
     async () => {
       const on = route("solana");
       const shared = await holder(on);
-      const memo = deposit(on, shared, "18446744073709551615").then(
-        async ({ done, receive }) => {
-          const { hash } = done.destination_transaction!;
-          expect(await received(chain, on.contracts.token, hash)).toEqual({
-            to: shared.address,
-            amount: receive,
-            to_muxed_id: 18446744073709551615n,
-          });
-        },
-      );
-      await bothWays(on, [memo]);
+      const memo = async () => {
+        const d = await deposit(on, shared, "18446744073709551615");
+        const { hash } = d.done.destination_transaction!;
+        expect(await received(chain, on.contracts.token, hash)).toEqual({
+          to: shared.address,
+          amount: d.receive,
+          to_muxed_id: 18446744073709551615n,
+        });
+      };
+      await bothWays(on, [memo()]);
       await signOfLife(on);
     },
     900_000,
