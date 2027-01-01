@@ -40,6 +40,13 @@ does not grow with the number of deposit addresses. An empty database starts at 
 the last hours, a few per pass. A payout that waits more than three blocks gets a child that pays twice the rate.
 A block reward counts as arrived, and can be spent, after 100 confirmations.
 
+## Sending webhooks
+
+A trigger stores a delivery in the same transaction that changes a status, so a crash loses none. Deliveries run beside
+everything else, at most 16 at once and 2 to one host, and a slow receiver holds up nothing but itself. The name of a
+receiver is resolved on every attempt and only a public address is called. Anything but a 2xx within 5 seconds is tried
+again, 11 attempts in about a day.
+
 ## Settings
 
 All of them are environment variables. `.env.example` lists the ones without a default.

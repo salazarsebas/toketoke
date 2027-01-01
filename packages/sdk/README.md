@@ -68,6 +68,7 @@ What differs from Bitcoin: nothing takes a deposit back, and no contract on Stel
 | `vaultAddress(route, commit)` | The deposit address of a vault |
 | `readGateway(gateway, { rpc })` | The gateway's network, vault, asset and token |
 | `gatewayWithdrawal(terms)` | Contract, function and arguments of `gateway.withdraw` |
+| `verifyWebhook({ secret, headers, body })` | Whether a webhook is ours and recent, from the body exactly as received |
 | `parseAddress(chain, text)` | An address of Ethereum, Solana or Starknet as 32 bytes, or a `TypeError` |
 
 Deposit instructions also carry what you need to keep or show, all read from the contract: `witnessScript`, `refundAfter`, the thresholds of both groups (`operators`, `cosigners`) and `minimum`. A smaller amount is a `VerificationError` with reason `below_minimum` and no address. Store the witness script: with it, the key of your refund address takes back a deposit that was never credited (`examples/take-back.ts`). A pinned `vault` needs `minimum` too.

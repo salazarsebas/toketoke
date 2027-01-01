@@ -53,3 +53,4 @@ export {
   type WithdrawalTerms,
 } from "./withdrawal.ts";
 export { parseAddress, type PinnedRoute, vaultAddress } from "./vaults.ts";
+export { verifyWebhook, type WebhookRequest } from "./webhooks.ts";

@@ -52,6 +52,8 @@ This table is about Bitcoin.
 | Payout sent elsewhere, or paid twice | The contract writes the transaction before anybody signs. A guardian signs a replacement that shares no coin only when four sources say the old ones are dead |
 | Tiny payments to somebody else's deposit address | A payment below the minimum gets a transfer of its own and never holds up the one its owner is waiting for |
 | A deposit paid by a block reward | It counts after 100 confirmations, because Bitcoin lets nobody spend it earlier |
+| A webhook address that points into our own network | Only https on port 443 is called, and only at a public address that was checked after the name was resolved. No redirects, no proxy, and the answer is not read or stored |
+| A forged webhook | Each one is signed with a secret of its transfer. A receiver that does not check the signature can be lied to. A webhook moves nothing |
 | Too many requests | Reads, writes and wrong signatures are limited per address. A large attack from many addresses can still make the server slow or unreachable |
 | Draining fast | Release limit, 6 hour delay from 1 BTC, stops, and the guardians' own limits. A thief with enough vault keys ignores the contract |
 | A theft by the signers | Not prevented. Anybody can `report` the spend, which closes the bridge until both councils name new holders |

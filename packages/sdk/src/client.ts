@@ -106,6 +106,11 @@ export type Instructions =
 export interface CreatedTransfer extends Transfer {
   /** Null when the user has nothing left to do, as when this key was used before. */
   instructions: Instructions | null;
+  /**
+   * What `verifyWebhook` needs, for a request with a `webhook_url`. Only the answer that
+   * created the transfer has it: store it. If a retry lost it, create another transfer.
+   */
+  webhook_secret?: string;
 }
 
 export interface CallOptions {

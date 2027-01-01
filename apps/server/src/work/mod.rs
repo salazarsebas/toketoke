@@ -9,11 +9,12 @@ pub mod state;
 pub mod submit;
 pub mod withdrawals;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::watch;
 
-use crate::{App, routes};
+use crate::{App, routes, webhooks};
 
 /// Kind and seconds between two runs.
 const PERIODIC: [(&str, u64); 8] = [
@@ -127,6 +128,18 @@ pub async fn serve(app: App, stop: watch::Receiver<bool>) {
             })
         })
         .collect();
+    // Apart from the loops, so that a receiver that is slow holds up no job.
+    let hooks = match webhooks::Sender::new() {
+        Ok(sender) => Some(tokio::spawn(webhooks::serve(
+            app.clone(),
+            Arc::new(sender),
+            stop.clone(),
+        ))),
+        Err(error) => {
+            tracing::error!(%error, "webhooks cannot be sent");
+            None
+        }
+    };
     let sent = tokio::spawn({
         let mut stop = stop.clone();
         async move {
@@ -146,7 +159,7 @@ pub async fn serve(app: App, stop: watch::Receiver<bool>) {
             }
         }
     });
-    for l in loops.into_iter().chain([sent]) {
+    for l in loops.into_iter().chain([sent]).chain(hooks) {
         let _ = l.await;
     }
 }

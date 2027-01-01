@@ -64,6 +64,39 @@ API_URL=... DEPLOYMENT=../deployments/testnet.json bun count-reserve.ts
 
 For Bitcoin it asks an explorer and the bridge contract about every coin, adds up the ones on which both agree, and compares the sum with the tokens that exist and the withdrawals that wait. The server only says at which addresses to look, so it can hide a coin and cannot invent one. For the vaults on Ethereum, Solana and Starknet it asks a public node what each holds and does not need the server. Every asset ends with `COVERED` or `SHORT`, and the exit code is 1 if one of them is short. `BRIDGE_ID=C...` instead of the file counts Bitcoin alone.
 
+## Webhooks
+
+Instead of polling, give a public `https` address as `webhook_url` when you create a transfer. The answer has `webhook_secret` once: store it. The server then sends one POST for each change of status, with the transfer as the body. [openapi.yaml](openapi.yaml) says what is sent and how often it is tried again.
+
+Check the signature on the body exactly as received, before you parse it:
+
+```ts
+import { verifyWebhook } from "toketoke";
+
+async function receive(request: Request, secret: string): Promise<Response> {
+  const body = await request.text();
+  if (!(await verifyWebhook({ secret, headers: request.headers, body })))
+    return new Response(null, { status: 401 });
+  const transfer = JSON.parse(body);
+  // Keep it only if transfer.version is above the one you have.
+  return new Response(null, { status: 204 });
+}
+```
+
+Without the SDK: it is the scheme of [Standard Webhooks](https://www.standardwebhooks.com), so its libraries work, or:
+
+```js
+const key = Buffer.from(secret.slice("whsec_".length), "base64");
+const signed = `${headers["webhook-id"]}.${headers["webhook-timestamp"]}.${body}`;
+const ours = "v1," + createHmac("sha256", key).update(signed).digest("base64");
+const good = headers["webhook-signature"].split(" ").some(
+  (theirs) => theirs.length === ours.length && timingSafeEqual(Buffer.from(theirs), Buffer.from(ours)),
+);
+// Also refuse a webhook-timestamp more than five minutes from now.
+```
+
+A webhook tells you to look, it moves nothing. Check money on the chains.
+
 ## Ethereum, Solana and Starknet
 
 A server whose deployment file lists `routes` also moves ETH, SOL and STRK of their test networks. `GET /v1/assets` and `/v1/routes` say which. The requests are the same:
@@ -90,4 +123,4 @@ For these routes you trust more: Stellar does not check those chains itself. It 
 - **Our server, for information only.** It cannot redirect a deposit you computed or a call you built. It can be down, late or wrong about status, quotes, limits and reserves. Check those on both chains.
 - **Availability.** A watcher can stop new credits or payouts. Stops do not block `cancel`.
 
-Not in this release: contract upgrades, mainnet, any chain besides Stellar, Bitcoin and the routes above, exchange memos, webhooks.
+Not in this release: contract upgrades, mainnet, any chain besides Stellar, Bitcoin and the routes above, exchange memos.

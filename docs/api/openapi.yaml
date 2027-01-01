@@ -145,6 +145,11 @@ paths:
         zeros in front if it is shorter.
 
         While either chain cannot be read there are no instructions, and the answer is 503.
+
+        With `webhook_url` the server sends the callback below for each later change of `status`.
+        The answer that creates the transfer has `webhook_secret`, which is shown this once. The
+        API never shows the URL or the secret afterwards. A repeated `Idempotency-Key` has no
+        secret: if you lost it, create another transfer.
       parameters:
         - name: Idempotency-Key
           in: header
@@ -155,12 +160,41 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/TransferRequest' }
+      callbacks:
+        transferStatus:
+          '{$request.body#/webhook_url}':
+            post:
+              summary: The status of a transfer changed
+              description: |
+                The body is the transfer as the API showed it after the change, so `status`,
+                `step`, `reason` and `version` are those of the change. Amounts and transactions
+                are as they are when it is sent.
+
+                Answer with any 2xx status within 5 seconds. Anything else, a redirect too, is
+                tried again with growing pauses for about a day, 11 attempts in all. The same
+                change keeps its `webhook-id`. Attempts can arrive twice and changes out of order:
+                drop an id you have seen, and a `version` that is not above the one you have.
+
+                The signature is that of [Standard Webhooks](https://www.standardwebhooks.com):
+                `v1,` and base64 of HMAC-SHA256 over `<webhook-id>.<webhook-timestamp>.<body>`,
+                with the bytes that `webhook_secret` holds in base64 after `whsec_` as key.
+              parameters:
+                - { name: webhook-id, in: header, required: true, schema: { type: string } }
+                - { name: webhook-timestamp, in: header, required: true, description: Unix seconds of this attempt., schema: { type: string } }
+                - { name: webhook-signature, in: header, required: true, schema: { type: string } }
+              requestBody:
+                required: true
+                content:
+                  application/json:
+                    schema: { $ref: '#/components/schemas/Transfer' }
+              responses:
+                '2XX': { description: Received. }
       responses:
         '201':
           description: Created.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Transfer' }
+              schema: { $ref: '#/components/schemas/CreatedTransfer' }
         '200':
           description: This key already created this transfer.
           content:
@@ -409,6 +443,14 @@ components:
             Required for a deposit of bitcoin, and not allowed on a route: any ordinary `tb1q` address of the depositor (P2WPKH). It is
             part of the deposit address. The key behind it can take the deposit back alone after
             4,320 blocks.
+        webhook_url:
+          type: string
+          maxLength: 2048
+          description: |
+            Where to send a signed POST for each change of status. `https` on port 443, without
+            user or password. Only public addresses are called: one that is private, local or
+            reserved, or a name that resolves to one, never is. Refused with
+            `invalid_webhook_url` where that shows without looking the name up.
 
     DepositAddress:
       type: object
@@ -560,6 +602,16 @@ components:
         expires_at: { type: ['string', 'null'], format: date-time, description: When an unfunded transfer closes. }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+
+    CreatedTransfer:
+      allOf:
+        - $ref: '#/components/schemas/Transfer'
+        - type: object
+          properties:
+            webhook_secret:
+              type: string
+              pattern: '^whsec_[A-Za-z0-9+/]{43}=$'
+              description: Only with `webhook_url`, and only in the answer that created the transfer.
 
     TransferHistoryEntry:
       type: object

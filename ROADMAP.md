@@ -17,7 +17,6 @@ Bitcoin signet and Stellar testnet, both directions: contracts, guardians, serve
 | A second light client on mainnet headers | Shows what real proof of work costs and protects |
 | Exchange memos (muxed Stellar recipients) | Deposits to exchanges |
 | A script for changing signer or vault keys | The contracts allow it, operators would do it by hand |
-| Webhooks | Integrators have to poll |
 
 ## The routes of Ethereum, Solana and Starknet
 

@@ -39,6 +39,8 @@ export interface TransferRequest {
   sender?: string;
   /** Required for a deposit: your own `tb1q` address (`bcrt1q` on regtest). */
   refund_address?: string;
+  /** Public https address that gets a signed POST for each change of status. */
+  webhook_url?: string;
 }
 
 export interface DepositAddress {
