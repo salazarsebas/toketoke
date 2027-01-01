@@ -39,11 +39,9 @@ COPY Cargo.toml Cargo.lock ./
 COPY .cargo .cargo
 COPY crates crates
 COPY apps/server apps/server
-# The registry and the compiled dependencies stay between builds in cache mounts.
-# What leaves this stage has to be copied out of them.
-RUN --mount=type=cache,id=cargo-registry,target=/usr/local/cargo/registry \
-    --mount=type=cache,id=cargo-target,target=/src/target \
-    cargo build --release --locked -p toketoke-server -p toketoke-guardian \
+# No cache mounts: Railway only takes them with the id of one service in them, and two
+# services are built from this file.
+RUN cargo build --release --locked -p toketoke-server -p toketoke-guardian \
     && install -D -t /out target/release/toketoke-server target/release/toketoke-guardian
 
 # Only for the health check: the runtime image has no shell and no HTTP client.
