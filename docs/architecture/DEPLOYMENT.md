@@ -18,7 +18,7 @@ For XLM on Thruput there is an `escrow` on Stellar, and a client and a bridge, w
 
 A guardian needs two Stellar RPC servers and two Bitcoin servers run by different people, and two servers of each network it has a route for. Guardians should not all use the same ones.
 
-`infrastructure/up.sh` starts everything on one machine. A hosting definition for Railway is in `.railway/railway.ts`.
+`infrastructure/up.sh` starts everything on one machine. Our own server, guardians, relay and database run on Railway, as `.railway/railway.ts` defines, and the website is at [toketoke.up.railway.app](https://toketoke.up.railway.app). One party runs all of it, so the guardians are not independent of the server there.
 
 ## Order of a deployment
 

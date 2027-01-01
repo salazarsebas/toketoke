@@ -47,6 +47,8 @@ info:
     name: Apache-2.0
     identifier: Apache-2.0
 servers:
+  - url: https://toketoke.up.railway.app
+    description: Our server, on test networks. It also serves the website from this origin.
   - url: http://localhost:8080
     description: A server on your machine. The server also serves the website from this origin.
 security: []

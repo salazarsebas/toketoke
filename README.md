@@ -15,6 +15,7 @@
 </p>
 
 <p align="center">
+  <a href="https://toketoke.up.railway.app"><b>Open the test site</b></a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#what-you-have-to-trust">What you have to trust</a> ·
   <a href="#what-works-today">What works today</a> ·
@@ -27,7 +28,7 @@
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.webp">
   <img src="docs/images/home.webp" alt="The front page of the website: move native BTC, ETH, SOL and STRK into Stellar">
 </picture>
-<p align="center"><sub>The website with <a href="#try-it">invented data</a>. There is no public server yet.</sub></p>
+<p align="center"><sub>The website with invented data. The real one, with test coins, is <a href="https://toketoke.up.railway.app">toketoke.up.railway.app</a>.</sub></p>
 
 > [!IMPORTANT]
 > toketoke runs on test networks only. The coins have no value, and nobody independent has audited the code.
@@ -151,9 +152,11 @@ The [threat model](THREAT_MODEL.md) goes through the cases one by one, including
 | With coins of the public test networks | [There and back](deployments/README.md#the-first-transfers) | [There and back](deployments/README.md#the-first-transfers) |
 | Website, API and SDK | Deposit and withdrawal | Deposit and withdrawal |
 
-There is no public server yet, so you run your own, which takes one command. Only the native coins move: BTC, ETH, SOL and STRK, and XLM to Thruput. No other tokens do. The [roadmap](ROADMAP.md) lists what is missing.
+Our server with the website and the API is at [toketoke.up.railway.app](https://toketoke.up.railway.app), and running your own takes one command. Only the native coins move: BTC, ETH, SOL and STRK, and XLM to Thruput. No other tokens do. The [roadmap](ROADMAP.md) lists what is missing.
 
 ## Try it
+
+**With test coins, in the browser.** Open [toketoke.up.railway.app](https://toketoke.up.railway.app). You need a wallet with test coins of Bitcoin signet, Ethereum Sepolia, Solana devnet or Starknet Sepolia, and a Stellar account on testnet. The coins have no value.
 
 **The website with invented data**, in two minutes. You need [bun](https://bun.sh). No money moves, real or test.
 
@@ -189,12 +192,12 @@ The [runbook](docs/operations/RUNBOOK.md) says more, and the [quickstart](docs/a
 
 ```ts
 import { chains, parseAmount, Toketoke } from "toketoke";
-import deployment from "./deployment.json" with { type: "json" };
+import deployment from "./testnet.json" with { type: "json" };
 
 const toketoke = new Toketoke({
-  baseUrl: "http://localhost:8080",
+  baseUrl: "https://toketoke.up.railway.app", // or your own server
   rpc: "https://soroban-testnet.stellar.org",
-  routes: deployment.routes, // from the file of the deployment, never from the API
+  routes: deployment.routes, // from deployments/testnet.json, never from the API
 });
 
 const { id, instructions } = await toketoke.createTransfer({

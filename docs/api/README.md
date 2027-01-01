@@ -19,7 +19,7 @@ This runs the deposit example and the address check against a stand-in that hold
 
 | What | Where from |
 | --- | --- |
-| The address of a server (`API_URL`, default `http://localhost:8080`) | Whoever runs the one you use |
+| The address of a server (`API_URL`, default `http://localhost:8080`) | Ours is `https://toketoke.up.railway.app`. Any other one comes from whoever runs it |
 | The id of the bridge contract (`BRIDGE_ID`) | `deployments/` in this repository, never the API |
 | A Stellar testnet account | `https://friendbot.stellar.org?addr=G...` funds it |
 | A trustline to `tkBTC` on that account | Any Stellar wallet or the Stellar CLI. The issuer is in `GET /v1/assets`, compare it with `deployments/` |

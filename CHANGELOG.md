@@ -23,6 +23,9 @@ What changes for those who use toketoke or build on it, newest first. A change t
 
 - XLM to Thruput and back: an escrow on Stellar, and on Futurenet a token and a contract that checks the signatures of Stellar's validators ([thruput](thruput/README.md), [decision 0016](docs/decisions/0016-thruput-believes-stellars-validators.md)). It runs on [the public test networks](deployments/README.md#xlm-on-thruput). The website has a page for it, and the API `/v1/thruput`, `/v1/thruput/locks/{id}` and `/v1/thruput/burns/{number}`.
 
+- A public server with the website and the API at [toketoke.up.railway.app](https://toketoke.up.railway.app), on the test networks. One party runs it and all guardians.
+- Before a burn on Thruput, the website shows the selector and the data of the call, to compare with what Thruput Wallet shows. Version 0.1.1 of that wallet calls it "Unknown call", because it does not read the older format in which our contract describes itself.
+
 ### Changed in the API
 
 Described in [`docs/api/openapi.yaml`](docs/api/openapi.yaml). Read it before you update a client.
@@ -50,6 +53,7 @@ Described in [`docs/api/openapi.yaml`](docs/api/openapi.yaml). Read it before yo
 - The server uses more than one source of Bitcoin. With one alone, a payout that was signed waited for as long as that source was down.
 - `available` for withdrawals of bitcoin, on the website and in `/v1/status` and `/v1/routes`, is no more than the reserve can pay. Before, it named only what the limit of the bridge left, 3 BTC, even with an empty reserve.
 - `issued.height` in `/v1/reserves` is the ledger of Stellar for Ether, SOL and STRK too. It was the block of the other network, and the website called it a ledger.
+- The page Transparency shows how much a vault lets through at once: 1 ETH, 50 SOL or 100,000 STRK. Before, it showed the largest single transfer under that name, which is less.
 - A withdrawal of Ether to an address that nobody has used is now paid on Ethereum Sepolia. Since the last upgrade of that network a new account takes more gas than the server was ready to pay, so the withdrawal waited for ever. The account that pays for payouts should hold 0.03 ETH instead of 0.02.
 
 ## Testnet release, 31 December 2026
