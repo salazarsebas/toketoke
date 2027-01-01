@@ -9,7 +9,7 @@ use std::{
 };
 
 use toketoke_chains::{
-    btc::{Chain, Source},
+    btc::{Chain, Error as BtcError, Source, Sources},
     stellar::rpc::{Error, Http, Rpc},
     vault::{Kind, Route, open, word},
 };
@@ -78,6 +78,70 @@ async fn a_busy_bitcoin_server_is_asked_again() {
     let found = Source::from_url(&url).block_hash(0).await.unwrap();
     assert_eq!(found.to_string(), hash);
     assert!(start.elapsed().as_millis() >= 1000);
+}
+
+const HASH: &str = "00000008819873e925422c1ff0f99f7cc9bbb232af63a077a480a3633bee1ef6";
+const SENT: (&str, &str) = ("200 OK", r#"{"package_msg":"success"}"#);
+/// What a public server said whose own node was down.
+const NODE_DOWN: (&str, &str) = (
+    "400 Bad Request",
+    r#"{"error":"submitpackage RPC error: {\"code\":-1}"}"#,
+);
+
+fn sources(urls: &[&str]) -> Sources {
+    Sources::from_urls(&urls.join(",")).unwrap()
+}
+
+#[tokio::test]
+async fn a_package_that_one_server_refuses_goes_to_the_next() {
+    let (first, asked) = server(vec![NODE_DOWN]);
+    let (second, sent) = server(vec![SENT]);
+    sources(&[&first, &second])
+        .broadcast_package(&[1], &[2])
+        .await
+        .unwrap();
+    assert_eq!((asked.join().unwrap(), sent.join().unwrap()), (1, 1));
+}
+
+/// The caller builds another child only after a refusal, so a server that is away must not hide it.
+#[tokio::test]
+async fn a_package_that_nobody_takes_was_refused() {
+    let (first, _) = server(vec![NODE_DOWN]);
+    let error = sources(&[&first, "http://127.0.0.1:1"])
+        .broadcast_package(&[1], &[2])
+        .await
+        .unwrap_err();
+    assert!(matches!(error, BtcError::Declined { .. }), "{error}");
+}
+
+#[tokio::test]
+async fn another_server_is_read_when_one_is_away_and_kept() {
+    let (second, served) = server(vec![("200 OK", HASH), ("200 OK", HASH)]);
+    let both = sources(&["http://127.0.0.1:1", &second]);
+    assert_eq!(both.block_hash(0).await.unwrap().to_string(), HASH);
+    let start = Instant::now();
+    assert_eq!(both.block_hash(0).await.unwrap().to_string(), HASH);
+    assert!(
+        start.elapsed().as_millis() < 500,
+        "the one that is away was asked again"
+    );
+    assert_eq!(served.join().unwrap(), 2);
+}
+
+/// Two servers can differ by a block. What one of them does not know is an answer, and not a reason to ask around.
+#[tokio::test]
+async fn an_answer_is_an_answer() {
+    let (first, _) = server(vec![("404 Not Found", "")]);
+    let error = sources(&[&first, "http://127.0.0.1:1"])
+        .block_hash(9)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, BtcError::Declined { .. }), "{error}");
+}
+
+#[test]
+fn there_is_at_least_one_server() {
+    assert!(Sources::from_urls(" , ").is_none());
 }
 
 #[tokio::test]

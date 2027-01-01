@@ -59,7 +59,7 @@ All of them are environment variables. `.env.example` lists the ones without a d
 | `FEE_WALLET_SECRET` | required, secret | hex key of the Bitcoin wallet that pays payout fees |
 | `STELLAR_RPC_URL` | `https://soroban-testnet.stellar.org` | |
 | `STELLAR_PASSPHRASE` | testnet | |
-| `BITCOIN_URL` | `https://mempool.space/signet/api` | Esplora, or a node as `http://user:password@host:port` |
+| `BITCOIN_URL` | the signet servers of mempool.space and blockstream.info | Esplora, or a node as `http://user:password@host:port`. Several with commas between them: when one gives no answer the next is read, and a payout goes to each until one takes it |
 | `BITCOIN_NETWORK` | `signet` | `signet` or `regtest` |
 | `BITCOIN_FEE_RATE` | `2` | satoshis per virtual byte of a payout |
 | `BITCOIN_FEE_RATE_MAX` | `50` | the most a payout that waits is raised to |
