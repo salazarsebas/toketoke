@@ -68,8 +68,7 @@ Measured on starknet-devnet 0.12.0, where one L2 gas costs 10^9 fri. The fee fol
 | declaring the class of the vault, once   | 1,527 million | 1.5 STRK   |
 
 On Starknet Sepolia one L2 gas cost 11.6 times as much on 31 December 2026: about 2.1 STRK for a sweep and as much for
-a release. The smallest fee of a withdrawal is 0.5 STRK, so whoever runs the server pays the rest of a small one. The
-fee covers the release from 2,100 STRK on.
+a release. The smallest fee of a transfer there is 6.2 STRK each way, which still pays for it at three times that price.
 
 Signatures are what is expensive, about 25 million L2 gas each, because secp256k1 is checked in Cairo.
 
