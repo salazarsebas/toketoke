@@ -22,7 +22,6 @@ import {
   NETWORKS,
   REGISTRY_RULES,
   type RouteSettings,
-  VAULT_TIMES,
 } from "./config.ts";
 import {
   create,
@@ -196,7 +195,7 @@ async function deployRoute(
     maximum: rules.maximum,
     burst: rules.burst,
     perDay: rules.per_day,
-    ...VAULT_TIMES,
+    ...route.times,
   });
 
   const issuerArgs = d.wasm.issuer.constructorArgs({
@@ -295,7 +294,7 @@ async function deployRoute(
       Object.entries({
         ...rules,
         fee_delay: FEE_DELAY,
-        ...VAULT_TIMES,
+        ...route.times,
         withdrawal_minimum: rules.minimum,
       }).map(([rule, value]) => [rule, String(value)]),
     ),

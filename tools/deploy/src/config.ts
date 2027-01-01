@@ -27,6 +27,7 @@ export interface RouteSettings {
   /** The highest address that exists there. */
   lastAddress: bigint;
   rules: RouteRules;
+  times: typeof VAULT_TIMES;
   rpc: string;
 }
 
@@ -57,6 +58,15 @@ export const FEE_DELAY = 86_400n;
  * others, and seconds until those can take over.
  */
 export const VAULT_TIMES = { quiet: 182n * 86_400n, delay: 14n * 86_400n };
+
+/** Only a lab can shorten the waits, for a test that has to live through them. */
+function vaultTimes(environment: "lab" | "testnet", symbol: string) {
+  const set = process.env[`${symbol}_VAULT_TIMES`];
+  if (environment !== "lab" || !set) return VAULT_TIMES;
+  const [quiet, delay] = set.split(",").map(BigInt);
+  if (!quiet || !delay) throw new Error(`${symbol}_VAULT_TIMES is quiet,delay`);
+  return { quiet, delay };
+}
 
 /** One transfer takes at most a quarter of the bucket, so that others before it do not make it wait. */
 const rules = (
@@ -150,7 +160,8 @@ const routes = (environment: "lab" | "testnet"): RouteSettings[] =>
     if (!rpc) return [];
     const [chainName, explorer] =
       environment === "lab" ? [local, null] : testnet;
-    return [{ ...network, chainName, explorer, rpc }];
+    const times = vaultTimes(environment, network.symbol);
+    return [{ ...network, chainName, explorer, rpc, times }];
   });
 
 const reversed = (hex: string) =>
